@@ -1,0 +1,437 @@
+package confidential
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/domain"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/envelope"
+)
+
+// sealPurpose labels the privacy key derivation. The caller must supply a
+// DEDICATED privacy master key; do not reuse audit, session or webhook keys.
+const sealPurpose = "confidential.context.v1"
+
+// maxAttempts bounds the compare-and-set retry loop of one compile.
+const maxAttempts = 16
+
+// Keyring holds the privacy master keys by id. Current seals new records; any
+// loaded key opens records sealed under it. Rotation: load old and new keys,
+// set Current to the new one, call Reseal for each case, then drop the old key.
+type Keyring struct {
+	Current string
+	Keys    map[string][]byte
+}
+
+// Config wires a Service. Every field is required; there is no permissive
+// default for any of them.
+type Config struct {
+	Keys       Keyring
+	Store      Store
+	Authorizer Authorizer
+	Policies   *Policies
+	Detector   *Detector
+	Now        func() time.Time
+}
+
+// Service compiles confidential cases into sealed case-version contexts and
+// grants short operation leases on them. It is safe for concurrent use.
+type Service struct {
+	cfg     Config
+	sealers map[string]*envelope.Sealer
+}
+
+// NewService validates the configuration. A missing store, authorizer, policy
+// registry, detector, clock or key is an error, never a degraded mode.
+func NewService(cfg Config) (*Service, error) {
+	switch {
+	case cfg.Store == nil:
+		return nil, errors.New("confidential: a store is required")
+	case cfg.Authorizer == nil:
+		return nil, errors.New("confidential: an authorizer is required")
+	case cfg.Policies == nil:
+		return nil, errors.New("confidential: a policy registry is required")
+	case cfg.Detector == nil:
+		return nil, errors.New("confidential: a detector is required")
+	case cfg.Now == nil:
+		return nil, errors.New("confidential: a clock is required")
+	}
+	if _, ok := cfg.Keys.Keys[cfg.Keys.Current]; !ok || cfg.Keys.Current == "" {
+		return nil, fmt.Errorf("%w: the current privacy key is not loaded", ErrInvalidKey)
+	}
+	s := &Service{cfg: cfg, sealers: map[string]*envelope.Sealer{}}
+	for id, k := range cfg.Keys.Keys {
+		if !idPattern.MatchString(id) {
+			return nil, fmt.Errorf("%w: bad key id", ErrInvalidKey)
+		}
+		sl, err := envelope.NewSealer(k, sealPurpose)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %v", ErrInvalidKey, err)
+		}
+		s.sealers[id] = sl
+	}
+	return s, nil
+}
+
+// Compiled is the result of one Compile: a lease, the frozen map the build
+// function saw, and a value-free report.
+type Compiled struct {
+	Lease  Lease
+	View   View
+	Report Report
+}
+
+// check validates the scope, tenant binding, policy and authorization.
+func (s *Service) check(ctx context.Context, p Principal, sc Scope, purpose Purpose) (Policy, error) {
+	if err := sc.Validate(); err != nil {
+		return Policy{}, err
+	}
+	if p.Tenant == "" || p.Subject == "" || p.Tenant != sc.Tenant {
+		return Policy{}, ErrDenied
+	}
+	if err := s.cfg.Authorizer.Authorize(ctx, p, sc, purpose); err != nil {
+		return Policy{}, ErrDenied
+	}
+	pol, ok := s.cfg.Policies.Current(sc.Policy.ID)
+	if !ok {
+		return Policy{}, ErrUntrustedPolicy
+	}
+	if pol.Version != sc.Policy.Version {
+		return Policy{}, ErrStale
+	}
+	return pol, nil
+}
+
+func ctxString(sc Scope, rev uint64, keyID string) string {
+	parts := []string{"ctx1", sc.Tenant, sc.Case, sc.Source, strconv.FormatUint(sc.SourceVersion, 10), sc.Policy.ID,
+		strconv.FormatUint(uint64(sc.Policy.Version), 10), strconv.FormatUint(rev, 10), keyID}
+	var b strings.Builder
+	for _, x := range parts {
+		b.WriteString(strconv.Itoa(len(x)))
+		b.WriteByte(':')
+		b.WriteString(x)
+	}
+	return b.String()
+}
+
+type sealedBody struct {
+	Entries []Entry `json:"e"`
+}
+
+func (s *Service) seal(sc Scope, rev uint64, entries []Entry) (Record, error) {
+	raw, err := json.Marshal(sealedBody{Entries: entries})
+	if err != nil {
+		return Record{}, err
+	}
+	id := s.cfg.Keys.Current
+	sealed, err := s.sealers[id].Seal(string(raw), ctxString(sc, rev, id))
+	if err != nil {
+		return Record{}, err
+	}
+	return Record{Scope: sc, Revision: rev, KeyID: id, Sealed: sealed}, nil
+}
+
+func (s *Service) open(rec Record) ([]Entry, error) {
+	sl, ok := s.sealers[rec.KeyID]
+	if !ok {
+		return nil, ErrInvalidKey
+	}
+	plain, err := sl.Open(rec.Sealed, ctxString(rec.Scope, rec.Revision, rec.KeyID))
+	if err != nil {
+		return nil, ErrInvalidKey
+	}
+	var body sealedBody
+	if err := json.Unmarshal([]byte(plain), &body); err != nil {
+		return nil, ErrInvalidKey
+	}
+	return body.Entries, nil
+}
+
+// mapStore translates store sentinels into the service's public errors.
+func mapStore(err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, ErrDeleted):
+		return ErrStale
+	case errors.Is(err, ErrNotFound), errors.Is(err, ErrConflict), errors.Is(err, ErrInvalidKey):
+		return err
+	default:
+		return fmt.Errorf("%w: %v", ErrStoreUnavailable, err)
+	}
+}
+
+func opaqueID(prefix string) (string, error) {
+	var b [17]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
+	}
+	return prefix + strings.ToLower(tokenEnc.EncodeToString(b[:])[:26]), nil
+}
+
+// currentVersion returns the highest source version recorded for the scope's
+// source, and ErrStale if the case is deleted.
+func (s *Service) currentVersion(ctx context.Context, sc Scope) (uint64, error) {
+	recs, err := s.cfg.Store.ListCase(ctx, sc.Tenant, sc.Case)
+	if err != nil {
+		return 0, mapStore(err)
+	}
+	var max uint64
+	for _, r := range recs {
+		if r.Scope.Source == sc.Source && r.Scope.SourceVersion > max {
+			max = r.Scope.SourceVersion
+		}
+	}
+	return max, nil
+}
+
+// Compile authorises the caller, then runs build against a projector over the
+// case-version context for sc, creating the context if needed, and returns a
+// lease on the frozen map build saw.
+//
+// build must be a pure function of its inputs: if another compile appends to
+// the same context first, the compare-and-set fails and build runs again over
+// the newer vocabulary, so the output only ever uses committed tokens. Tokens
+// are stable per (tenant, case, source, source version, policy version) and
+// append-only. Compile fails with ErrStale if sc.SourceVersion is older than a
+// version already compiled, if the policy version is not current, or if the
+// case was deleted. Only the customer-workflow and MCP model purposes compile.
+func (s *Service) Compile(ctx context.Context, p Principal, sc Scope, purpose Purpose, build func(*Projector) error) (Compiled, error) {
+	if !purpose.compilesModelProjection() {
+		return Compiled{}, ErrDenied
+	}
+	pol, err := s.check(ctx, p, sc, purpose)
+	if err != nil {
+		return Compiled{}, err
+	}
+	for attempt := 0; attempt < maxAttempts; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return Compiled{}, err
+		}
+		cur, err := s.currentVersion(ctx, sc)
+		if err != nil {
+			return Compiled{}, err
+		}
+		if cur > sc.SourceVersion {
+			return Compiled{}, ErrStale
+		}
+		rec, err := s.cfg.Store.GetContext(ctx, sc)
+		var base []Entry
+		var rev uint64
+		switch {
+		case err == nil:
+			if base, err = s.open(rec); err != nil {
+				return Compiled{}, err
+			}
+			rev = rec.Revision
+		case errors.Is(err, ErrNotFound):
+		default:
+			return Compiled{}, mapStore(err)
+		}
+		vocab := newVocabFrom(base)
+		proj := newProjector(ctx, vocab, s.cfg.Detector)
+		if err := build(proj); err != nil {
+			return Compiled{}, err
+		}
+		entries := vocab.snapshotEntries()
+		if len(entries) != len(base) || rev == 0 {
+			next, err := s.seal(sc, rev+1, entries)
+			if err != nil {
+				return Compiled{}, ErrInvalidKey
+			}
+			if err := s.cfg.Store.PutContext(ctx, next, rev); err != nil {
+				if errors.Is(err, ErrConflict) {
+					continue
+				}
+				return Compiled{}, mapStore(err)
+			}
+		}
+		id, err := opaqueID("ls_")
+		if err != nil {
+			return Compiled{}, ErrStoreUnavailable
+		}
+		now := s.cfg.Now()
+		lease := Lease{ID: id, Scope: sc, Purpose: purpose, Subject: p.Subject, Entries: len(entries), Issued: now, Expires: now.Add(pol.LeaseTTL)}
+		if err := s.cfg.Store.AcquireLease(ctx, lease); err != nil {
+			return Compiled{}, mapStore(err)
+		}
+		return Compiled{Lease: lease, View: newView(entries), Report: proj.rep}, nil
+	}
+	return Compiled{}, ErrContention
+}
+
+// OpenLease re-checks everything at send time: the lease exists, is unexpired
+// and belongs to the caller's tenant; the caller is still authorised; the
+// policy and source version are still current; the case still exists. It
+// returns the frozen view the lease granted. Any failure means "do not send".
+func (s *Service) OpenLease(ctx context.Context, p Principal, leaseID string) (Lease, View, error) {
+	l, err := s.cfg.Store.GetLease(ctx, leaseID)
+	if err != nil {
+		return Lease{}, View{}, mapStore(err)
+	}
+	if p.Tenant == "" || l.Scope.Tenant != p.Tenant {
+		return Lease{}, View{}, ErrNotFound
+	}
+	if !s.cfg.Now().Before(l.Expires) {
+		_ = s.cfg.Store.DeleteLease(ctx, leaseID)
+		return Lease{}, View{}, ErrLeaseExpired
+	}
+	if _, err := s.check(ctx, p, l.Scope, l.Purpose); err != nil {
+		return Lease{}, View{}, err
+	}
+	cur, err := s.currentVersion(ctx, l.Scope)
+	if err != nil {
+		return Lease{}, View{}, err
+	}
+	if cur != l.Scope.SourceVersion {
+		return Lease{}, View{}, ErrStale
+	}
+	rec, err := s.cfg.Store.GetContext(ctx, l.Scope)
+	if err != nil {
+		return Lease{}, View{}, mapStore(err)
+	}
+	entries, err := s.open(rec)
+	if err != nil {
+		return Lease{}, View{}, err
+	}
+	if len(entries) < l.Entries {
+		return Lease{}, View{}, ErrStale
+	}
+	return l, newView(entries[:l.Entries]), nil
+}
+
+// ReleaseLease ends a lease early. The context it pointed at is untouched.
+func (s *Service) ReleaseLease(ctx context.Context, p Principal, leaseID string) error {
+	l, err := s.cfg.Store.GetLease(ctx, leaseID)
+	if err != nil {
+		return mapStore(err)
+	}
+	if p.Tenant == "" || l.Scope.Tenant != p.Tenant {
+		return ErrNotFound
+	}
+	return mapStore(s.cfg.Store.DeleteLease(ctx, leaseID))
+}
+
+// SweepLeases removes expired leases. Contexts are never touched.
+func (s *Service) SweepLeases(ctx context.Context) (int, error) {
+	n, err := s.cfg.Store.DeleteExpiredLeases(ctx, s.cfg.Now())
+	return n, mapStore(err)
+}
+
+// DeleteCase removes every context and lease of a case and tombstones it, so
+// a late compile cannot bring it back. Call it from case deletion and
+// retention. The caller needs PurposeMaintenance on the case.
+func (s *Service) DeleteCase(ctx context.Context, p Principal, tenant, caseID string) error {
+	sc := Scope{Tenant: tenant, Case: caseID, Source: "maintenance", SourceVersion: 1, Policy: PolicyRef{ID: "maintenance", Version: 1}}
+	if p.Tenant == "" || p.Subject == "" || p.Tenant != tenant || !idPattern.MatchString(caseID) {
+		return ErrDenied
+	}
+	if err := s.cfg.Authorizer.Authorize(ctx, p, sc, PurposeMaintenance); err != nil {
+		return ErrDenied
+	}
+	return mapStore(s.cfg.Store.DeleteCase(ctx, tenant, caseID))
+}
+
+// Reseal re-encrypts every context of a case that is not under the current
+// key, preserving every token. It is the rotation step; it retries on
+// concurrent appends.
+func (s *Service) Reseal(ctx context.Context, p Principal, tenant, caseID string) error {
+	sc := Scope{Tenant: tenant, Case: caseID, Source: "maintenance", SourceVersion: 1, Policy: PolicyRef{ID: "maintenance", Version: 1}}
+	if p.Tenant == "" || p.Subject == "" || p.Tenant != tenant || !idPattern.MatchString(caseID) {
+		return ErrDenied
+	}
+	if err := s.cfg.Authorizer.Authorize(ctx, p, sc, PurposeMaintenance); err != nil {
+		return ErrDenied
+	}
+	recs, err := s.cfg.Store.ListCase(ctx, tenant, caseID)
+	if err != nil {
+		return mapStore(err)
+	}
+	for _, r := range recs {
+		for attempt := 0; ; attempt++ {
+			if r.KeyID == s.cfg.Keys.Current {
+				break
+			}
+			if attempt >= maxAttempts {
+				return ErrContention
+			}
+			entries, err := s.open(r)
+			if err != nil {
+				return err
+			}
+			next, err := s.seal(r.Scope, r.Revision+1, entries)
+			if err != nil {
+				return ErrInvalidKey
+			}
+			err = s.cfg.Store.PutContext(ctx, next, r.Revision)
+			if err == nil {
+				break
+			}
+			if !errors.Is(err, ErrConflict) {
+				return mapStore(err)
+			}
+			if r, err = s.cfg.Store.GetContext(ctx, r.Scope); err != nil {
+				return mapStore(err)
+			}
+		}
+	}
+	return nil
+}
+
+// restoreView loads the full, current view of a context for a human restore.
+func (s *Service) restoreView(ctx context.Context, p Principal, sc Scope, purpose Purpose) (View, error) {
+	if purpose != PurposeHuman {
+		return View{}, ErrRestorationDenied
+	}
+	if _, err := s.check(ctx, p, sc, purpose); err != nil && !errors.Is(err, ErrStale) {
+		return View{}, err
+	}
+	rec, err := s.cfg.Store.GetContext(ctx, sc)
+	if err != nil {
+		return View{}, mapStore(err)
+	}
+	entries, err := s.open(rec)
+	if err != nil {
+		return View{}, err
+	}
+	return newView(entries), nil
+}
+
+// RestoreText replaces tokens in text with the originals, for display to an
+// authorised person. It refuses every purpose but PurposeHuman before touching
+// the store, and the Authorizer must also grant PurposeHuman on the case. It
+// deliberately has no lease form: it returns raw values and must never be
+// reachable from model or tool code. A token the context does not hold fails
+// with ErrUnknownToken. Restoration works for old policy versions and source
+// versions so saved cases and history stay readable; deletion makes it fail.
+func (s *Service) RestoreText(ctx context.Context, p Principal, sc Scope, purpose Purpose, text string) (string, error) {
+	v, err := s.restoreView(ctx, p, sc, purpose)
+	if err != nil {
+		return "", err
+	}
+	return restoreString(v, text)
+}
+
+// RestoreProduct restores a projected product graph; see RestoreText.
+func (s *Service) RestoreProduct(ctx context.Context, p Principal, sc Scope, purpose Purpose, pr domain.Product) (domain.Product, error) {
+	v, err := s.restoreView(ctx, p, sc, purpose)
+	if err != nil {
+		return domain.Product{}, err
+	}
+	return mapProduct(pr, restoreMapper{v})
+}
+
+// RestoreCase restores a projected case; see RestoreText.
+func (s *Service) RestoreCase(ctx context.Context, p Principal, sc Scope, purpose Purpose, c domain.Case) (domain.Case, error) {
+	v, err := s.restoreView(ctx, p, sc, purpose)
+	if err != nil {
+		return domain.Case{}, err
+	}
+	return mapCase(c, restoreMapper{v})
+}

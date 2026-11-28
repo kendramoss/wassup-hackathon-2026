@@ -1,0 +1,364 @@
+package confidential
+
+import (
+	"context"
+	"regexp"
+	"strings"
+
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/domain"
+)
+
+// Field says what a string is, so legal and functional facts are validated as
+// atomic typed values instead of being scanned (and mangled) as prose. A
+// typed field is preserved only if its whole value passes the type's strict
+// shape; a value that does not (a country field holding "Vietnam, contact ...")
+// is treated as free text and detected. Typed preservation is never a bypass
+// for arbitrary text in a field with a legal-sounding name.
+type Field int
+
+const (
+	FieldFree         Field = iota // prose, names, descriptions: always detected
+	FieldCountry                   // a country of the domain table, or "A/B" of two
+	FieldHTS                       // an HTS heading to 10-digit code
+	FieldEdition                   // "HTSUS 2026 Revision 23"
+	FieldFunctionalID              // a lower-case snake_case operation or capability group
+	FieldMissingness               // "not stated", "unknown", ...
+	FieldValueUnit                 // "USD 62153 per 100 units", "66.5%"
+	FieldCitation                  // "19 C.F.R. 102.21", "HQ H301234"
+)
+
+var (
+	htsShape        = regexp.MustCompile(`^[0-9]{4}(?:[. ]?[0-9]{2}){0,3}$`)
+	editionShape    = regexp.MustCompile(`^(?:HTSUS\s+)?\d{4}(?:\s+(?:Revision|Rev\.?)\s+\d{1,3})?$`)
+	functionalShape = regexp.MustCompile(`^[a-z][a-z0-9_]{1,63}$`)
+	valueUnitShape  = regexp.MustCompile(`^(?:[A-Z]{3}\s?)?\d[\d,]*(?:\.\d+)?(?:\s?%|(?:\s?(?:per|/)\s?\d[\d,]*)?(?:\s?[A-Za-z][A-Za-z]{0,15}){0,2})$`)
+	citationShape   = regexp.MustCompile(`^(?:\d{1,2}\s*C\.?F\.?R\.?\s*(?:\x{a7}\s*)?\d+(?:\.\d+)*|(?:HQ|NY|NYL)?\s?[A-Z]?\d{5,7})$`)
+	missingWords    = map[string]bool{"not stated": true, "unknown": true, "not provided": true, "missing": true, "n/a": true, "not available": true, "none": true, "not specified": true}
+)
+
+func validTyped(f Field, s string) bool {
+	t := strings.TrimSpace(s)
+	switch f {
+	case FieldCountry:
+		if t == "European Union" {
+			return true
+		}
+		n := domain.NormalizeCountry(t)
+		if n == "" {
+			return false
+		}
+		for _, part := range domain.CountryParts(n) {
+			if _, ok := domain.KnownCountry(part); !ok {
+				return false
+			}
+		}
+		return true
+	case FieldHTS:
+		return htsShape.MatchString(t)
+	case FieldEdition:
+		return editionShape.MatchString(t)
+	case FieldFunctionalID:
+		return functionalShape.MatchString(t) && !TokenPattern.MatchString(t)
+	case FieldMissingness:
+		return missingWords[strings.ToLower(t)]
+	case FieldValueUnit:
+		return valueUnitShape.MatchString(t)
+	case FieldCitation:
+		return citationShape.MatchString(t)
+	}
+	return false
+}
+
+// Report counts what one compilation did. It holds no values.
+type Report struct {
+	Replaced           map[Class]int
+	TypedFallbacks     int // a typed field failed its shape and was scanned as free text
+	AmbiguousPreserved int
+	NERSuppressed      int
+}
+
+// Projector projects values into one case-version vocabulary. It is created by
+// Service.Compile for the duration of one build function and must not be used
+// afterwards. Not safe for concurrent use.
+type Projector struct {
+	ctx   context.Context
+	vocab *Vocab
+	det   *Detector
+	inv   *Inventory
+	rep   Report
+}
+
+func newProjector(ctx context.Context, v *Vocab, d *Detector) *Projector {
+	return &Projector{ctx: ctx, vocab: v, det: d, inv: NewInventory(), rep: Report{Replaced: map[Class]int{}}}
+}
+
+// Inventory is the set of entities this case already says are private
+// (company, supplier and contact fields the caller read). Add them before
+// projecting text so every other mention is replaced, case-insensitively.
+func (p *Projector) Inventory() *Inventory { return p.inv }
+
+// Token returns the token for a private structured value, for callers that
+// know a field's class by schema.
+func (p *Projector) Token(class Class, value string) (string, error) {
+	t, err := p.vocab.Token(class, value)
+	if err == nil {
+		p.rep.Replaced[class]++
+	}
+	return t, err
+}
+
+// Text projects one string. A valid typed value passes unchanged; anything
+// else is detected and its confidential spans replaced by tokens.
+func (p *Projector) Text(f Field, s string) (string, error) {
+	if s == "" {
+		return "", nil
+	}
+	if f != FieldFree {
+		if validTyped(f, s) {
+			return s, nil
+		}
+		p.rep.TypedFallbacks++
+	}
+	res, err := p.det.Detect(p.ctx, s, p.inv)
+	if err != nil {
+		return "", err
+	}
+	p.rep.AmbiguousPreserved += res.Stats.AmbiguousPreserved
+	p.rep.NERSuppressed += res.Stats.NERSuppressed
+	return Apply(s, res.Spans, func(c Class, raw string) (string, error) { return p.Token(c, raw) })
+}
+
+// mapper abstracts the field walk shared by projection and restoration.
+type mapper interface {
+	text(f Field, s string) (string, error)
+	plantID(s string) (string, error)
+	plantName(name, country string) (string, error)
+	plantRef(s string) (string, error)
+}
+
+func mapProduct(pr domain.Product, m mapper) (domain.Product, error) {
+	out := pr
+	var err error
+	t := func(f Field, s string) string {
+		if err != nil {
+			return s
+		}
+		var r string
+		r, err = m.text(f, s)
+		return r
+	}
+	out.Name = t(FieldFree, pr.Name)
+	out.Family = t(FieldFree, pr.Family)
+	out.Description = t(FieldFree, pr.Description)
+	out.HTS = t(FieldHTS, pr.HTS)
+	out.Plants = make([]domain.Plant, len(pr.Plants))
+	for i, pl := range pr.Plants {
+		np := pl
+		if err == nil {
+			np.ID, err = m.plantID(pl.ID)
+		}
+		if err == nil {
+			np.Name, err = m.plantName(pl.Name, pl.Country)
+		}
+		np.Country = t(FieldCountry, pl.Country)
+		np.Capabilities = nil
+		for _, c := range pl.Capabilities {
+			np.Capabilities = append(np.Capabilities, t(FieldFunctionalID, c))
+		}
+		out.Plants[i] = np
+	}
+	out.Components = make([]domain.Component, len(pr.Components))
+	for i, c := range pr.Components {
+		nc := c
+		nc.Name = t(FieldFree, c.Name)
+		nc.MadeIn = t(FieldCountry, c.MadeIn)
+		if c.Plant != "" && err == nil {
+			nc.Plant, err = m.plantRef(c.Plant)
+		}
+		nc.Group = t(FieldFunctionalID, c.Group)
+		nc.HTS = t(FieldHTS, c.HTS)
+		nc.HTSAlternatives = nil
+		for _, a := range c.HTSAlternatives {
+			nc.HTSAlternatives = append(nc.HTSAlternatives, t(FieldHTS, a))
+		}
+		out.Components[i] = nc
+	}
+	out.Operations = make([]domain.Operation, len(pr.Operations))
+	for i, o := range pr.Operations {
+		no := o
+		no.Name = t(FieldFree, o.Name)
+		if err == nil {
+			no.Plant, err = m.plantRef(o.Plant)
+		}
+		no.Group = t(FieldFunctionalID, o.Group)
+		out.Operations[i] = no
+	}
+	if pr.Textile != nil {
+		tx := *pr.Textile
+		tx.KnitToShape = t(FieldFree, tx.KnitToShape)
+		tx.TwoOrMoreComponents = t(FieldFree, tx.TwoOrMoreComponents)
+		tx.CottonWool16 = t(FieldFree, tx.CottonWool16)
+		tx.FabricOfWool = t(FieldFree, tx.FabricOfWool)
+		tx.FibreForm = t(FieldFree, tx.FibreForm)
+		out.Textile = &tx
+	}
+	if err != nil {
+		return domain.Product{}, err
+	}
+	return out, nil
+}
+
+func mapCase(c domain.Case, m mapper) (domain.Case, error) {
+	out := c
+	var err error
+	t := func(f Field, s string) string {
+		if err != nil {
+			return s
+		}
+		var r string
+		r, err = m.text(f, s)
+		return r
+	}
+	out.Facts = t(FieldFree, c.Facts)
+	out.Exclude = nil
+	for _, e := range c.Exclude {
+		out.Exclude = append(out.Exclude, t(FieldCitation, e))
+	}
+	if c.Jurisdiction != nil {
+		j := *c.Jurisdiction
+		j.Cue = t(FieldFree, j.Cue)
+		out.Jurisdiction = &j
+	}
+	if c.Japan != nil {
+		j := *c.Japan
+		j.Agreement = t(FieldFunctionalID, j.Agreement)
+		j.HS = t(FieldHTS, j.HS)
+		out.Japan = &j
+	}
+	if c.Product != nil && err == nil {
+		var p domain.Product
+		p, err = mapProduct(*c.Product, m)
+		out.Product = &p
+	}
+	if err != nil {
+		return domain.Case{}, err
+	}
+	return out, nil
+}
+
+// projectMapper tokenizes private plant fields consistently so every graph
+// reference resolves, and detects free text.
+type projectMapper struct {
+	p      *Projector
+	plants map[string]string // raw plant id -> token
+}
+
+func (m *projectMapper) text(f Field, s string) (string, error) { return m.p.Text(f, s) }
+
+func (m *projectMapper) plantID(s string) (string, error) {
+	t, err := m.p.Token(ClassPlantID, s)
+	if err == nil {
+		m.plants[s] = t
+	}
+	return t, err
+}
+
+// plantName keeps a name that is just the plant's own country (typed
+// provenance: the value is the plant's country); every other name is private.
+func (m *projectMapper) plantName(name, country string) (string, error) {
+	if name == "" {
+		return "", nil
+	}
+	if n, ok := domain.KnownCountry(name); ok {
+		if c, cok := domain.KnownCountry(country); cok && c == n {
+			return name, nil
+		}
+	}
+	return m.p.Token(ClassPlantName, name)
+}
+
+func (m *projectMapper) plantRef(s string) (string, error) {
+	t, ok := m.plants[s]
+	if !ok {
+		return "", ErrDanglingRef
+	}
+	return t, nil
+}
+
+// Product projects a product graph. Plant IDs and names are replaced by
+// random tokens and every component and operation reference is rewritten to
+// the same token, so the graph stays consistent; countries, tariff codes,
+// operation and capability groups and the process structure are preserved.
+// The readable plant ids and the unkeyed name hashes of package bom are never
+// reused as tokens.
+func (p *Projector) Product(pr domain.Product) (domain.Product, error) {
+	p.seedProductInventory(pr)
+	return mapProduct(pr, &projectMapper{p: p, plants: map[string]string{}})
+}
+
+// Case projects the free text, product and cue fields of a case. Case.ID,
+// Date and the jurisdiction code are server-minted or functional and pass
+// unchanged.
+func (p *Projector) Case(c domain.Case) (domain.Case, error) {
+	if c.Product != nil {
+		p.seedProductInventory(*c.Product)
+	}
+	return mapCase(c, &projectMapper{p: p, plants: map[string]string{}})
+}
+
+// seedProductInventory adds private plant names and ids so other mentions in
+// free text are replaced too. A name equal to the plant's own country is not
+// private and is not added; a name equal to a different country is added and
+// will fail safely (ErrAmbiguousEntity) if it appears as free text.
+func (p *Projector) seedProductInventory(pr domain.Product) {
+	for _, pl := range pr.Plants {
+		for _, v := range []struct {
+			c Class
+			s string
+		}{{ClassPlantID, pl.ID}, {ClassPlantName, pl.Name}} {
+			if n, ok := domain.KnownCountry(v.s); ok {
+				if c, cok := domain.KnownCountry(pl.Country); cok && c == n {
+					continue
+				}
+			}
+			p.inv.Add(v.c, v.s)
+		}
+	}
+}
+
+// restoreMapper replaces tokens with the values of a view.
+type restoreMapper struct{ v View }
+
+func (m restoreMapper) text(_ Field, s string) (string, error) { return restoreString(m.v, s) }
+func (m restoreMapper) plantID(s string) (string, error)       { return restoreString(m.v, s) }
+func (m restoreMapper) plantName(n, _ string) (string, error)  { return restoreString(m.v, n) }
+func (m restoreMapper) plantRef(s string) (string, error)      { return restoreString(m.v, s) }
+
+func restoreString(v View, s string) (string, error) {
+	var err error
+	out := TokenPattern.ReplaceAllStringFunc(s, func(tok string) string {
+		e, ok := v.Value(tok)
+		if !ok {
+			err = ErrUnknownToken
+			return tok
+		}
+		return e.Value
+	})
+	if err != nil {
+		return "", err
+	}
+	return out, nil
+}
+
+// CheckTokens verifies that every token-shaped string in text belongs to this
+// view. Model guards use it on model output and tool arguments: a token the
+// view does not know (forged, from another case version or tenant) fails with
+// ErrUnknownToken instead of being looked up anywhere else.
+func (w View) CheckTokens(text string) error {
+	for _, tok := range TokenPattern.FindAllString(text, -1) {
+		if !w.Has(tok) {
+			return ErrUnknownToken
+		}
+	}
+	return nil
+}

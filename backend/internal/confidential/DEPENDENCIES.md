@@ -1,0 +1,77 @@
+# Confidential core: third-party dependencies
+
+Local, embedded, offline. No remote detector, no model download, no training.
+
+| Module | Version | go.sum `h1` | License | Used for |
+|---|---|---|---|---|
+| `github.com/jdkato/prose/v3` | v3.3.2 (tag, released 20 Nov 2026) | `9UQrXy0jtQvCD/flF3lDGLwI85aYPzZQK4Weo9+cF3o=` | MIT (LICENSE sha256 `c20b1011...2761`); embedded trained artifacts under the same terms | English PERSON / ORGANIZATION recognition (`ner.go`) |
+| `gopkg.in/neurosnap/sentences.v1` | v1.0.6 | `v7ElyP020iEZQONyLld3fHILHWOPs+ntzuQTNPkul8E=` | MIT (LICENSE.md sha256 `5613bf9b...e01a`) | Required by prose's segmenter; segmentation is switched off in our call |
+| `golang.org/x/text` | v0.40.0 (already a direct dependency of the module) | in `go.sum` | BSD-3-Clause | NFKC folding in `normalize.go`, `vocab.go` |
+
+Embedded model files (linked into the binary through `go:embed`, verified by the module `h1` above):
+
+- `ner/maxentmodel/en.bin`, 4,477,414 bytes, sha256 `3c8f8e0edd05e0c94fa20a7df2706d31bca3aac19d0607e9fdac7b7ebb595903`
+- `tag/aptagmodel/en.bin`, 1,877,993 bytes, sha256 `031ef22b05a03ea31ebc154bffd396e8497360546671d48f7b921f20ef4c9345`
+
+`TestDependencyPins` fails if `go.mod` or `go.sum` drift from these pins or if a `replace` appears for either module.
+
+## Recognizer behaviour and measured limits
+
+- Only PERSON and ORGANIZATION labels are used. Places (GPE) are never redacted.
+- English only. Statistical, not a guarantee. It misses bare names without context; `ner.go` therefore also shows delimiter-separated name-shaped cells to the model behind a neutral frame, and `detect.go` adds patterns, field roles, legal-suffix company names and the case's own entity inventory. Product and material words (a list in `ner.go`) and agency names are never treated as people or companies.
+- All-capitals names are recognised only through cell framing or a cue word ("from", "signed by", "Attn", ...); a bare all-capitals name in prose without a cue is missed.
+- Development measurements (synthetic transport-dev and utility-dev only; reserved fixtures were never read) are logged by `TestDevTransportMeasurement` and `TestDevUtilityMeasurement`. The detector was tuned against those fixtures, so the numbers are development floors, not recall estimates. Fixture companies all carry legal suffixes, so company recall on suffix-less real names is unmeasured.
+
+## Licenses
+
+### github.com/jdkato/prose/v3 (MIT)
+
+    MIT License
+    
+    Copyright (c) 2017-2026 Joseph Kato
+    
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+    
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+    
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE.
+
+    Embedded tag/NER trained artifacts are distributed under the same terms.
+    Derived components (averaged perceptron tagger, Punkt customizations) retain their upstream MIT notices in the module sources.
+
+### gopkg.in/neurosnap/sentences.v1 (MIT)
+
+    The MIT License (MIT)
+    =====================
+    
+    Copyright (c) 2015 Eric Bower
+    
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+    
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+    
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE.

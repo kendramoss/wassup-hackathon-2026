@@ -1,0 +1,510 @@
+package confidential
+
+import (
+	"context"
+	"errors"
+	"net/netip"
+	"regexp"
+	"sort"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
+
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/domain"
+)
+
+// Span is a detected confidential value: byte offsets [Start,End) into the
+// ORIGINAL source text (escape sequences included) and its class. A span never
+// holds the value; the caller slices it from the source it passed in.
+type Span struct {
+	Start, End int
+	Class      Class
+}
+
+// Stats counts what a detection did, by class and by judgement call. It holds
+// no values.
+type Stats struct {
+	ByClass            map[Class]int
+	AmbiguousPreserved int // an entity-model hit equal to a valid country was kept as a country
+	NERSuppressed      int // an entity-model hit was a generic material/agency term
+}
+
+// Detection is the result of Detector.Detect.
+type Detection struct {
+	Spans []Span
+	Stats Stats
+}
+
+var (
+	// ErrAmbiguousEntity: a private entity from the case's inventory has the
+	// same spelling as a country and appears in free text, where typed
+	// provenance cannot say which it is. The caller must refuse safely.
+	ErrAmbiguousEntity = errors.New("confidential: private entity is indistinguishable from a country in free text")
+	// ErrInputTooLarge: the text exceeds the detector's bound.
+	ErrInputTooLarge = errors.New("confidential: input too large to analyse")
+)
+
+// DefaultMaxBytes bounds one detection.
+const DefaultMaxBytes = 400_000
+
+// Detector finds confidential spans in text. It combines bounded patterns and
+// checksums, field-role cues, legal-suffix company names, the case's own
+// inventory of known private entities and, if supplied, the local NER. Legal
+// atoms (countries, tariff codes and editions, citations, amounts) shield only
+// spans lying entirely inside them. Safe for concurrent use.
+type Detector struct {
+	ner      *NER
+	MaxBytes int
+}
+
+// NewDetector returns a detector. ner may be nil (patterns, roles and
+// inventory only).
+func NewDetector(ner *NER) *Detector { return &Detector{ner: ner, MaxBytes: DefaultMaxBytes} }
+
+// Inventory is the set of entities the case itself already says are private
+// (company, supplier, contact and plant fields). Matching is case-insensitive,
+// whitespace-flexible and bounded at word edges. Not safe for concurrent use.
+type Inventory struct{ items []invItem }
+
+type invItem struct {
+	class     Class
+	re        *regexp.Regexp
+	ambiguous bool
+}
+
+// NewInventory returns an empty inventory.
+func NewInventory() *Inventory { return &Inventory{} }
+
+// Add registers a private entity. A value spelled like a country is flagged
+// ambiguous: free text containing it cannot be classified safely.
+func (inv *Inventory) Add(class Class, value string) {
+	v := strings.Fields(norm.NFKC.String(value))
+	if len(v) == 0 || len(strings.Join(v, " ")) < 3 {
+		return
+	}
+	parts := make([]string, len(v))
+	for i, w := range v {
+		parts[i] = regexp.QuoteMeta(w)
+	}
+	re := regexp.MustCompile(`(?i)(?:^|[^\p{L}\p{N}])(` + strings.Join(parts, `\s+`) + `)(?:[^\p{L}\p{N}]|$)`)
+	_, isCountry := domain.KnownCountry(strings.Join(v, " "))
+	inv.items = append(inv.items, invItem{class: class, re: re, ambiguous: isCountry})
+}
+
+type atomSpan struct{ s, e int }
+
+var (
+	reEmail    = regexp.MustCompile(`[\p{L}\p{N}._%+\-]+@[\p{L}\p{N}\-]+(?:\.[\p{L}\p{N}\-]+)+`)
+	rePhoneIn  = regexp.MustCompile(`(?:\+|\b00)\d[\d ().\-]{6,18}\d`)
+	rePhoneUS  = regexp.MustCompile(`\(?\b\d{3}\)?[ .\-]\d{3}[ .\-]\d{4}\b`)
+	reURL      = regexp.MustCompile(`(?i)\b(?:https?://|www\.)[^\s<>"'\)\]]+`)
+	reIPv4     = regexp.MustCompile(`\b(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\b`)
+	reIPv6     = regexp.MustCompile(`[0-9A-Fa-f:.]{3,45}`)
+	reTaxID    = regexp.MustCompile(`(?i:\b(?:tax[\s_\-]*(?:id|number|no\.?|identification[\s_\-]*number)|tin|ein|vat(?:[\s_\-]*(?:no\.?|number|id|reg\w*))?|gstin?|abn|cnpj|rfc|ssn|siret|ust-?id)(?:["']?\s+(?:is|has|have|was|example|number|no\.?)){0,3})["']?\s*[:#=.\-]?\s*["']?([A-Z0-9]{2,}(?:[ \-./]?[A-Z0-9]{2,}){0,3})`)
+	reIBAN     = regexp.MustCompile(`\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b`)
+	reAcct     = regexp.MustCompile(`(?i:\b(?:account|acct|a/c|iban|routing|swift|bic)\b(?:[\s_]*(?:no\.?|number|#))?)["']?\s*[:#=.\-]?\s*["']?([A-Z0-9][A-Z0-9 \-]{5,32}[A-Z0-9])`)
+	reAddress  = regexp.MustCompile(`\b\d{1,6}[A-Za-z]?\s+(?:[\p{L}'.\-]+\s+){0,3}?[\p{L}'.\-]+\s+(?:Street|St\.?|Road|Rd\.?|Avenue|Ave\.?|Lane|Ln\.?|Drive|Dr\.?|Way|Boulevard|Blvd\.?|Court|Ct\.?|Place|Pl\.?|Terrace|Close|Crescent|Strasse|Stra\x{df}e|Platz|Weg)\b(?:,?\s+[\p{L}'.\- ]{2,30}?,?\s+[A-Z]{2}\s?\d{3,6}(?:-\d{4})?|,?\s+\d{4,6}\s+\p{Lu}[\p{L} \-]{1,24})?`)
+	rePOBox    = regexp.MustCompile(`(?i)\bP\.?\s?O\.?\s?Box\s+\d+`)
+	reOrderA   = regexp.MustCompile(`\b(?:PO|SO|WO|RMA|INV|ORD)[\-# ]?[A-Z0-9][A-Z0-9\-]{3,}\b`)
+	reOrderB   = regexp.MustCompile(`(?i:\b(?:purchase\s+order|order|invoice|po|shipment|tracking|booking|reference|ref)\b(?:\s*(?:number|no\.?|#))?)\s*[:#=]\s*([A-Z0-9][A-Z0-9\-/]{4,24})`)
+	reMetaLn   = regexp.MustCompile(`(?im)^[ \t]*(?:author|last modified by|lastmodifiedby|owner|prepared by|signed by|manager|company name)[ \t]*[:=][ \t]*(\S[^\n]*?)[ \t]*$`)
+	reMetaJS   = regexp.MustCompile(`(?i)"(?:author|last_modified_by|lastmodifiedby|owner|manager|company)"\s*:\s*"([^"\n]+)"`)
+	reKeyRole  = regexp.MustCompile(`(?i)"(?:full_?name|contact(?:_?name)?|person_?name|requester|applicant|submitter|representative|signatory|signer|recipient|sender|attention|customer_?name|supplier_?contact)"\s*:\s*"([^"\n]{3,80})"`)
+	reTitled   = regexp.MustCompile(`\b(?:Mr|Mrs|Ms|Miss|Dr|Prof)\.?\s+\p{Lu}[\p{L}'\-]+(?:\s+\p{Lu}[\p{L}'\-]+){0,2}`)
+	reNameCue  = regexp.MustCompile(`(?i:\b(?:my name is|i am|i'm|this is|name|contact|attn|attention|signed|signed by|regards|sincerely|thanks|best regards|kind regards)\b)\s*[:,|]?\s*(\p{Lu}[\p{L}'\-]+(?:[ \t]+\p{Lu}[\p{L}'\-]+){1,3})`)
+	reFromName = regexp.MustCompile(`\b(?:[Ff]rom|FROM)\s+(\p{Lu}[\p{L}'\-]+(?:\s+\p{Lu}[\p{L}'\-]+){1,2})\s*[,;]`)
+	reCapsCue  = regexp.MustCompile(`(?i:\b(?:from|by|to|attn|attention|contact|signed|dear|regards|sincerely|cc|bill to|sold to|requester|applicant)\b)[:\s]+(\p{Lu}{3,}(?:-\p{Lu}{2,})*(?:[ \t]+\p{Lu}{3,}(?:-\p{Lu}{2,})*){1,2})`)
+	reCompany  = regexp.MustCompile(`\p{Lu}[\p{L}&'\-]*(?:[ +]+(?:&[ +]+)?\p{Lu}[\p{L}&'\-]*){0,3}[ +,]+(?:S\.A\. de C\.V\.|S\.A\.S\.|S\.A\.|S\.L\.|S\.R\.L\.|S\.p\.A\.|N\.V\.|B\.V\.|A\.G\.|AG|GmbH|Co\.,?[ +]*Ltd\.?|Ltd\.?|Limited|LLC|L\.L\.C\.|LLP|Inc\.?|Incorporated|Corp\.?|Corporation|PLC|plc|Pty\.?[ +]Ltd\.?|Pte\.?[ +]Ltd\.?|Sdn\.?[ +]Bhd\.?|Oy|AB|A/S|ApS|K\.K\.|Co\.)`)
+
+	reToken  = TokenPattern
+	reHTS    = regexp.MustCompile(`\b\d{4}\.\d{2}(?:\.\d{2,4})?\b`)
+	reCite   = regexp.MustCompile(`\b\d{1,2}\s*C\.?F\.?R\.?\s*(?:\x{a7}\s*)?\d+(?:\.\d+)*|\b(?:HQ|NY|NYL)\s?[A-Z]?\d{5,7}\b|\b[HNW]\d{6}\b`)
+	reEdit   = regexp.MustCompile(`(?i)\bHTSUS\s+\d{4}(?:\s+(?:Revision|Rev\.?)\s+\d+)?`)
+	reValue  = regexp.MustCompile(`\b(?:USD|EUR|GBP|JPY|CNY|MXN|CAD)\s?\d[\d,]*(?:\.\d+)?|\b\d[\d,]*(?:\.\d+)?\s?%|\b\d{4}-\d{2}-\d{2}\b|\b\d[\d,]*(?:\.\d+)?\s(?:units|pieces|pcs|kg|g|m|m2)\b`)
+	reAgency = regexp.MustCompile(`(?i)\b(?:U\.S\.\s+)?Customs\s+and\s+Border\s+Protection\b|\bU\.S\.\s+Customs\b|\bHarmonized\s+Tariff\s+Schedule(?:\s+of\s+the\s+United\s+States)?\b|\bCourt\s+of\s+International\s+Trade\b|\bGeneral\s+Rules?\s+of\s+Interpretation\b`)
+	reCAS    = regexp.MustCompile(`\b\d{2,7}-\d{2}-\d\b`)
+
+	reCountries = func() *regexp.Regexp {
+		names := append(domain.CountryTable(), "United States of America", "People's Republic of China", "Burma", "Myanmar", "Czech Republic", "Hong Kong", "Macau", "Russia", "Turkiye", "T\u00fcrkiye")
+		sort.Slice(names, func(i, j int) bool { return len(names[i]) > len(names[j]) })
+		q := make([]string, 0, len(names))
+		for _, n := range names {
+			if n == "UK" || n == "USA" {
+				continue
+			}
+			q = append(q, regexp.QuoteMeta(n))
+		}
+		return regexp.MustCompile(`(?i)\b(?:` + strings.Join(q, "|") + `|UK|USA)\b`)
+	}()
+
+	leadingStop = map[string]bool{"supplier": true, "vendor": true, "buyer": true, "customer": true, "shipper": true, "consignee": true,
+		"from": true, "to": true, "dear": true, "attn": true, "company": true, "manufacturer": true, "exporter": true, "importer": true,
+		"the": true, "our": true, "your": true, "contact": true, "please": true, "hello": true, "hi": true, "at": true, "by": true, "and": true,
+		"with": true, "for": true, "of": true, "per": true}
+)
+
+var classPriority = map[Class]int{ClassEmail: 0, ClassURL: 1, ClassIP: 2, ClassBank: 3, ClassTaxID: 4, ClassPhone: 5,
+	ClassOrderRef: 6, ClassAddress: 7, ClassMetadata: 8, ClassCompany: 9, ClassPerson: 10, ClassPlantName: 11, ClassPlantID: 12}
+
+type nspan struct {
+	s, e  int
+	class Class
+	inv   *invItem
+	ner   bool
+}
+
+// Detect finds confidential spans in text. inv may be nil.
+func (d *Detector) Detect(ctx context.Context, text string, inv *Inventory) (Detection, error) {
+	if err := ctx.Err(); err != nil {
+		return Detection{}, err
+	}
+	if len(text) > d.MaxBytes {
+		return Detection{}, ErrInputTooLarge
+	}
+	n := normalize(text)
+	t := n.text
+
+	var tokens, atoms []atomSpan
+	for _, m := range reToken.FindAllStringIndex(t, -1) {
+		tokens = append(tokens, atomSpan{m[0], m[1]})
+	}
+	for _, re := range []*regexp.Regexp{reHTS, reCite, reEdit, reValue, reCAS, reCountries, reAgency} {
+		for _, m := range re.FindAllStringIndex(t, -1) {
+			atoms = append(atoms, atomSpan{m[0], m[1]})
+		}
+	}
+
+	var found []nspan
+	add := func(s, e int, c Class) { found = append(found, nspan{s: s, e: e, class: c}) }
+	group := func(re *regexp.Regexp, c Class, ok func(string) bool) {
+		for _, m := range re.FindAllStringSubmatchIndex(t, -1) {
+			if m[2] < 0 || (ok != nil && !ok(t[m[2]:m[3]])) {
+				continue
+			}
+			add(m[2], m[3], c)
+		}
+	}
+	for _, m := range reEmail.FindAllStringIndex(t, -1) {
+		add(m[0], m[1], ClassEmail)
+	}
+	for _, m := range rePhoneIn.FindAllStringIndex(t, -1) {
+		if c := digitCount(t[m[0]:m[1]]); c >= 8 && c <= 15 {
+			add(m[0], m[1], ClassPhone)
+		}
+	}
+	for _, m := range rePhoneUS.FindAllStringIndex(t, -1) {
+		add(m[0], m[1], ClassPhone)
+	}
+	for _, m := range reURL.FindAllStringIndex(t, -1) {
+		add(m[0], m[0]+len(strings.TrimRight(t[m[0]:m[1]], ".,;:!?")), ClassURL)
+	}
+	for _, m := range reIPv4.FindAllStringIndex(t, -1) {
+		if !dottedNeighbour(t, m[0], m[1]) {
+			add(m[0], m[1], ClassIP)
+		}
+	}
+	for _, m := range reIPv6.FindAllStringIndex(t, -1) {
+		c := strings.Trim(t[m[0]:m[1]], ".")
+		if strings.Count(c, ":") >= 2 {
+			if a, err := netip.ParseAddr(c); err == nil && a.Is6() && (strings.Contains(c, "::") || strings.Count(c, ":") == 7) {
+				add(m[0], m[0]+len(c), ClassIP)
+			}
+		}
+	}
+	group(reTaxID, ClassTaxID, func(v string) bool { return digitCount(v) >= 5 })
+	for _, m := range reIBAN.FindAllStringIndex(t, -1) {
+		v := t[m[0]:m[1]]
+		if ibanValid(v) || hasBankCue(t, m[0]) {
+			add(m[0], m[1], ClassBank)
+		}
+	}
+	group(reAcct, ClassBank, func(v string) bool { return digitCount(v) >= 6 })
+	for _, re := range []*regexp.Regexp{reAddress, rePOBox} {
+		for _, m := range re.FindAllStringIndex(t, -1) {
+			add(m[0], m[1], ClassAddress)
+		}
+	}
+	for _, m := range reOrderA.FindAllStringIndex(t, -1) {
+		if digitCount(t[m[0]:m[1]]) >= 3 {
+			add(m[0], m[1], ClassOrderRef)
+		}
+	}
+	group(reOrderB, ClassOrderRef, func(v string) bool { return digitCount(v) >= 3 && !strings.Contains(v, ".") })
+	group(reMetaLn, ClassMetadata, nil)
+	group(reMetaJS, ClassMetadata, nil)
+	group(reKeyRole, ClassPerson, func(v string) bool { _, c := domain.KnownCountry(v); return !c && digitCount(v) == 0 })
+	found = append(found, csvRoles(t)...)
+	for _, m := range reTitled.FindAllStringIndex(t, -1) {
+		add(m[0], m[1], ClassPerson)
+	}
+	group(reNameCue, ClassPerson, nil)
+	group(reFromName, ClassPerson, func(v string) bool { _, c := domain.KnownCountry(v); return !c && !hasTradeWord(v) })
+	group(reCapsCue, ClassPerson, func(v string) bool { _, c := domain.KnownCountry(v); return !c && !hasTradeWord(v) })
+	for _, m := range reCompany.FindAllStringIndex(t, -1) {
+		s, e := trimLeadingStop(t, m[0], m[1])
+		if e < len(t) {
+			if r, _ := utf8.DecodeRuneInString(t[e:]); unicode.IsLetter(r) || unicode.IsDigit(r) {
+				continue
+			}
+		}
+		if s < e {
+			add(s, e, ClassCompany)
+		}
+	}
+
+	var stats Stats
+	if d.ner != nil {
+		sp, sup, err := d.ner.find(ctx, t)
+		if err != nil {
+			return Detection{}, err
+		}
+		stats.NERSuppressed = sup
+		for _, x := range sp {
+			found = append(found, nspan{s: x.Start, e: x.End, class: x.Class, ner: true})
+		}
+	}
+	if inv != nil {
+		for i := range inv.items {
+			it := &inv.items[i]
+			for pos := 0; pos <= len(t); {
+				m := it.re.FindStringSubmatchIndex(t[pos:])
+				if m == nil {
+					break
+				}
+				if it.ambiguous {
+					return Detection{}, ErrAmbiguousEntity
+				}
+				found = append(found, nspan{s: pos + m[2], e: pos + m[3], class: it.class, inv: it})
+				pos += m[3]
+			}
+		}
+	}
+
+	kept := found[:0:0]
+	for _, f := range found {
+		if overlapsAny(f, tokens) {
+			continue
+		}
+		if fullyInside(f, atoms) {
+			if f.ner {
+				stats.AmbiguousPreserved++
+			}
+			continue
+		}
+		kept = append(kept, f)
+	}
+	sort.Slice(kept, func(i, j int) bool {
+		if kept[i].s != kept[j].s {
+			return kept[i].s < kept[j].s
+		}
+		return kept[i].e > kept[j].e
+	})
+	var out []Span
+	for _, f := range kept {
+		a, b := n.source(f.s, f.e)
+		if a < b {
+			out = append(out, Span{Start: a, End: b, Class: f.class})
+		}
+	}
+	out = Merge(out)
+	stats.ByClass = map[Class]int{}
+	for _, s := range out {
+		stats.ByClass[s.Class]++
+	}
+	return Detection{Spans: out, Stats: stats}, nil
+}
+
+// Merge unions overlapping spans; the more specific class wins.
+func Merge(spans []Span) []Span {
+	s := append([]Span(nil), spans...)
+	sort.Slice(s, func(i, j int) bool {
+		if s[i].Start != s[j].Start {
+			return s[i].Start < s[j].Start
+		}
+		return s[i].End > s[j].End
+	})
+	var out []Span
+	for _, x := range s {
+		if k := len(out) - 1; k >= 0 && x.Start < out[k].End {
+			if x.End > out[k].End {
+				out[k].End = x.End
+			}
+			if classPriority[x.Class] < classPriority[out[k].Class] {
+				out[k].Class = x.Class
+			}
+			continue
+		}
+		out = append(out, x)
+	}
+	return out
+}
+
+// Apply rewrites src, replacing each span with repl(class, rawValue). Spans
+// must be sorted, non-overlapping and inside src (Detect's output is).
+func Apply(src string, spans []Span, repl func(Class, string) (string, error)) (string, error) {
+	var b strings.Builder
+	pos := 0
+	for _, s := range spans {
+		if s.Start < pos || s.End > len(src) || s.Start >= s.End {
+			return "", errors.New("confidential: spans are not ordered inside the source")
+		}
+		r, err := repl(s.Class, src[s.Start:s.End])
+		if err != nil {
+			return "", err
+		}
+		b.WriteString(src[pos:s.Start])
+		b.WriteString(r)
+		pos = s.End
+	}
+	b.WriteString(src[pos:])
+	return b.String(), nil
+}
+
+func overlapsAny(f nspan, xs []atomSpan) bool {
+	for _, x := range xs {
+		if f.s < x.e && x.s < f.e {
+			return true
+		}
+	}
+	return false
+}
+
+func fullyInside(f nspan, xs []atomSpan) bool {
+	for _, x := range xs {
+		if f.s >= x.s && f.e <= x.e {
+			return true
+		}
+	}
+	return false
+}
+
+func digitCount(s string) int {
+	n := 0
+	for _, r := range s {
+		if r >= '0' && r <= '9' {
+			n++
+		}
+	}
+	return n
+}
+
+func dottedNeighbour(t string, s, e int) bool {
+	if s >= 2 && t[s-1] == '.' && t[s-2] >= '0' && t[s-2] <= '9' {
+		return true
+	}
+	return e+1 < len(t) && t[e] == '.' && t[e+1] >= '0' && t[e+1] <= '9'
+}
+
+func hasBankCue(t string, at int) bool {
+	lo := at - 24
+	if lo < 0 {
+		lo = 0
+	}
+	w := strings.ToLower(t[lo:at])
+	return strings.Contains(w, "iban") || strings.Contains(w, "account") || strings.Contains(w, "bank")
+}
+
+func ibanValid(v string) bool {
+	s := strings.ToUpper(strings.ReplaceAll(v, " ", ""))
+	if len(s) < 15 || len(s) > 34 {
+		return false
+	}
+	s = s[4:] + s[:4]
+	rem := 0
+	for _, r := range s {
+		switch {
+		case r >= '0' && r <= '9':
+			rem = (rem*10 + int(r-'0')) % 97
+		case r >= 'A' && r <= 'Z':
+			rem = (rem*100 + int(r-'A') + 10) % 97
+		default:
+			return false
+		}
+	}
+	return rem == 1
+}
+
+// trimLeadingStop drops leading role words ("Supplier", "The") from a company
+// match so only the name and its legal suffix remain.
+func trimLeadingStop(t string, s, e int) (int, int) {
+	for s < e {
+		i := s
+		for i < e && !(t[i] == ' ' || t[i] == '+') {
+			i++
+		}
+		if i >= e || !leadingStop[strings.ToLower(t[s:i])] {
+			break
+		}
+		for i < e && (t[i] == ' ' || t[i] == '+') {
+			i++
+		}
+		s = i
+	}
+	return s, e
+}
+
+// csvRoles reads a delimited table whose first line is a header and returns
+// the cells of columns the header names as person or company roles. A header
+// is a role cue, not a whitelist: other columns are still scanned by every
+// detector.
+func csvRoles(t string) []nspan {
+	first := strings.IndexByte(t, '\n')
+	if first < 0 || strings.Count(t[:first], ",") < 2 {
+		return nil
+	}
+	roles := map[int]Class{}
+	for i, h := range strings.Split(t[:first], ",") {
+		switch strings.ToLower(strings.Trim(strings.TrimSpace(h), `"`)) {
+		case "contact", "contact_name", "contact name", "person", "representative", "requester", "applicant", "submitter", "signatory", "full_name", "full name":
+			roles[i] = ClassPerson
+		case "supplier", "vendor", "buyer", "seller", "manufacturer", "customer", "company", "exporter", "importer", "consignee", "shipper":
+			roles[i] = ClassCompany
+		}
+	}
+	if len(roles) == 0 {
+		return nil
+	}
+	var out []nspan
+	pos := first + 1
+	for _, line := range strings.SplitAfter(t[pos:], "\n") {
+		body := strings.TrimRight(line, "\r\n")
+		col, start, inQ := 0, 0, false
+		for i := 0; i <= len(body); i++ {
+			if i < len(body) && body[i] == '"' {
+				inQ = !inQ
+			}
+			if i < len(body) && (body[i] != ',' || inQ || suffixOnlyField(body[i+1:])) {
+				continue
+			}
+			if c, ok := roles[col]; ok {
+				raw := body[start:i]
+				v := strings.Trim(strings.TrimSpace(raw), `"`)
+				_, isCountry := domain.KnownCountry(v)
+				if v != "" && !isCountry && (c == ClassCompany || digitCount(v) == 0) {
+					off := pos + start + strings.Index(raw, v)
+					out = append(out, nspan{s: off, e: off + len(v), class: c})
+				}
+			}
+			col++
+			start = i + 1
+		}
+		pos += len(line)
+	}
+	return out
+}
+
+// suffixOnlyField reports whether the next comma-separated field is just a
+// legal suffix, as in "Mirkwell Co., Ltd.": the comma belongs to the name.
+func suffixOnlyField(rest string) bool {
+	f := rest
+	if i := strings.IndexByte(rest, ','); i >= 0 {
+		f = rest[:i]
+	}
+	switch strings.ToLower(strings.TrimSpace(f)) {
+	case "ltd", "ltd.", "inc", "inc.", "llc", "co.", "limited", "corp.", "corp", "l.l.c.", "plc", "gmbh":
+		return true
+	}
+	return false
+}
