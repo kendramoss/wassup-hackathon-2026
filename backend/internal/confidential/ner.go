@@ -117,7 +117,7 @@ func (n *NER) run(ctx context.Context, text string, base int, personOnly bool) (
 		if len(e.Text) > maxEntityBytes || strings.ContainsAny(e.Text, ",;|\n@:0123456789") {
 			continue
 		}
-		if suppressedEntity(e.Text) || hasTradeWord(e.Text) {
+		if suppressedEntity(e.Text) || allTradeWords(e.Text) {
 			suppressed++
 			continue
 		}
@@ -140,15 +140,36 @@ func init() {
 		origin declaration schedule tariff duty classification heading subheading chapter section note notes product products goods
 		material materials finished raw knit woven dyed cutting sewing weaving spinning moulding molding casting machining welding
 		lithium cell cells module modules panel panels frame frames housing cover lining sole upper insole shirt shirts trousers
-		garment garments apparel footwear furniture machinery equipment tool tools fastener fasteners bolt bolts screw screws`) {
+		origin origins produced made manufactured assembled garment garments apparel footwear furniture machinery equipment tool tools fastener fasteners bolt bolts screw screws`) {
 		tradeWords[w] = true
 	}
 }
 
-func hasTradeWord(s string) bool {
-	for _, w := range strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) }) {
-		if tradeWords[w] {
-			return true
+// allTradeWords reports whether every word of s is an ordinary product,
+// material or document noun ("Cotton Fabric"). A phrase with any other word
+// ("Marlowe Wood") is not a product phrase and keeps its person reading.
+func allTradeWords(s string) bool {
+	ws := strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) })
+	trade := 0
+	for _, w := range ws {
+		switch {
+		case tradeWords[w]:
+			trade++
+		case isCountryWord(w):
+		default:
+			return false
+		}
+	}
+	return trade > 0
+}
+
+// isCountryWord reports whether w is one of the words of a country name.
+func isCountryWord(w string) bool {
+	for _, c := range domain.CountryTable() {
+		for _, p := range strings.Fields(strings.ToLower(c)) {
+			if p == w {
+				return true
+			}
 		}
 	}
 	return false
@@ -234,7 +255,7 @@ func nameShaped(t string) bool {
 		return false
 	}
 	ws := strings.Fields(t)
-	if len(ws) < 2 || len(ws) > 4 || hasTradeWord(t) {
+	if len(ws) < 2 || len(ws) > 4 || allTradeWords(t) {
 		return false
 	}
 	for _, w := range ws {

@@ -5,7 +5,6 @@ package confidentialtest
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -32,12 +31,15 @@ func (c *Clock) Advance(d time.Duration) { c.mu.Lock(); c.t = c.t.Add(d); c.mu.U
 
 // Authorizer allows only explicitly granted (tenant, subject, case, purpose).
 type Authorizer struct {
-	mu     sync.Mutex
-	grants map[string]bool
+	mu      sync.Mutex
+	grants  map[string]bool
+	sources map[[2]string]map[string]uint64 // (tenant, case) -> source -> highest minted version
 }
 
 // NewAuthorizer returns an authorizer that denies everything.
-func NewAuthorizer() *Authorizer { return &Authorizer{grants: map[string]bool{}} }
+func NewAuthorizer() *Authorizer {
+	return &Authorizer{grants: map[string]bool{}, sources: map[[2]string]map[string]uint64{}}
+}
 
 func gkey(tenant, subject, caseID string, p confidential.Purpose) string {
 	return strings.Join([]string{tenant, subject, caseID, string(p)}, "\x00")
@@ -52,11 +54,29 @@ func (a *Authorizer) Grant(tenant, subject, caseID string, purposes ...confident
 	}
 }
 
+// RegisterSource records that source belongs to the case and that versions up
+// to maxVersion were minted. Once a case has any registered source, scopes for
+// other sources or later versions are denied, as a real adapter must do.
+func (a *Authorizer) RegisterSource(tenant, caseID, source string, maxVersion uint64) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	k := [2]string{tenant, caseID}
+	if a.sources[k] == nil {
+		a.sources[k] = map[string]uint64{}
+	}
+	a.sources[k][source] = maxVersion
+}
+
 // Authorize implements confidential.Authorizer.
 func (a *Authorizer) Authorize(_ context.Context, p confidential.Principal, s confidential.Scope, purpose confidential.Purpose) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if p.Tenant == s.Tenant && a.grants[gkey(p.Tenant, p.Subject, s.Case, purpose)] {
+		if reg, ok := a.sources[[2]string{s.Tenant, s.Case}]; ok {
+			if max, known := reg[s.Source]; !known || s.SourceVersion > max {
+				return confidential.ErrDenied
+			}
+		}
 		return nil
 	}
 	return confidential.ErrDenied
@@ -228,4 +248,3 @@ func (m *MemStore) Dump() string {
 }
 
 var _ confidential.Store = (*MemStore)(nil)
-var _ = errors.Is

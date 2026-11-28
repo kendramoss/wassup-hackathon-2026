@@ -133,10 +133,27 @@ func (r *Policies) Current(id string) (Policy, bool) {
 }
 
 // Authorizer decides whether a principal may use a scope for a purpose. The
-// service calls it on every compile, lease open, restoration and maintenance
-// operation; it has no permissive default, and a nil Authorizer is refused at
-// construction. Implementations must deny anything they cannot positively
-// establish (case membership, role, tenant).
+// service calls it on every compile, lease open, release, restoration and
+// maintenance operation; it has no permissive default and a nil Authorizer is
+// refused at construction.
+//
+// The service does NOT know the authoritative state of the world, so the
+// Authorizer is where an adapter must establish it from trusted storage, not
+// from the request. For every call an implementation must verify that:
+//
+//   - the principal's tenant owns the case and holds the role the purpose needs
+//     (PurposeHuman needs a verified application-session case role);
+//   - Scope.Source belongs to Scope.Case (the service only checks identifier
+//     syntax);
+//   - Scope.SourceVersion is a server-minted version of that source, not
+//     greater than the source's current version (otherwise any caller could
+//     invent a large version and stale every earlier one);
+//   - Scope.Policy.Version is the globally current policy version. Policies in
+//     this package is a per-process mirror, not global authority; adapters must
+//     load it from the shared source and publish before serving.
+//
+// A denial must be (or wrap) ErrDenied. Any other error is treated as an
+// outage and reported as ErrAuthorizerUnavailable. Both fail closed.
 type Authorizer interface {
 	Authorize(ctx context.Context, p Principal, s Scope, purpose Purpose) error
 }

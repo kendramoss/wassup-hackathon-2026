@@ -64,3 +64,11 @@ func TestNERIsLocalAndCancellable(t *testing.T) {
 		t.Fatal("cancelled context must abort NER")
 	}
 }
+
+func TestCountryOriginPhrasesStayLegal(t *testing.T) {
+	for _, text := range []string{"The Vietnam-origin fabric was dyed in Mexico.", "Made of cotton fabric, Thailand origin."} {
+		if got := nerSpans(t, text); len(got) != 0 {
+			t.Errorf("%q: %q", text, got)
+		}
+	}
+}

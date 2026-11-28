@@ -40,6 +40,32 @@
 // on model output and tool arguments. Compile with Service.Compile; open the
 // lease again with OpenLease immediately before each send.
 //
+// # Views, identity and history (responsibilities of the caller)
+//
+// Compile and OpenLease return a View that may check tokens (CheckTokens),
+// look a value up for its token and find known raw values in text (FindKnown,
+// offsets only). It cannot return an original. ContextRef and
+// ContextRef.CacheNamespace give a value-free identity for cache keys;
+// Service.OpenContext must be called before any cache hit is served, because
+// the namespace alone does not reflect deletion, a newer source version, a
+// policy change or authorization.
+//
+// A View covers ONE case-version context. A case with several sources, or a
+// conversation that spans a source edit or policy change, holds tokens from
+// several contexts, and CheckTokens against one View will reject the others.
+// Tokens from different contexts are never merged here. The caller that owns
+// multi-source or multi-turn state must (a) re-project history it still wants
+// the model to see through the new context with Projector.Text, starting from
+// stored originals it can only obtain through the human-authorised restore
+// path or from the original source, never from model output, and (b) keep one
+// View per source and check each token against the View of the source that
+// minted it. Projector.Text refuses token-shaped input the context did not
+// mint (ErrUnknownToken), so stale history cannot slip through unconverted.
+//
+// Functional identifiers (operation groups, trade-agreement codes) are
+// preserved only if registered with Projector.AllowFunctionalIDs from the
+// planner template; an unregistered value is scanned as free text.
+//
 // Nothing here is a claim of anonymity or of complete detection: see
 // DEPENDENCIES.md for measured limits.
 package confidential

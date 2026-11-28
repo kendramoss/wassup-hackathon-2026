@@ -11,6 +11,8 @@ import (
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential"
 )
 
+var epoch = time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+
 func sc(tenant, caseID string, v uint64) confidential.Scope {
 	return confidential.Scope{Tenant: tenant, Case: caseID, Source: "s", SourceVersion: v, Policy: confidential.PolicyRef{ID: "p", Version: 1}}
 }
@@ -85,7 +87,7 @@ func RunStoreSuite(t *testing.T, newStore func() confidential.Store) {
 
 	t.Run("lease needs its context", func(t *testing.T) {
 		st := newStore()
-		l := confidential.Lease{ID: "ls_a", Scope: sc("t", "c", 1), Expires: time.Now().Add(time.Hour)}
+		l := confidential.Lease{ID: "ls_a", Scope: sc("t", "c", 1), Expires: epoch.Add(time.Hour)}
 		if err := st.AcquireLease(ctx, l); !errors.Is(err, confidential.ErrNotFound) {
 			t.Fatalf("lease without a context: %v", err)
 		}
@@ -110,7 +112,7 @@ func RunStoreSuite(t *testing.T, newStore func() confidential.Store) {
 	t.Run("expiry sweeps leases only", func(t *testing.T) {
 		st := newStore()
 		_ = st.PutContext(ctx, rec(sc("t", "c", 1), 1), 0)
-		now := time.Now()
+		now := epoch
 		_ = st.AcquireLease(ctx, confidential.Lease{ID: "old", Scope: sc("t", "c", 1), Expires: now.Add(-time.Second)})
 		_ = st.AcquireLease(ctx, confidential.Lease{ID: "new", Scope: sc("t", "c", 1), Expires: now.Add(time.Hour)})
 		n, err := st.DeleteExpiredLeases(ctx, now)
@@ -129,7 +131,7 @@ func RunStoreSuite(t *testing.T, newStore func() confidential.Store) {
 		st := newStore()
 		_ = st.PutContext(ctx, rec(sc("t", "c", 1), 1), 0)
 		_ = st.PutContext(ctx, rec(sc("t", "other", 1), 1), 0)
-		_ = st.AcquireLease(ctx, confidential.Lease{ID: "ls", Scope: sc("t", "c", 1), Expires: time.Now().Add(time.Hour)})
+		_ = st.AcquireLease(ctx, confidential.Lease{ID: "ls", Scope: sc("t", "c", 1), Expires: epoch.Add(time.Hour)})
 		if err := st.DeleteCase(ctx, "t", "c"); err != nil {
 			t.Fatal(err)
 		}
@@ -148,7 +150,7 @@ func RunStoreSuite(t *testing.T, newStore func() confidential.Store) {
 		if err := st.PutContext(ctx, rec(sc("t", "c", 2), 1), 0); !errors.Is(err, confidential.ErrDeleted) {
 			t.Fatalf("a late write must not resurrect the case: %v", err)
 		}
-		if err := st.AcquireLease(ctx, confidential.Lease{ID: "late", Scope: sc("t", "c", 1), Expires: time.Now().Add(time.Hour)}); !errors.Is(err, confidential.ErrDeleted) {
+		if err := st.AcquireLease(ctx, confidential.Lease{ID: "late", Scope: sc("t", "c", 1), Expires: epoch.Add(time.Hour)}); !errors.Is(err, confidential.ErrDeleted) {
 			t.Fatalf("a late lease: %v", err)
 		}
 		if _, err := st.GetContext(ctx, sc("t", "other", 1)); err != nil {
@@ -165,7 +167,7 @@ func RunStoreSuite(t *testing.T, newStore func() confidential.Store) {
 			go func() { defer wg.Done(); _ = st.DeleteCase(ctx, "t", "c") }()
 			go func() {
 				defer wg.Done()
-				_ = st.AcquireLease(ctx, confidential.Lease{ID: "ls", Scope: sc("t", "c", 1), Expires: time.Now().Add(time.Hour)})
+				_ = st.AcquireLease(ctx, confidential.Lease{ID: "ls", Scope: sc("t", "c", 1), Expires: epoch.Add(time.Hour)})
 			}()
 			wg.Wait()
 			if _, err := st.GetLease(ctx, "ls"); err == nil {

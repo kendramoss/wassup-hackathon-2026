@@ -20,9 +20,10 @@ var TokenPattern = regexp.MustCompile(`\[(?:PERSON|COMPANY|EMAIL|PHONE|ADDRESS|T
 
 var tokenEnc = base32.StdEncoding.WithPadding(base32.NoPadding)
 
-// Entry is one vocabulary item: a token and the confidential value it stands
-// for. The value is the first spelling seen.
-type Entry struct {
+// entry is one vocabulary item: a token and the confidential value it stands
+// for (the first spelling seen). It is unexported on purpose: only this
+// package, and only the human restoration path, may read values back.
+type entry struct {
 	Token string `json:"t"`
 	Class Class  `json:"c"`
 	Value string `json:"v"`
@@ -38,7 +39,7 @@ type Vocab struct {
 	mu      sync.Mutex
 	byKey   map[string]string
 	byToken map[string]int
-	entries []Entry
+	entries []entry
 }
 
 // NewVocab returns an empty vocabulary.
@@ -46,7 +47,7 @@ func NewVocab() *Vocab {
 	return &Vocab{byKey: map[string]string{}, byToken: map[string]int{}}
 }
 
-func newVocabFrom(entries []Entry) *Vocab {
+func newVocabFrom(entries []entry) *Vocab {
 	v := NewVocab()
 	for _, e := range entries {
 		v.byKey[vocabKey(e.Class, e.Value)] = e.Token
@@ -83,9 +84,19 @@ func (v *Vocab) Token(class Class, value string) (string, error) {
 		}
 		v.byKey[k] = t
 		v.byToken[t] = len(v.entries)
-		v.entries = append(v.entries, Entry{Token: t, Class: class, Value: strings.TrimSpace(value)})
+		v.entries = append(v.entries, entry{Token: t, Class: class, Value: exactOrTrimmed(class, value)})
 		return t, nil
 	}
+}
+
+func (v *Vocab) byTokenLookup(tok string) (entry, bool) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	i, ok := v.byToken[tok]
+	if !ok {
+		return entry{}, false
+	}
+	return v.entries[i], true
 }
 
 // Len is the number of entries.
@@ -102,22 +113,37 @@ func (v *Vocab) Freeze() View {
 	return newView(v.entries)
 }
 
-func (v *Vocab) snapshotEntries() []Entry {
+func (v *Vocab) snapshotEntries() []entry {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	return append([]Entry(nil), v.entries...)
+	return append([]entry(nil), v.entries...)
 }
 
-// View is an immutable snapshot of a vocabulary. Concurrent votes, plan
-// variants and tool turns that share one View see one meaning per token.
-// View has no marshalling methods and no way to list its values.
+// View is the model-facing, immutable snapshot of one context's vocabulary.
+// Concurrent votes, plan variants and tool turns that share one View see one
+// meaning per token. It can check tokens and find known raw values in text
+// (offsets only), but it can NOT return an original: restoration is a
+// separate, human-only Service call. It has no marshalling support and no
+// way to list its values.
 type View struct {
 	byKey   map[string]string
-	byToken map[string]Entry
+	byToken map[string]entry
+	idx     *knownIndex
 }
 
-func newView(entries []Entry) View {
-	w := View{byKey: make(map[string]string, len(entries)), byToken: make(map[string]Entry, len(entries))}
+type knownIndex struct {
+	once sync.Once
+	res  []knownItem
+	ents []entry
+}
+
+type knownItem struct {
+	class Class
+	re    *regexp.Regexp
+}
+
+func newView(entries []entry) View {
+	w := View{byKey: make(map[string]string, len(entries)), byToken: make(map[string]entry, len(entries)), idx: &knownIndex{ents: append([]entry(nil), entries...)}}
 	for _, e := range entries {
 		w.byKey[vocabKey(e.Class, e.Value)] = e.Token
 		w.byToken[e.Token] = e
@@ -134,17 +160,70 @@ func (w View) Lookup(class Class, value string) (string, bool) {
 	return t, ok
 }
 
-// Value returns the entry a token stands for. Unknown tokens (forged, from
-// another context, or minted after the view was frozen) are not found.
-func (w View) Value(token string) (Entry, bool) {
+// Has reports whether token belongs to this view.
+func (w View) Has(token string) bool { _, ok := w.byToken[token]; return ok }
+
+// value is the restoration read. Unexported: only the human restore path in
+// this package uses it.
+func (w View) value(token string) (entry, bool) {
 	e, ok := w.byToken[token]
 	return e, ok
 }
 
-// Has reports whether token belongs to this view.
-func (w View) Has(token string) bool { _, ok := w.byToken[token]; return ok }
+// CheckTokens verifies that every token-shaped string in text belongs to this
+// view. Guards use it on model output and tool arguments: a token the view
+// does not know (forged, from another case version or tenant) fails with
+// ErrUnknownToken instead of being looked up anywhere else.
+func (w View) CheckTokens(text string) error {
+	for _, tok := range TokenPattern.FindAllString(text, -1) {
+		if !w.Has(tok) {
+			return ErrUnknownToken
+		}
+	}
+	return nil
+}
+
+// FindKnown returns the spans of text (offsets into text, no values) that
+// spell a raw value this context tokenized, case-insensitively and across
+// escapes. A guard uses it to detect a raw original in model output or a tool
+// call without being able to read any original.
+func (w View) FindKnown(text string) []Span {
+	if w.idx == nil {
+		return nil
+	}
+	w.idx.once.Do(func() {
+		for _, e := range w.idx.ents {
+			if re := inventoryRegexp(e.Value); re != nil {
+				w.idx.res = append(w.idx.res, knownItem{class: e.Class, re: re})
+			}
+		}
+	})
+	n := normalize(text)
+	var spans []Span
+	for _, it := range w.idx.res {
+		for pos := 0; pos <= len(n.text); {
+			m := it.re.FindStringSubmatchIndex(n.text[pos:])
+			if m == nil {
+				break
+			}
+			if a, b := n.source(pos+m[2], pos+m[3]); a < b {
+				spans = append(spans, Span{Start: a, End: b, Class: it.class})
+			}
+			pos += m[3]
+		}
+	}
+	return Merge(spans)
+}
 
 func vocabKey(class Class, value string) string {
+	// Domain graph ids and plant labels are exact references: two valid ids
+	// that differ only by case or spacing are two plants, never one token.
+	if class == ClassPlantID || class == ClassPlantName {
+		if strings.TrimSpace(value) == "" {
+			return ""
+		}
+		return string(class) + "\x00" + value
+	}
 	s := norm.NFKC.String(strings.TrimSpace(value))
 	switch class {
 	case ClassPhone:
@@ -165,4 +244,11 @@ func vocabKey(class Class, value string) string {
 		return ""
 	}
 	return string(class) + "\x00" + s
+}
+
+func exactOrTrimmed(class Class, value string) string {
+	if class == ClassPlantID || class == ClassPlantName {
+		return value
+	}
+	return strings.TrimSpace(value)
 }

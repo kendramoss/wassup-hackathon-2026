@@ -43,7 +43,7 @@ func newEnv(t *testing.T) *env {
 		Store:      e.store,
 		Authorizer: e.auth,
 		Policies:   pol,
-		Detector:   confidential.NewDetector(nil),
+		Detector:   confidential.NewDetector(confidential.NewNER()),
 		Now:        e.clock.Now,
 	}
 	e.svc, err = confidential.NewService(e.cfg)

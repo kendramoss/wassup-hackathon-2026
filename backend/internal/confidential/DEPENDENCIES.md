@@ -6,6 +6,7 @@ Local, embedded, offline. No remote detector, no model download, no training.
 |---|---|---|---|---|
 | `github.com/jdkato/prose/v3` | v3.3.2 (tag, released 20 Nov 2026) | `9UQrXy0jtQvCD/flF3lDGLwI85aYPzZQK4Weo9+cF3o=` | MIT (LICENSE sha256 `c20b1011...2761`); embedded trained artifacts under the same terms | English PERSON / ORGANIZATION recognition (`ner.go`) |
 | `gopkg.in/neurosnap/sentences.v1` | v1.0.6 | `v7ElyP020iEZQONyLld3fHILHWOPs+ntzuQTNPkul8E=` | MIT (LICENSE.md sha256 `5613bf9b...e01a`) | Required by prose's segmenter; segmentation is switched off in our call |
+| `github.com/neurosnap/sentences` | v1.0.6 (go.sum only) | `iBVUivNtlwGkYsJblWV8GGVFmXzZzak907Ci8aA0VTE=` | MIT | Not linked into the binary. `go mod tidy` records it because prose v3.3.2 lists it in its own go.mod as an indirect requirement of the `sentences.v1` mirror; added by tidy, nothing imports it |
 | `golang.org/x/text` | v0.40.0 (already a direct dependency of the module) | in `go.sum` | BSD-3-Clause | NFKC folding in `normalize.go`, `vocab.go` |
 
 Embedded model files (linked into the binary through `go:embed`, verified by the module `h1` above):
@@ -19,6 +20,7 @@ Embedded model files (linked into the binary through `go:embed`, verified by the
 
 - Only PERSON and ORGANIZATION labels are used. Places (GPE) are never redacted.
 - English only. Statistical, not a guarantee. It misses bare names without context; `ner.go` therefore also shows delimiter-separated name-shaped cells to the model behind a neutral frame, and `detect.go` adds patterns, field roles, legal-suffix company names and the case's own entity inventory. Product and material words (a list in `ner.go`) and agency names are never treated as people or companies.
+- Every `confidential.Service` requires the NER: `NewService` refuses a detector without it, and `Report.NEREnabled` records that it ran.
 - All-capitals names are recognised only through cell framing or a cue word ("from", "signed by", "Attn", ...); a bare all-capitals name in prose without a cue is missed.
 - Development measurements (synthetic transport-dev and utility-dev only; reserved fixtures were never read) are logged by `TestDevTransportMeasurement` and `TestDevUtilityMeasurement`. The detector was tuned against those fixtures, so the numbers are development floors, not recall estimates. Fixture companies all carry legal suffixes, so company recall on suffix-less real names is unmeasured.
 

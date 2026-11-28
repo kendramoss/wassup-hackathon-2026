@@ -17,24 +17,39 @@ import (
 type Field int
 
 const (
-	FieldFree         Field = iota // prose, names, descriptions: always detected
-	FieldCountry                   // a country of the domain table, or "A/B" of two
-	FieldHTS                       // an HTS heading to 10-digit code
-	FieldEdition                   // "HTSUS 2026 Revision 23"
-	FieldFunctionalID              // a lower-case snake_case operation or capability group
-	FieldMissingness               // "not stated", "unknown", ...
-	FieldValueUnit                 // "USD 62153 per 100 units", "66.5%"
-	FieldCitation                  // "19 C.F.R. 102.21", "HQ H301234"
+	FieldFree               Field = iota // prose, names, descriptions: always detected
+	FieldCountry                         // a country of the domain table, or "A/B" of two
+	FieldHTS                             // an HTS heading to 10-digit code
+	FieldEdition                         // "HTSUS 2026 Revision 23"
+	FieldFunctionalID                    // a lower-case snake_case operation or capability group
+	FieldMissingness                     // "not stated", "unknown", ...
+	FieldValueUnit                       // "USD 62153 per 100 units", "66.5%"
+	FieldCitation                        // "19 C.F.R. 102.21", "HQ H301234"
+	FieldMarket                          // a jurisdiction market code: us, eu, uk, ca, jp, kr, au, mx, other
+	FieldJurisdictionSource              // "chosen", "detected" or "default"
 )
 
 var (
 	htsShape        = regexp.MustCompile(`^[0-9]{4}(?:[. ]?[0-9]{2}){0,3}$`)
 	editionShape    = regexp.MustCompile(`^(?:HTSUS\s+)?\d{4}(?:\s+(?:Revision|Rev\.?)\s+\d{1,3})?$`)
 	functionalShape = regexp.MustCompile(`^[a-z][a-z0-9_]{1,63}$`)
-	valueUnitShape  = regexp.MustCompile(`^(?:[A-Z]{3}\s?)?\d[\d,]*(?:\.\d+)?(?:\s?%|(?:\s?(?:per|/)\s?\d[\d,]*)?(?:\s?[A-Za-z][A-Za-z]{0,15}){0,2})$`)
-	citationShape   = regexp.MustCompile(`^(?:\d{1,2}\s*C\.?F\.?R\.?\s*(?:\x{a7}\s*)?\d+(?:\.\d+)*|(?:HQ|NY|NYL)?\s?[A-Z]?\d{5,7})$`)
+	citationShape   = regexp.MustCompile(`^(?:\d{1,2}\s*C\.?F\.?R\.?\s*(?:\x{a7}\s*)?\d+(?:\.\d+)*|(?:HQ|NY|NYL)\s?[A-Z]?\d{5,7}|[HNW]\d{6})$`)
+	valueShape      = regexp.MustCompile(`^(?:([A-Z]{3})\s?)?\d[\d,]*(?:\.\d+)?(?:(\s?%)|(?:\s+(?:per|/)\s*(?:\d[\d,]*\s*)?)?(?:\s?([A-Za-z0-9]{1,12}))?)$`)
 	missingWords    = map[string]bool{"not stated": true, "unknown": true, "not provided": true, "missing": true, "n/a": true, "not available": true, "none": true, "not specified": true}
 )
+
+var (
+	currencies = map[string]bool{"USD": true, "EUR": true, "GBP": true, "JPY": true, "CNY": true, "MXN": true, "CAD": true, "AUD": true, "KRW": true, "INR": true, "VND": true, "THB": true, "IDR": true, "MYR": true, "PHP": true, "TWD": true, "HKD": true, "CHF": true, "BRL": true, "TRY": true}
+	units      = map[string]bool{}
+	markets    = map[string]bool{"us": true, "eu": true, "uk": true, "ca": true, "jp": true, "kr": true, "au": true, "mx": true, "other": true}
+)
+
+func init() {
+	for _, u := range strings.Fields(`unit units piece pieces pc pcs each pair pairs dozen set sets kg kgs g lb lbs oz t ton tons tonne tonnes
+		m m2 m3 sqm cm mm ft yd yds l litre litres liter liters ml gal carton cartons box boxes roll rolls`) {
+		units[u] = true
+	}
+}
 
 func validTyped(f Field, s string) bool {
 	t := strings.TrimSpace(s)
@@ -62,7 +77,18 @@ func validTyped(f Field, s string) bool {
 	case FieldMissingness:
 		return missingWords[strings.ToLower(t)]
 	case FieldValueUnit:
-		return valueUnitShape.MatchString(t)
+		m := valueShape.FindStringSubmatch(t)
+		if m == nil {
+			return false
+		}
+		if m[1] != "" && !currencies[m[1]] {
+			return false
+		}
+		return m[3] == "" || units[strings.ToLower(m[3])]
+	case FieldMarket:
+		return markets[t]
+	case FieldJurisdictionSource:
+		return t == "chosen" || t == "detected" || t == "default"
 	case FieldCitation:
 		return citationShape.MatchString(t)
 	}
@@ -71,6 +97,7 @@ func validTyped(f Field, s string) bool {
 
 // Report counts what one compilation did. It holds no values.
 type Report struct {
+	NEREnabled         bool // the local entity recognizer was attached for this compilation
 	Replaced           map[Class]int
 	TypedFallbacks     int // a typed field failed its shape and was scanned as free text
 	AmbiguousPreserved int
@@ -81,21 +108,39 @@ type Report struct {
 // Service.Compile for the duration of one build function and must not be used
 // afterwards. Not safe for concurrent use.
 type Projector struct {
-	ctx   context.Context
-	vocab *Vocab
-	det   *Detector
-	inv   *Inventory
-	rep   Report
+	ctx    context.Context
+	vocab  *Vocab
+	det    *Detector
+	inv    *Inventory
+	rep    Report
+	groups map[string]bool
 }
 
 func newProjector(ctx context.Context, v *Vocab, d *Detector) *Projector {
-	return &Projector{ctx: ctx, vocab: v, det: d, inv: NewInventory(), rep: Report{Replaced: map[Class]int{}}}
+	return &Projector{ctx: ctx, vocab: v, det: d, inv: NewInventory(), rep: Report{Replaced: map[Class]int{}, NEREnabled: d.HasNER()}}
 }
 
 // Inventory is the set of entities this case already says are private
 // (company, supplier and contact fields the caller read). Add them before
 // projecting text so every other mention is replaced, case-insensitively.
 func (p *Projector) Inventory() *Inventory { return p.inv }
+
+// AllowFunctionalIDs registers the closed set of trusted functional
+// identifiers (operation and capability groups from the product template,
+// trade-agreement codes). Only a registered value is preserved as a
+// FieldFunctionalID; any other value is scanned as free text, so a supplier or
+// person name cannot hide in a group field. Callers seed it from the planner
+// template of the case's family.
+func (p *Projector) AllowFunctionalIDs(ids ...string) {
+	if p.groups == nil {
+		p.groups = map[string]bool{}
+	}
+	for _, id := range ids {
+		if validTyped(FieldFunctionalID, id) {
+			p.groups[id] = true
+		}
+	}
+}
 
 // Token returns the token for a private structured value, for callers that
 // know a field's class by schema.
@@ -114,10 +159,21 @@ func (p *Projector) Text(f Field, s string) (string, error) {
 		return "", nil
 	}
 	if f != FieldFree {
-		if validTyped(f, s) {
+		ok := validTyped(f, s)
+		if f == FieldFunctionalID {
+			ok = ok && p.groups[strings.TrimSpace(s)]
+		} else if ok && f != FieldCountry && p.inv.Contains(s) {
+			ok = false // a known private entity never passes as a typed value
+		}
+		if ok {
 			return s, nil
 		}
 		p.rep.TypedFallbacks++
+	}
+	for _, tok := range TokenPattern.FindAllString(s, -1) {
+		if _, known := p.vocab.byTokenLookup(tok); !known {
+			return "", ErrUnknownToken // a token this context did not mint is forged or from another context
+		}
 	}
 	res, err := p.det.Detect(p.ctx, s, p.inv)
 	if err != nil {
@@ -226,6 +282,9 @@ func mapCase(c domain.Case, m mapper) (domain.Case, error) {
 	}
 	if c.Jurisdiction != nil {
 		j := *c.Jurisdiction
+		j.Code = t(FieldMarket, j.Code)
+		j.Source = t(FieldJurisdictionSource, j.Source)
+		j.Hint = t(FieldMarket, j.Hint)
 		j.Cue = t(FieldFree, j.Cue)
 		out.Jurisdiction = &j
 	}
@@ -337,7 +396,7 @@ func (m restoreMapper) plantRef(s string) (string, error)      { return restoreS
 func restoreString(v View, s string) (string, error) {
 	var err error
 	out := TokenPattern.ReplaceAllStringFunc(s, func(tok string) string {
-		e, ok := v.Value(tok)
+		e, ok := v.value(tok)
 		if !ok {
 			err = ErrUnknownToken
 			return tok
@@ -348,17 +407,4 @@ func restoreString(v View, s string) (string, error) {
 		return "", err
 	}
 	return out, nil
-}
-
-// CheckTokens verifies that every token-shaped string in text belongs to this
-// view. Model guards use it on model output and tool arguments: a token the
-// view does not know (forged, from another case version or tenant) fails with
-// ErrUnknownToken instead of being looked up anywhere else.
-func (w View) CheckTokens(text string) error {
-	for _, tok := range TokenPattern.FindAllString(text, -1) {
-		if !w.Has(tok) {
-			return ErrUnknownToken
-		}
-	}
-	return nil
 }

@@ -60,10 +60,10 @@ func TestVocabFreezeIsStableAgainstLaterDiscovery(t *testing.T) {
 	first, _ := v.Token(ClassEmail, "a.person@mail.example.com")
 	view := v.Freeze()
 	second, _ := v.Token(ClassEmail, "other.person@mail.example.com")
-	if _, ok := view.Value(second); ok {
+	if _, ok := view.value(second); ok {
 		t.Fatal("a frozen view must not see later discoveries")
 	}
-	if got, ok := view.Value(first); !ok || got.Value != "a.person@mail.example.com" {
+	if got, ok := view.value(first); !ok || got.Value != "a.person@mail.example.com" {
 		t.Fatalf("frozen view lost an existing token: %+v %v", got, ok)
 	}
 	if tok, ok := view.Lookup(ClassEmail, "OTHER.person@mail.example.com"); ok || tok != "" {

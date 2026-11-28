@@ -63,10 +63,16 @@ type Detector struct {
 // inventory only).
 func NewDetector(ner *NER) *Detector { return &Detector{ner: ner, MaxBytes: DefaultMaxBytes} }
 
+// HasNER reports whether the local entity recognizer is attached.
+func (d *Detector) HasNER() bool { return d.ner != nil }
+
 // Inventory is the set of entities the case itself already says are private
 // (company, supplier, contact and plant fields). Matching is case-insensitive,
 // whitespace-flexible and bounded at word edges. Not safe for concurrent use.
-type Inventory struct{ items []invItem }
+type Inventory struct {
+	items   []invItem
+	skipped int
+}
 
 type invItem struct {
 	class     Class
@@ -74,23 +80,50 @@ type invItem struct {
 	ambiguous bool
 }
 
+// Skipped counts values too short to match without flooding the text (a single
+// character). They are reported, never silently ignored.
+func (inv *Inventory) Skipped() int { return inv.skipped }
+
 // NewInventory returns an empty inventory.
 func NewInventory() *Inventory { return &Inventory{} }
 
 // Add registers a private entity. A value spelled like a country is flagged
 // ambiguous: free text containing it cannot be classified safely.
 func (inv *Inventory) Add(class Class, value string) {
-	v := strings.Fields(norm.NFKC.String(value))
-	if len(v) == 0 || len(strings.Join(v, " ")) < 3 {
+	re := inventoryRegexp(value)
+	if re == nil {
+		inv.skipped++
 		return
+	}
+	_, isCountry := domain.KnownCountry(strings.Join(strings.Fields(norm.NFKC.String(value)), " "))
+	inv.items = append(inv.items, invItem{class: class, re: re, ambiguous: isCountry})
+}
+
+// inventoryRegexp matches value case-insensitively, whitespace-flexibly and
+// bounded at word edges; group 1 is the value. It returns nil for a value
+// shorter than two characters.
+func inventoryRegexp(value string) *regexp.Regexp {
+	v := strings.Fields(norm.NFKC.String(value))
+	if len(v) == 0 || len([]rune(strings.Join(v, " "))) < 2 {
+		return nil
 	}
 	parts := make([]string, len(v))
 	for i, w := range v {
 		parts[i] = regexp.QuoteMeta(w)
 	}
-	re := regexp.MustCompile(`(?i)(?:^|[^\p{L}\p{N}])(` + strings.Join(parts, `\s+`) + `)(?:[^\p{L}\p{N}]|$)`)
-	_, isCountry := domain.KnownCountry(strings.Join(v, " "))
-	inv.items = append(inv.items, invItem{class: class, re: re, ambiguous: isCountry})
+	return regexp.MustCompile(`(?i)(?:^|[^\p{L}\p{N}])(` + strings.Join(parts, `\s+`) + `)(?:[^\p{L}\p{N}]|$)`)
+}
+
+// Contains reports whether text mentions a known, non-ambiguous private
+// entity.
+func (inv *Inventory) Contains(text string) bool {
+	t := normalize(text).text
+	for i := range inv.items {
+		if !inv.items[i].ambiguous && inv.items[i].re.MatchString(t) {
+			return true
+		}
+	}
+	return false
 }
 
 type atomSpan struct{ s, e int }
@@ -102,7 +135,7 @@ var (
 	reURL      = regexp.MustCompile(`(?i)\b(?:https?://|www\.)[^\s<>"'\)\]]+`)
 	reIPv4     = regexp.MustCompile(`\b(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\b`)
 	reIPv6     = regexp.MustCompile(`[0-9A-Fa-f:.]{3,45}`)
-	reTaxID    = regexp.MustCompile(`(?i:\b(?:tax[\s_\-]*(?:id|number|no\.?|identification[\s_\-]*number)|tin|ein|vat(?:[\s_\-]*(?:no\.?|number|id|reg\w*))?|gstin?|abn|cnpj|rfc|ssn|siret|ust-?id)(?:["']?\s+(?:is|has|have|was|example|number|no\.?)){0,3})["']?\s*[:#=.\-]?\s*["']?([A-Z0-9]{2,}(?:[ \-./]?[A-Z0-9]{2,}){0,3})`)
+	reTaxID    = regexp.MustCompile(`(?i:\b(?:tax[\s_\-]*(?:id|number|no\.?|identification[\s_\-]*number)|tin|ein|vat(?:[\s_\-]*(?:no\.?|number|id|reg\w*))?|gstin?|abn|cnpj|rfc|ssn|siret|ust-?id)(?:["']?\s+(?:is|has|have|was|example|number|no\.?)){0,3})["']?\s*[:#=.\-]?\s*["']?((?i:[A-Z0-9]{2,}(?:[ \-./]?[A-Z0-9]{2,}){0,3}))`)
 	reIBAN     = regexp.MustCompile(`\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b`)
 	reAcct     = regexp.MustCompile(`(?i:\b(?:account|acct|a/c|iban|routing|swift|bic)\b(?:[\s_]*(?:no\.?|number|#))?)["']?\s*[:#=.\-]?\s*["']?([A-Z0-9][A-Z0-9 \-]{5,32}[A-Z0-9])`)
 	reAddress  = regexp.MustCompile(`\b\d{1,6}[A-Za-z]?\s+(?:[\p{L}'.\-]+\s+){0,3}?[\p{L}'.\-]+\s+(?:Street|St\.?|Road|Rd\.?|Avenue|Ave\.?|Lane|Ln\.?|Drive|Dr\.?|Way|Boulevard|Blvd\.?|Court|Ct\.?|Place|Pl\.?|Terrace|Close|Crescent|Strasse|Stra\x{df}e|Platz|Weg)\b(?:,?\s+[\p{L}'.\- ]{2,30}?,?\s+[A-Z]{2}\s?\d{3,6}(?:-\d{4})?|,?\s+\d{4,6}\s+\p{Lu}[\p{L} \-]{1,24})?`)
@@ -153,6 +186,10 @@ type nspan struct {
 	class Class
 	inv   *invItem
 	ner   bool
+	// strong marks a span found through an explicit label (a tax, account or
+	// order cue, a metadata role, a known private entity). A strong span is a
+	// declared identifier, so a shape-only legal atom must not swallow it.
+	strong bool
 }
 
 // Detect finds confidential spans in text. inv may be nil.
@@ -178,12 +215,12 @@ func (d *Detector) Detect(ctx context.Context, text string, inv *Inventory) (Det
 
 	var found []nspan
 	add := func(s, e int, c Class) { found = append(found, nspan{s: s, e: e, class: c}) }
-	group := func(re *regexp.Regexp, c Class, ok func(string) bool) {
+	group := func(re *regexp.Regexp, c Class, strong bool, ok func(string) bool) {
 		for _, m := range re.FindAllStringSubmatchIndex(t, -1) {
 			if m[2] < 0 || (ok != nil && !ok(t[m[2]:m[3]])) {
 				continue
 			}
-			add(m[2], m[3], c)
+			found = append(found, nspan{s: m[2], e: m[3], class: c, strong: strong})
 		}
 	}
 	for _, m := range reEmail.FindAllStringIndex(t, -1) {
@@ -213,14 +250,19 @@ func (d *Detector) Detect(ctx context.Context, text string, inv *Inventory) (Det
 			}
 		}
 	}
-	group(reTaxID, ClassTaxID, func(v string) bool { return digitCount(v) >= 5 })
+	for _, m := range reTaxID.FindAllStringSubmatchIndex(t, -1) {
+		e := trimWordTail(t, m[2], m[3])
+		if digitCount(t[m[2]:e]) >= 5 {
+			found = append(found, nspan{s: m[2], e: e, class: ClassTaxID, strong: true})
+		}
+	}
 	for _, m := range reIBAN.FindAllStringIndex(t, -1) {
 		v := t[m[0]:m[1]]
 		if ibanValid(v) || hasBankCue(t, m[0]) {
 			add(m[0], m[1], ClassBank)
 		}
 	}
-	group(reAcct, ClassBank, func(v string) bool { return digitCount(v) >= 6 })
+	group(reAcct, ClassBank, true, func(v string) bool { return digitCount(v) >= 6 })
 	for _, re := range []*regexp.Regexp{reAddress, rePOBox} {
 		for _, m := range re.FindAllStringIndex(t, -1) {
 			add(m[0], m[1], ClassAddress)
@@ -231,17 +273,17 @@ func (d *Detector) Detect(ctx context.Context, text string, inv *Inventory) (Det
 			add(m[0], m[1], ClassOrderRef)
 		}
 	}
-	group(reOrderB, ClassOrderRef, func(v string) bool { return digitCount(v) >= 3 && !strings.Contains(v, ".") })
-	group(reMetaLn, ClassMetadata, nil)
-	group(reMetaJS, ClassMetadata, nil)
-	group(reKeyRole, ClassPerson, func(v string) bool { _, c := domain.KnownCountry(v); return !c && digitCount(v) == 0 })
+	group(reOrderB, ClassOrderRef, true, func(v string) bool { return digitCount(v) >= 3 && !strings.Contains(v, ".") })
+	group(reMetaLn, ClassMetadata, true, nil)
+	group(reMetaJS, ClassMetadata, true, nil)
+	group(reKeyRole, ClassPerson, false, func(v string) bool { _, c := domain.KnownCountry(v); return !c && digitCount(v) == 0 })
 	found = append(found, csvRoles(t)...)
 	for _, m := range reTitled.FindAllStringIndex(t, -1) {
 		add(m[0], m[1], ClassPerson)
 	}
-	group(reNameCue, ClassPerson, nil)
-	group(reFromName, ClassPerson, func(v string) bool { _, c := domain.KnownCountry(v); return !c && !hasTradeWord(v) })
-	group(reCapsCue, ClassPerson, func(v string) bool { _, c := domain.KnownCountry(v); return !c && !hasTradeWord(v) })
+	group(reNameCue, ClassPerson, false, nil)
+	group(reFromName, ClassPerson, false, func(v string) bool { _, c := domain.KnownCountry(v); return !c && !allTradeWords(v) })
+	group(reCapsCue, ClassPerson, false, func(v string) bool { _, c := domain.KnownCountry(v); return !c && !allTradeWords(v) })
 	for _, m := range reCompany.FindAllStringIndex(t, -1) {
 		s, e := trimLeadingStop(t, m[0], m[1])
 		if e < len(t) {
@@ -276,24 +318,32 @@ func (d *Detector) Detect(ctx context.Context, text string, inv *Inventory) (Det
 				if it.ambiguous {
 					return Detection{}, ErrAmbiguousEntity
 				}
-				found = append(found, nspan{s: pos + m[2], e: pos + m[3], class: it.class, inv: it})
+				found = append(found, nspan{s: pos + m[2], e: pos + m[3], class: it.class, inv: it, strong: true})
 				pos += m[3]
 			}
 		}
 	}
 
 	kept := found[:0:0]
+	var strongSpans []atomSpan
 	for _, f := range found {
-		if overlapsAny(f, tokens) {
-			continue
+		if f.strong {
+			strongSpans = append(strongSpans, atomSpan{f.s, f.e})
 		}
-		if fullyInside(f, atoms) {
-			if f.ner {
-				stats.AmbiguousPreserved++
+	}
+	for _, f0 := range found {
+		if f0.ner && overlapsAny(f0, strongSpans) {
+			continue // a declared identifier or known entity fixes its own boundaries
+		}
+		for _, f := range subtractTokens(t, f0, tokens) {
+			if !f.strong && fullyInside(f, atoms) {
+				if f.ner {
+					stats.AmbiguousPreserved++
+				}
+				continue
 			}
-			continue
+			kept = append(kept, f)
 		}
-		kept = append(kept, f)
 	}
 	sort.Slice(kept, func(i, j int) bool {
 		if kept[i].s != kept[j].s {
@@ -484,7 +534,7 @@ func csvRoles(t string) []nspan {
 				_, isCountry := domain.KnownCountry(v)
 				if v != "" && !isCountry && (c == ClassCompany || digitCount(v) == 0) {
 					off := pos + start + strings.Index(raw, v)
-					out = append(out, nspan{s: off, e: off + len(v), class: c})
+					out = append(out, nspan{s: off, e: off + len(v), class: c, strong: true})
 				}
 			}
 			col++
@@ -507,4 +557,64 @@ func suffixOnlyField(rest string) bool {
 		return true
 	}
 	return false
+}
+
+// subtractTokens removes the ranges of token-shaped strings from a span. A
+// token-shaped string in the source is never trusted to hide its neighbours:
+// the parts of the span outside it are still detected. Pieces with no letter
+// or digit are dropped.
+func subtractTokens(t string, f nspan, tokens []atomSpan) []nspan {
+	if !overlapsAny(f, tokens) {
+		return []nspan{f}
+	}
+	cur := f.s
+	var out []nspan
+	piece := func(a, b int) {
+		for a < b && strings.ContainsRune(" \t\r\n,;:|\"'()[]{}", rune(t[a])) {
+			a++
+		}
+		for b > a && strings.ContainsRune(" \t\r\n,;:|\"'()[]{}", rune(t[b-1])) {
+			b--
+		}
+		if b-a >= 2 && strings.IndexFunc(t[a:b], func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) >= 0 {
+			g := f
+			g.s, g.e = a, b
+			out = append(out, g)
+		}
+	}
+	for _, tk := range tokens {
+		if tk.e <= cur || tk.s >= f.e {
+			continue
+		}
+		if tk.s > cur {
+			piece(cur, tk.s)
+		}
+		if tk.e > cur {
+			cur = tk.e
+		}
+	}
+	if cur < f.e {
+		piece(cur, f.e)
+	}
+	return out
+}
+
+// trimWordTail drops trailing separator-delimited words that carry no digit
+// from t[s:e], so a case-insensitive identifier value does not swallow the
+// prose that follows it.
+func trimWordTail(t string, s, e int) int {
+	for e > s {
+		i := e
+		for i > s && !strings.ContainsRune(" -./", rune(t[i-1])) {
+			i--
+		}
+		if digitCount(t[i:e]) > 0 {
+			return e
+		}
+		e = i
+		for e > s && strings.ContainsRune(" -./", rune(t[e-1])) {
+			e--
+		}
+	}
+	return e
 }

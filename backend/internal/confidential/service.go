@@ -59,6 +59,8 @@ func NewService(cfg Config) (*Service, error) {
 		return nil, errors.New("confidential: a policy registry is required")
 	case cfg.Detector == nil:
 		return nil, errors.New("confidential: a detector is required")
+	case !cfg.Detector.HasNER():
+		return nil, errors.New("confidential: the detector must include the local entity recognizer; a patterns-only service is not constructible")
 	case cfg.Now == nil:
 		return nil, errors.New("confidential: a clock is required")
 	}
@@ -82,9 +84,46 @@ func NewService(cfg Config) (*Service, error) {
 // Compiled is the result of one Compile: a lease, the frozen map the build
 // function saw, and a value-free report.
 type Compiled struct {
-	Lease  Lease
-	View   View
-	Report Report
+	Lease   Lease
+	Context ContextRef
+	View    View
+	Report  Report
+}
+
+// ContextRef is a value-free identity of the context state a projection was
+// built against: the scope and how many vocabulary entries it used. It holds
+// no tokens and no values, so it is safe to log, store beside a cache entry or
+// pass to a worker.
+type ContextRef struct {
+	Scope   Scope
+	Entries int
+}
+
+// CacheNamespace is a value-free string that separates cache entries by
+// tenant, case, source, source version, policy id and version, and entry
+// count. Tenant and case identifiers are not secrets. A cache must use it as a
+// key prefix AND call Service.OpenContext before serving a hit: the namespace
+// alone says nothing about deletion, a newer source version, a policy change
+// or the caller's authorization.
+func (r ContextRef) CacheNamespace() string {
+	return ctxString(r.Scope, uint64(r.Entries), "cache")
+}
+
+// ErrAuthorizerUnavailable is returned when the Authorizer failed for a reason
+// other than a denial. Request handling fails closed either way, but an
+// outage is reported as privacy_service_unavailable, not as a denial.
+var ErrAuthorizerUnavailable = errors.New("confidential: authorizer unavailable")
+
+func (s *Service) authorize(ctx context.Context, p Principal, sc Scope, purpose Purpose) error {
+	err := s.cfg.Authorizer.Authorize(ctx, p, sc, purpose)
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, ErrDenied):
+		return ErrDenied
+	default:
+		return ErrAuthorizerUnavailable
+	}
 }
 
 // check validates the scope, tenant binding, policy and authorization.
@@ -95,8 +134,8 @@ func (s *Service) check(ctx context.Context, p Principal, sc Scope, purpose Purp
 	if p.Tenant == "" || p.Subject == "" || p.Tenant != sc.Tenant {
 		return Policy{}, ErrDenied
 	}
-	if err := s.cfg.Authorizer.Authorize(ctx, p, sc, purpose); err != nil {
-		return Policy{}, ErrDenied
+	if err := s.authorize(ctx, p, sc, purpose); err != nil {
+		return Policy{}, err
 	}
 	pol, ok := s.cfg.Policies.Current(sc.Policy.ID)
 	if !ok {
@@ -121,10 +160,10 @@ func ctxString(sc Scope, rev uint64, keyID string) string {
 }
 
 type sealedBody struct {
-	Entries []Entry `json:"e"`
+	Entries []entry `json:"e"`
 }
 
-func (s *Service) seal(sc Scope, rev uint64, entries []Entry) (Record, error) {
+func (s *Service) seal(sc Scope, rev uint64, entries []entry) (Record, error) {
 	raw, err := json.Marshal(sealedBody{Entries: entries})
 	if err != nil {
 		return Record{}, err
@@ -137,7 +176,7 @@ func (s *Service) seal(sc Scope, rev uint64, entries []Entry) (Record, error) {
 	return Record{Scope: sc, Revision: rev, KeyID: id, Sealed: sealed}, nil
 }
 
-func (s *Service) open(rec Record) ([]Entry, error) {
+func (s *Service) open(rec Record) ([]entry, error) {
 	sl, ok := s.sealers[rec.KeyID]
 	if !ok {
 		return nil, ErrInvalidKey
@@ -222,7 +261,7 @@ func (s *Service) Compile(ctx context.Context, p Principal, sc Scope, purpose Pu
 			return Compiled{}, ErrStale
 		}
 		rec, err := s.cfg.Store.GetContext(ctx, sc)
-		var base []Entry
+		var base []entry
 		var rev uint64
 		switch {
 		case err == nil:
@@ -252,6 +291,11 @@ func (s *Service) Compile(ctx context.Context, p Principal, sc Scope, purpose Pu
 				return Compiled{}, mapStore(err)
 			}
 		}
+		if again, err := s.currentVersion(ctx, sc); err != nil {
+			return Compiled{}, err
+		} else if again > sc.SourceVersion {
+			return Compiled{}, ErrStale
+		}
 		id, err := opaqueID("ls_")
 		if err != nil {
 			return Compiled{}, ErrStoreUnavailable
@@ -261,15 +305,46 @@ func (s *Service) Compile(ctx context.Context, p Principal, sc Scope, purpose Pu
 		if err := s.cfg.Store.AcquireLease(ctx, lease); err != nil {
 			return Compiled{}, mapStore(err)
 		}
-		return Compiled{Lease: lease, View: newView(entries), Report: proj.rep}, nil
+		return Compiled{Lease: lease, Context: ContextRef{Scope: sc, Entries: len(entries)}, View: newView(entries), Report: proj.rep}, nil
 	}
 	return Compiled{}, ErrContention
 }
 
+// viewFor re-checks everything at send time: authorization, policy and source
+// version currency, case existence, and that the context still holds at least
+// n entries. It returns the first n entries (the vocabulary is append-only).
+func (s *Service) viewFor(ctx context.Context, p Principal, sc Scope, purpose Purpose, n int) (View, error) {
+	if !purpose.compilesModelProjection() {
+		return View{}, ErrDenied
+	}
+	if _, err := s.check(ctx, p, sc, purpose); err != nil {
+		return View{}, err
+	}
+	cur, err := s.currentVersion(ctx, sc)
+	if err != nil {
+		return View{}, err
+	}
+	if cur != sc.SourceVersion {
+		return View{}, ErrStale
+	}
+	rec, err := s.cfg.Store.GetContext(ctx, sc)
+	if err != nil {
+		return View{}, mapStore(err)
+	}
+	entries, err := s.open(rec)
+	if err != nil {
+		return View{}, err
+	}
+	if len(entries) < n {
+		return View{}, ErrStale
+	}
+	return newView(entries[:n]), nil
+}
+
 // OpenLease re-checks everything at send time: the lease exists, is unexpired
-// and belongs to the caller's tenant; the caller is still authorised; the
-// policy and source version are still current; the case still exists. It
-// returns the frozen view the lease granted. Any failure means "do not send".
+// and was granted to this caller; the caller is still authorised; the policy
+// and source version are still current; the case still exists. It returns the
+// frozen model-facing view the lease granted. Any failure means "do not send".
 func (s *Service) OpenLease(ctx context.Context, p Principal, leaseID string) (Lease, View, error) {
 	l, err := s.cfg.Store.GetLease(ctx, leaseID)
 	if err != nil {
@@ -278,35 +353,31 @@ func (s *Service) OpenLease(ctx context.Context, p Principal, leaseID string) (L
 	if p.Tenant == "" || l.Scope.Tenant != p.Tenant {
 		return Lease{}, View{}, ErrNotFound
 	}
+	if l.Subject != p.Subject {
+		return Lease{}, View{}, ErrDenied
+	}
 	if !s.cfg.Now().Before(l.Expires) {
 		_ = s.cfg.Store.DeleteLease(ctx, leaseID)
 		return Lease{}, View{}, ErrLeaseExpired
 	}
-	if _, err := s.check(ctx, p, l.Scope, l.Purpose); err != nil {
-		return Lease{}, View{}, err
-	}
-	cur, err := s.currentVersion(ctx, l.Scope)
+	v, err := s.viewFor(ctx, p, l.Scope, l.Purpose, l.Entries)
 	if err != nil {
 		return Lease{}, View{}, err
 	}
-	if cur != l.Scope.SourceVersion {
-		return Lease{}, View{}, ErrStale
-	}
-	rec, err := s.cfg.Store.GetContext(ctx, l.Scope)
-	if err != nil {
-		return Lease{}, View{}, mapStore(err)
-	}
-	entries, err := s.open(rec)
-	if err != nil {
-		return Lease{}, View{}, err
-	}
-	if len(entries) < l.Entries {
-		return Lease{}, View{}, ErrStale
-	}
-	return l, newView(entries[:l.Entries]), nil
+	return l, v, nil
 }
 
-// ReleaseLease ends a lease early. The context it pointed at is untouched.
+// OpenContext is OpenLease without a lease: it validates a ContextRef (the
+// value-free identity Compile returned) at use time and returns the view of
+// exactly ref.Entries entries. Caches and later turns use it to confirm a
+// stored projection is still current and still theirs before serving it.
+// purpose must be a model purpose; a human purpose never gets a model view.
+func (s *Service) OpenContext(ctx context.Context, p Principal, ref ContextRef, purpose Purpose) (View, error) {
+	return s.viewFor(ctx, p, ref.Scope, purpose, ref.Entries)
+}
+
+// ReleaseLease ends a lease early. Only the subject it was granted to, still
+// authorised for the case, may release it. The context is untouched.
 func (s *Service) ReleaseLease(ctx context.Context, p Principal, leaseID string) error {
 	l, err := s.cfg.Store.GetLease(ctx, leaseID)
 	if err != nil {
@@ -315,10 +386,17 @@ func (s *Service) ReleaseLease(ctx context.Context, p Principal, leaseID string)
 	if p.Tenant == "" || l.Scope.Tenant != p.Tenant {
 		return ErrNotFound
 	}
+	if l.Subject != p.Subject {
+		return ErrDenied
+	}
+	if err := s.authorize(ctx, p, l.Scope, l.Purpose); err != nil {
+		return err
+	}
 	return mapStore(s.cfg.Store.DeleteLease(ctx, leaseID))
 }
 
-// SweepLeases removes expired leases. Contexts are never touched.
+// SweepLeases removes expired leases. It is a trusted system job (it spans
+// tenants and carries no principal); contexts are never touched.
 func (s *Service) SweepLeases(ctx context.Context) (int, error) {
 	n, err := s.cfg.Store.DeleteExpiredLeases(ctx, s.cfg.Now())
 	return n, mapStore(err)
@@ -332,8 +410,8 @@ func (s *Service) DeleteCase(ctx context.Context, p Principal, tenant, caseID st
 	if p.Tenant == "" || p.Subject == "" || p.Tenant != tenant || !idPattern.MatchString(caseID) {
 		return ErrDenied
 	}
-	if err := s.cfg.Authorizer.Authorize(ctx, p, sc, PurposeMaintenance); err != nil {
-		return ErrDenied
+	if err := s.authorize(ctx, p, sc, PurposeMaintenance); err != nil {
+		return err
 	}
 	return mapStore(s.cfg.Store.DeleteCase(ctx, tenant, caseID))
 }
@@ -346,8 +424,8 @@ func (s *Service) Reseal(ctx context.Context, p Principal, tenant, caseID string
 	if p.Tenant == "" || p.Subject == "" || p.Tenant != tenant || !idPattern.MatchString(caseID) {
 		return ErrDenied
 	}
-	if err := s.cfg.Authorizer.Authorize(ctx, p, sc, PurposeMaintenance); err != nil {
-		return ErrDenied
+	if err := s.authorize(ctx, p, sc, PurposeMaintenance); err != nil {
+		return err
 	}
 	recs, err := s.cfg.Store.ListCase(ctx, tenant, caseID)
 	if err != nil {
