@@ -59,14 +59,15 @@ type Config struct {
 
 // Runtime is the composed privacy runtime of one server process.
 type Runtime struct {
-	svc       *confidential.Service
-	pols      *confidential.Policies
-	det       *confidential.Detector
-	clock     func() time.Time
-	policy    confidential.Policy
-	pinger    Pinger
-	pending   bool
-	constOnly bool
+	svc        *confidential.Service
+	authorizer confidential.Authorizer
+	pols       *confidential.Policies
+	det        *confidential.Detector
+	clock      func() time.Time
+	policy     confidential.Policy
+	pinger     Pinger
+	pending    bool
+	constOnly  bool
 
 	cacheMAC []byte
 	sealer   *envelope.Sealer
@@ -104,7 +105,7 @@ func New(cfg Config) (*Runtime, error) {
 	mac := hmac.New(sha256.New, master)
 	mac.Write([]byte("confidential.cache.key.v1"))
 	_, pending := cfg.Authorizer.(PendingAuthorizer)
-	return &Runtime{svc: svc, pols: pols, det: cfg.Detector, clock: cfg.Now, policy: cfg.Policy, pinger: cfg.Pinger, pending: pending,
+	return &Runtime{svc: svc, authorizer: cfg.Authorizer, pols: pols, det: cfg.Detector, clock: cfg.Now, policy: cfg.Policy, pinger: cfg.Pinger, pending: pending,
 		cacheMAC: mac.Sum(nil), sealer: sealer, prov: newProvenance(cfg.Policy.Recipient, cfg.Now),
 		probes: map[[32]byte]bool{}, guarded: map[string]bool{}, required: map[string]bool{}}, nil
 }
@@ -115,6 +116,18 @@ func New(cfg Config) (*Runtime, error) {
 func NewConstantOnly(now func() time.Time) *Runtime {
 	return &Runtime{clock: now, constOnly: true, prov: newProvenance("configured_processor", now),
 		probes: map[[32]byte]bool{}, guarded: map[string]bool{}, required: map[string]bool{}}
+}
+
+// SourceDigest is a keyed, value-free identity for internal source metadata.
+// It is not an authorization credential and is never an unkeyed content hash.
+func (rt *Runtime) SourceDigest(parts ...string) string {
+	m := hmac.New(sha256.New, rt.cacheMAC)
+	m.Write([]byte("source.v1"))
+	for _, p := range parts {
+		m.Write([]byte{0})
+		m.Write([]byte(p))
+	}
+	return "sd_" + hex.EncodeToString(m.Sum(nil))
 }
 
 // Policy is the trusted policy scopes must name.
@@ -128,6 +141,9 @@ func (rt *Runtime) PolicyRef() confidential.PolicyRef {
 // Service is the compile/restore service. Only trusted workflow code gets it;
 // model guards and callers receive Views, never the restore methods.
 func (rt *Runtime) Service() *confidential.Service { return rt.svc }
+
+// CallerAuthorizer exposes only the trusted wiring seam, never a reverse map.
+func (rt *Runtime) CallerAuthorizer() confidential.Authorizer { return rt.authorizer }
 
 func (rt *Runtime) now() time.Time { return rt.clock() }
 
@@ -202,6 +218,10 @@ func (rt *Runtime) cacheKey(s confidential.Scope, label string, a Audience, part
 	}
 	return "ck1_" + hex.EncodeToString(m.Sum(nil))
 }
+
+// RegisterWorkflowBindings is called only by the authenticated HTTP composition
+// after installing the matching authority and workflow preparation hooks.
+func (rt *Runtime) RegisterWorkflowBindings() { rt.mark("workflow:bindings") }
 
 // Require declares model/cache roles that must be guarded before the runtime
 // reports ready; GuardModel, GuardEmbedder and ScopedBlobs mark them.

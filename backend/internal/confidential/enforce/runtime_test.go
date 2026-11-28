@@ -164,7 +164,9 @@ func TestSecretManagerReaderUsesTheAccessEndpoint(t *testing.T) {
 	if err != nil || string(got) != "hello" || path != "/projects/p/secrets/s/versions/latest:access" {
 		t.Fatalf("%q %q %v", got, path, err)
 	}
-	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Error(w, "nope secret-detail", 403) }))
+	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "nope secret-detail", http.StatusForbidden)
+	}))
 	defer bad.Close()
 	m = &enforce.SecretManager{Client: bad.Client(), BaseURL: bad.URL}
 	if _, err := m.Access(context.Background(), "projects/p/secrets/s/versions/latest"); !errors.Is(err, enforce.ErrNotProvisioned) || strings.Contains(err.Error(), "secret-detail") {

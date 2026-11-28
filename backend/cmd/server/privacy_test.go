@@ -192,15 +192,15 @@ func TestHealthChecksCoverTheModelProbeAndPrivacyReadiness(t *testing.T) {
 	}
 }
 
-// While case authorization is pending, readiness reports it and no customer
-// send can be bound: deliberate, tested fail-closed state.
-func TestPendingAuthorizerFailsReadinessAndEverySend(t *testing.T) {
+// The real authority alone is insufficient: authenticated caller bindings must
+// be installed before readiness, and a caller cannot invent an access grant.
+func TestMissingCallerBindingsFailReadinessAndEverySend(t *testing.T) {
 	rt, err := newPrivacy(context.Background(), config.Config{LLMProvider: config.ProviderFake, VerifierCacheStore: config.VerdictsOff}, store.NewMemory(), false, getenvOf(map[string]string{"PRIVACY_KEY": goodKey()}), quiet())
 	if err != nil {
 		t.Fatal(err)
 	}
 	rt.GuardModel(llm.FakeText("x"), "primary")
-	if err := rt.Check(context.Background()); err == nil || !strings.Contains(err.Error(), "not wired") {
+	if err := rt.Check(context.Background()); err == nil || !strings.Contains(err.Error(), "workflow:bindings") {
 		t.Fatalf("readiness must report the missing authorizer wiring: %v", err)
 	}
 	sc := confidential.Scope{Tenant: "t1", Case: "c1", Source: "s", SourceVersion: 1, Policy: rt.PolicyRef()}

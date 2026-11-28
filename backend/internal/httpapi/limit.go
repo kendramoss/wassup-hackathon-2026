@@ -256,6 +256,7 @@ func (a *api) isAdmin(r *http.Request) bool {
 // requests (the demo seed) are not limited. Model calls made under the
 // request are charged to the client's share of the spend cap (D137).
 func (a *api) limit(c class, h http.HandlerFunc) http.HandlerFunc {
+	h = a.privacyWorkflow(h)
 	return func(w http.ResponseWriter, r *http.Request) {
 		if a.isAdmin(r) {
 			h(w, r)

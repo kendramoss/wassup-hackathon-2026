@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential/workflow"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/logsafe"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/teams"
 )
@@ -35,6 +36,12 @@ func NewHandler(logger *slog.Logger, info Info, deps ...Deps) http.Handler {
 		}
 		a = &api{d: d, rulingMemo: map[string]rulingDTO{}, flights: newPlanFlights()}
 		a.flights.scope = d.FlightKey
+		a.flights.detach = a.detachPrivacy
+		if d.Privacy != nil && d.PrivacyAuthority != nil {
+			if auth, ok := d.Privacy.CallerAuthorizer().(*workflow.Authority); ok && auth == d.PrivacyAuthority {
+				d.Privacy.RegisterWorkflowBindings()
+			}
+		}
 		if d.Limits != (Limits{}) {
 			a.limiter = newLimiter(d.Limits)
 			if d.RateStore != nil {
@@ -88,7 +95,7 @@ func NewHandler(logger *slog.Logger, info Info, deps ...Deps) http.Handler {
 		mux.HandleFunc("PUT /v1/cases/{id}/pin", a.adminOnly(a.pinCase))
 		mux.HandleFunc("POST /v1/cases/{id}/watch", a.limit(light, a.watch))
 		mux.HandleFunc("POST /v1/watch/run", a.adminOnly(a.watchAll))
-		mux.HandleFunc("GET /v1/cases/{id}", a.cheap(a.getCase))
+		mux.HandleFunc("GET /v1/cases/{id}", a.cheap(a.privacyWorkflow(a.getCase)))
 		mux.HandleFunc("DELETE /v1/cases/{id}", a.cheap(a.deleteCase))
 		mux.HandleFunc("PATCH /v1/cases/{id}", a.cheap(a.renameCase))
 		mux.HandleFunc("POST /v1/cases/{id}/plan", a.limit(heavy, a.plan))

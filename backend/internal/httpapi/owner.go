@@ -44,6 +44,36 @@ func (a *api) visible(r *http.Request, c store.Case) bool {
 func (a *api) loadCase(r *http.Request) (store.Case, error) {
 	p := a.principalOf(r)
 	strict := a.d.StrictAuth && !p.Verified()
+	if a.d.Privacy != nil {
+		headers, ok := a.d.Cases.(store.PrivacyHeaders)
+		if !ok {
+			return store.Case{}, store.ErrNotFound
+		}
+		h, err := headers.PrivacyHeader(r.Context(), r.PathValue("id"))
+		if err != nil {
+			if strict && errors.Is(err, store.ErrNotFound) {
+				return store.Case{}, errNeedsVerified
+			}
+			return store.Case{}, err
+		}
+		if strict && !h.Pinned {
+			return store.Case{}, errNeedsVerified
+		}
+		meta := store.Case{ID: h.ID, Owner: h.Owner, Workspace: h.Workspace, Pinned: h.Pinned, DataRegion: h.DataRegion}
+		if !p.canSee(meta, a.d.CaseOwnership) {
+			auditHidden(r)
+			return store.Case{}, store.ErrNotFound
+		}
+		if permOf(r) == permEdit && !p.allows(meta, permEdit) {
+			return store.Case{}, errForbidden
+		}
+		if state := privacyStateOf(r.Context()); state != nil && state.snapshot != nil && state.snapshot.ID == h.ID {
+			if state.snapshot.PrivacySourceVersion != h.SourceVersion {
+				return store.Case{}, errSuperseded
+			}
+			return *state.snapshot, nil
+		}
+	}
 	c, err := a.d.Cases.Get(r.Context(), r.PathValue("id"))
 	if err != nil {
 		if strict && errors.Is(err, store.ErrNotFound) {

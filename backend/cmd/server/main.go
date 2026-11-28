@@ -49,6 +49,7 @@ import (
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/caseagent"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/clarify"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential/enforce"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential/workflow"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/config"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/corpus"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/costest"
@@ -157,6 +158,9 @@ func run(logger *slog.Logger, errorLog *log.Logger, cfg config.Config, smoke boo
 	rt, err := newPrivacy(ctx, cfg, cases, smoke, os.Getenv, logger)
 	if err != nil {
 		return err
+	}
+	if !smoke {
+		go privacyMaintenance(ctx, rt, logger)
 	}
 	base, err := newBase(ctx, cfg, rt)
 	if err != nil {
@@ -445,14 +449,14 @@ func newDeps(cfg config.Config, model, engineModel llm.Model, cases store.Cases,
 	generalIdx := evidenceBM25(pool.Rulings()) // also serves GET /v1/rulings?q= (search_rulings over MCP)
 	eng := engine.New(engineModel, generalIdx,
 		engine.Options{Model: cfg.EngineModel, K: cfg.PrecedentK, MaxOutputTokens: cfg.MaxOutputTokens})
-	crossClient := cross.NewHTTPClient(cross.UserAgent)
+	var crossClient cross.Client = workflow.PublicCROSS{Inner: cross.NewHTTPClient(cross.UserAgent)}
 	local, err := verifier.NewLocal(labels, cfg.FactsDir, cfg.RawDir)
 	if err != nil {
 		return httpapi.Deps{}, err
 	}
 	// CROSS search needs every query word to match; Relaxed retries shorter
 	// queries and fills from the local corpus so checks see evidence (D89).
-	var searcher verifier.Searcher = verifier.Relaxed{Primary: verifier.CROSS{Client: crossClient}, Fill: local}
+	var searcher verifier.Searcher = workflow.PublicSearcher{Remote: verifier.CROSS{Client: crossClient}, Local: local}
 	if cfg.VerifierSearch == "local" {
 		searcher = local
 	}
@@ -875,7 +879,9 @@ func newDeps(cfg config.Config, model, engineModel llm.Model, cases store.Cases,
 		rateStore = ratelimit.NewMemory()
 		logger.Info("rate limits counted in fixed windows in memory")
 	}
+	authority, _ := rt.CallerAuthorizer().(*workflow.Authority)
 	d := httpapi.Deps{
+		Privacy: rt, PrivacyAuthority: authority,
 		Demos:                 ds,
 		Engine:                predictor,
 		Router:                router.New(model, cfg.RouterModel, 2000),

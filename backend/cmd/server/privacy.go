@@ -10,6 +10,7 @@ import (
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential/enforce"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential/txstore"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential/workflow"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/config"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/httpapi"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/llm"
@@ -19,10 +20,9 @@ import (
 // Default-on privacy composition. Startup is DELIBERATELY fail-closed: with no
 // dedicated privacy key, or no transactional store the key may seal into, the
 // server does not start (a candidate revision therefore never takes traffic),
-// and there is no switch that turns protection off. While no real
-// case-ownership authorizer is wired (pending the product workflows), the
-// runtime installs enforce.PendingAuthorizer: every customer send is refused
-// with a typed privacy error and the deep health check reports it.
+// and there is no switch that turns protection off. The shared case/source
+// authority and processor policy are mandatory. Readiness also requires the
+// authenticated HTTP workflow bindings; unknown callers still fail closed.
 
 // privacyHint is the operator-facing fix for a missing privacy key, printed
 // to stderr beside the safe fatal log line. It names no secret value.
@@ -74,14 +74,52 @@ func newPrivacy(ctx context.Context, cfg config.Config, cases store.Cases, smoke
 	if err != nil {
 		return nil, err
 	}
+	policy, err := configuredPrivacyPolicy(cfg, getenv)
+	if err != nil {
+		return nil, err
+	}
+	var kv txstore.KV
+	if fs, ok := cases.(*store.Firestore); ok {
+		kv = fs.PrivacyKV()
+	} else {
+		kv = txstore.NewMemKV()
+	}
+	authority, err := workflow.NewAuthority(kv, cases, policy, time.Now)
+	if err != nil {
+		return nil, err
+	}
+	if err = authority.Activate(ctx); err != nil {
+		return nil, err
+	}
 	rt, err := enforce.New(enforce.Config{
-		Keys: keys, Store: st, Pinger: ping, Authorizer: enforce.PendingAuthorizer{},
-		Detector: confidential.NewDetector(confidential.NewNER()), Now: time.Now,
+		Keys: keys, Store: st, Pinger: privacyPinger{ping, authority}, Authorizer: authority,
+		Detector: confidential.NewDetector(confidential.NewNER()), Now: time.Now, Policy: policy,
 	})
 	if err != nil {
 		return nil, err
 	}
+	hooks, ok := cases.(store.PrivacyDeleteHooks)
+	if !ok {
+		return nil, confidential.ErrInvalidScope
+	}
+	authority.SetPendingCleanup(st.DeleteCase)
+	hooks.SetPrivacyDeleteHook(func(ctx context.Context, id string) error {
+		tenant, err := authority.Tenant(ctx, id)
+		if err != nil {
+			return err
+		}
+		if err = authority.Tombstone(ctx, id); err != nil {
+			return err
+		}
+		if tenant != "" {
+			if err := st.DeleteCase(ctx, tenant, id); err != nil {
+				return err
+			}
+		}
+		return authority.FinishDeletion(ctx, id)
+	})
 	rt.Require(requiredGuards(cfg, getenv)...)
+	rt.Require("workflow:bindings")
 	logger.Info("privacy runtime on", "store", kind)
 	return rt, nil
 }

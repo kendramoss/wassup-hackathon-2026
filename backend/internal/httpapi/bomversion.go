@@ -265,6 +265,9 @@ var errSuperseded = errors.New("conflict: the case changed while this ran; the r
 // excluded rulings, the known origin, the family and the date. Money, chat,
 // history and the result fields are not part of it.
 func inputFingerprint(c store.Case) string {
+	if c.PrivacyBasis != "" {
+		return c.PrivacyBasis
+	}
 	// Stores differ on an empty list (Memory turns [] into nil, File and
 	// Firestore drop it), so nil and empty are one value.
 	ex := c.Exclude

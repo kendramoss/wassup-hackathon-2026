@@ -62,12 +62,12 @@ func (a *api) adcvdCheck(w http.ResponseWriter, r *http.Request) {
 // from the stored product, and is never stored or fed back: the origin
 // answer, the triage and every duty figure are exactly what they would be
 // without it (D939).
-func (a *api) adcvdCaseCheck(c store.Case) *adcvd.Result {
+func (a *api) adcvdCaseCheck(c store.Case, contexts ...context.Context) *adcvd.Result {
 	if a.d.ADCVD == nil || c.Product == nil {
 		return nil
 	}
 	if a.d.ADCVDScopeFirst != nil {
-		return a.adcvdCaseScopeFirst(c)
+		return a.adcvdCaseScopeFirst(c, contexts...)
 	}
 	var in adcvd.Input
 	any := false
@@ -90,7 +90,7 @@ func (a *api) adcvdCaseCheck(c store.Case) *adcvd.Result {
 // adcvdCaseScopeFirst is the case view's scope-first check: the first parts
 // that give a name and an origin, within a time and a call budget. Answers
 // are cached in memory, so reading the case again asks the model nothing.
-func (a *api) adcvdCaseScopeFirst(c store.Case) *adcvd.Result {
+func (a *api) adcvdCaseScopeFirst(c store.Case, contexts ...context.Context) *adcvd.Result {
 	var in adcvd.Input
 	for _, comp := range c.Product.Components {
 		if strings.TrimSpace(comp.Name) == "" || strings.TrimSpace(comp.MadeIn) == "" {
@@ -104,7 +104,7 @@ func (a *api) adcvdCaseScopeFirst(c store.Case) *adcvd.Result {
 	if len(in.Parts) == 0 {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), adcvdCaseWithin)
+	ctx, cancel := context.WithTimeout(privacyContext(contexts), adcvdCaseWithin)
 	defer cancel()
 	res := a.d.ADCVD.CheckScopeFirstCtx(ctx, in, a.d.ADCVDScopeFirst, adcvdCaseCalls)
 	return &res

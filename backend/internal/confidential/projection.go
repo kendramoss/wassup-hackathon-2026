@@ -108,12 +108,14 @@ type Report struct {
 // Service.Compile for the duration of one build function and must not be used
 // afterwards. Not safe for concurrent use.
 type Projector struct {
+	scope  Scope
 	ctx    context.Context
 	vocab  *Vocab
 	det    *Detector
 	inv    *Inventory
 	rep    Report
 	groups map[string]bool
+	rebase map[string]string
 }
 
 func newProjector(ctx context.Context, v *Vocab, d *Detector) *Projector {
@@ -164,6 +166,19 @@ func (p *Projector) AllowFunctionalIDs(ids ...string) {
 // Token returns the token for a private structured value, for callers that
 // know a field's class by schema.
 func (p *Projector) Token(class Class, value string) (string, error) {
+	if tok, ok := p.rebase[value]; ok {
+		e, valid := p.vocab.byTokenLookup(tok)
+		if !valid || e.Class != class {
+			return "", ErrUnknownToken
+		}
+		return tok, nil
+	}
+	if TokenPattern.MatchString(value) {
+		if e, ok := p.vocab.byTokenLookup(value); ok && e.Class == class {
+			return value, nil
+		}
+		return "", ErrUnknownToken
+	}
 	t, err := p.vocab.Token(class, value)
 	if err == nil {
 		p.rep.Replaced[class]++
@@ -174,6 +189,12 @@ func (p *Projector) Token(class Class, value string) (string, error) {
 // Text projects one string. A valid typed value passes unchanged; anything
 // else is detected and its confidential spans replaced by tokens.
 func (p *Projector) Text(f Field, s string) (string, error) {
+	s = TokenPattern.ReplaceAllStringFunc(s, func(tok string) string {
+		if next, ok := p.rebase[tok]; ok {
+			return next
+		}
+		return tok
+	})
 	if s == "" {
 		return "", nil
 	}

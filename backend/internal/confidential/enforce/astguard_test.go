@@ -218,17 +218,18 @@ func TestRawProviderClientsAreConstructedOnlyAtGuardedSites(t *testing.T) {
 
 // callers of the trusted-construction functions, by file.
 var restricted = map[string][]string{
-	"GuardModel":        {"cmd/server/main.go", "cmd/server/japan.go"},
-	"GuardEmbedder":     {},
-	"ProbeModel":        {"cmd/server/main.go", "cmd/server/privacy.go"},
-	"BindPublic":        {},
-	"NewConstantOnly":   {"cmd/server/privacy.go"},
-	"PendingAuthorizer": {"cmd/server/privacy.go"},
-	"NewMemKV":          {"cmd/server/privacy.go"},
-	"ScopedBlobs":       {"cmd/server/main.go"},
-	"NewMemo":           {"cmd/server/main.go"},
-	"BindCompiled":      {},
-	"BindContext":       {},
+	"GuardModel":               {"cmd/server/main.go", "cmd/server/japan.go"},
+	"GuardEmbedder":            {},
+	"ProbeModel":               {"cmd/server/main.go", "cmd/server/privacy.go"},
+	"BindPublic":               {},
+	"NewConstantOnly":          {"cmd/server/privacy.go"},
+	"PendingAuthorizer":        {"cmd/server/privacy.go"},
+	"NewMemKV":                 {"cmd/server/privacy.go"},
+	"ScopedBlobs":              {"cmd/server/main.go"},
+	"NewMemo":                  {"cmd/server/main.go"},
+	"RegisterWorkflowBindings": {"internal/httpapi/server.go"},
+	"BindCompiled":             {"internal/httpapi/privacy_workflow.go"},
+	"BindContext":              {"internal/httpapi/privacy_workflow.go"},
 }
 
 func TestTrustedConstructionIsUsedOnlyWhereAllowlisted(t *testing.T) {

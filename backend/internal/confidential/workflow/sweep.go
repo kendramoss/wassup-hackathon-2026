@@ -1,0 +1,93 @@
+package workflow
+
+import (
+	"context"
+	"errors"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential/txstore"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/store"
+)
+
+// SetPendingCleanup is a composition-only hook, set before serving traffic.
+func (a *Authority) SetPendingCleanup(drop func(context.Context, string, string) error) {
+	a.cleanup = drop
+}
+
+// FinishDeletion removes value-free source references after context deletion.
+// The root tombstone is permanent and is never removed.
+func (a *Authority) FinishDeletion(ctx context.Context, caseID string) error {
+	for {
+		items, err := a.kv.Find(ctx, heads, "case", caseID, 100)
+		if err != nil {
+			return err
+		}
+		if len(items) == 0 {
+			return nil
+		}
+		ids := make([]string, len(items))
+		for i, item := range items {
+			ids[i] = item.ID
+		}
+		if err = a.kv.DeleteMany(ctx, heads, ids); err != nil {
+			return err
+		}
+	}
+}
+
+// SweepExpiredPending is bounded by limit and the caller's deadline. It never
+// removes contexts of a source whose real case has been committed.
+func (a *Authority) SweepExpiredPending(ctx context.Context, limit int) (int, error) {
+	if a.cleanup == nil {
+		return 0, confidential.ErrDenied
+	}
+	if limit < 1 || limit > 100 {
+		limit = 100
+	}
+	items, err := a.kv.FindLE(ctx, heads, "expires", a.now().UnixNano(), limit)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, item := range items {
+		d := item.Doc
+		if d["pending"] != true {
+			continue
+		}
+		caseID, ok := d["case"].(string)
+		if !ok {
+			return n, confidential.ErrStale
+		}
+		tenant, ok := d["tenant"].(string)
+		if !ok {
+			return n, confidential.ErrStale
+		}
+		_, err := a.headers.PrivacyHeader(ctx, caseID)
+		if err == nil {
+			if err = a.kv.RunTx(ctx, func(tx txstore.Tx) error {
+				current, found, e := tx.Get(heads, item.ID)
+				if e != nil || !found {
+					return e
+				}
+				current["expires"] = int64(9223372036854775807)
+				return tx.Set(heads, item.ID, current)
+			}); err != nil {
+				return n, err
+			}
+			continue
+		}
+		if !errors.Is(err, store.ErrNotFound) {
+			return n, err
+		}
+		if err = a.Tombstone(ctx, caseID); err != nil {
+			return n, err
+		}
+		if err = a.cleanup(ctx, tenant, caseID); err != nil {
+			return n, err
+		}
+		if err = a.FinishDeletion(ctx, caseID); err != nil {
+			return n, err
+		}
+		n++
+	}
+	return n, nil
+}

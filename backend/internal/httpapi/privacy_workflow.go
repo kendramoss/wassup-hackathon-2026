@@ -1,0 +1,389 @@
+package httpapi
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"sort"
+	"strings"
+
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/apikey"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential/enforce"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential/workflow"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/domain"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/store"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/teams"
+)
+
+func (a *api) privacyRecheck(r *http.Request, c *store.Case, save bool) error {
+	if a.d.Privacy == nil {
+		return a.recheck(r.Context(), c, save)
+	}
+	child := r.Clone(context.WithValue(r.Context(), privacyStateKey{}, (*privacyState)(nil)))
+	u := *r.URL
+	u.Path = "/v1/cases/" + c.ID + "/watch"
+	child.URL = &u
+	child.Method = "POST"
+	child.Pattern = "POST /v1/cases/{id}/watch"
+	child.SetPathValue("id", c.ID)
+	next, end, _, err := a.beginPrivacy(child, map[string]any{})
+	if err != nil {
+		return err
+	}
+	defer end()
+	state := privacyStateOf(next.Context())
+	if state == nil || state.snapshot == nil {
+		return confidential.ErrDenied
+	}
+	*c = *state.snapshot
+	return a.recheck(next.Context(), c, save)
+}
+
+func (a *api) privacyView(r *http.Request, id string) (*http.Request, func(), error) {
+	copy := r.Clone(context.WithValue(r.Context(), privacyStateKey{}, (*privacyState)(nil)))
+	u := *r.URL
+	u.Path = "/v1/cases/" + id
+	copy.URL = &u
+	copy.Method = "GET"
+	copy.Pattern = "GET /v1/cases/{id}"
+	copy.SetPathValue("id", id)
+	next, end, _, err := a.beginPrivacy(copy, map[string]any{})
+	return next, end, err
+}
+
+func privacyContext(contexts []context.Context) context.Context {
+	if len(contexts) > 0 && contexts[0] != nil {
+		return contexts[0]
+	}
+	return context.Background()
+}
+
+// Authority identities use already-opaque server owner/workspace/key IDs, not
+// private party names. They must survive privacy encryption-key rotation.
+func privacyPrincipal(tenant, subject string) confidential.Principal {
+	t := sha256.Sum256([]byte("tenant.v1\x00" + tenant))
+	s := sha256.Sum256([]byte("subject.v1\x00" + subject))
+	return confidential.Principal{Tenant: "tn_" + hex.EncodeToString(t[:]), Subject: "su_" + hex.EncodeToString(s[:])}
+}
+
+type privacyStateKey struct{}
+type privacyState struct {
+	caseID   string
+	snapshot *store.Case
+	op       *enforce.Operation
+}
+
+func privacyCaseID(r *http.Request) string {
+	if s := privacyStateOf(r.Context()); s != nil && s.snapshot == nil {
+		return s.caseID
+	}
+	return newCaseID()
+}
+
+func privacyStateOf(ctx context.Context) *privacyState {
+	s, _ := ctx.Value(privacyStateKey{}).(*privacyState)
+	return s
+}
+func (a *api) privacyGroups() []string {
+	set := map[string]bool{}
+	for _, tm := range a.d.Templates {
+		for _, g := range tm.Groups {
+			set[g.ID] = true
+		}
+	}
+	out := make([]string, 0, len(set))
+	for k := range set {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// privacyWorkflow runs after identity and admission middleware, regardless of
+// metering. Body projection happens before any workflow or response-cache read.
+func (a *api) privacyWorkflow(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if a.d.Privacy == nil {
+			h(w, r)
+			return
+		}
+		if a.d.PrivacyAuthority == nil {
+			a.fail(w, r, confidential.ErrDenied)
+			return
+		}
+		// Batch children receive their own source/lease in createCase.
+		if r.URL.Path == "/v1/cases/batch" {
+			h(w, r)
+			return
+		}
+		var body any = map[string]any{}
+		var original []byte
+		isJSON := r.Body != nil && !strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/")
+		if isJSON {
+			var err error
+			original, err = io.ReadAll(io.LimitReader(r.Body, (8<<20)+1))
+			if err != nil || len(original) > 8<<20 {
+				a.fail(w, r, confidential.ErrInputTooLarge)
+				return
+			}
+			if len(bytes.TrimSpace(original)) > 0 {
+				if json.Unmarshal(original, &body) != nil {
+					writeError(w, http.StatusBadRequest, "invalid_input", "request body is not valid JSON", nil)
+					return
+				}
+			}
+		}
+		next, end, clean, err := a.beginPrivacy(r, body)
+		if err != nil {
+			a.fail(w, r, err)
+			return
+		}
+		defer end()
+		if isJSON && len(original) > 0 {
+			b, e := json.Marshal(clean)
+			if e != nil {
+				a.fail(w, r, confidential.ErrAmbiguousEntity)
+				return
+			}
+			next.Body = io.NopCloser(bytes.NewReader(b))
+			next.ContentLength = int64(len(b))
+		}
+		h(w, next)
+	}
+}
+func (a *api) beginPrivacy(r *http.Request, body any) (*http.Request, func(), any, error) {
+	auth := a.d.PrivacyAuthority
+	rt := a.d.Privacy
+	caseID := r.PathValue("id")
+	var raw *store.Case
+	p := a.principalOf(r)
+	tenant, subject := "", ""
+	if caseID != "" {
+		c, err := a.loadCase(r)
+		if err != nil {
+			return r, nil, nil, err
+		}
+		raw = &c
+		tenant = c.Workspace
+		if tenant == "" {
+			tenant = c.Owner
+		}
+		if tenant == "" {
+			tenant = "legacy-public"
+		}
+	}
+	if tenant == "" {
+		owner, ws := p.newCaseScope()
+		tenant = ws
+		if tenant == "" {
+			tenant = owner
+		}
+	}
+	switch {
+	case p.Admin:
+		subject = "operator"
+	case p.Email != "":
+		subject = p.UserOwner
+	case p.HasKey:
+		subject = "key_" + p.KeyID
+	case p.Owner != "":
+		subject = p.Owner
+	default:
+		subject = newCaseID()
+	}
+	if tenant == "" {
+		tenant = "legacy-public"
+	}
+	cp := privacyPrincipal(tenant, subject)
+	ctx := auth.WithAccess(r.Context(), cp, a.privacyAccess(r, p))
+	if caseID == "" {
+		caseID = newCaseID()
+	}
+	input := map[string]any{"body": body}
+	if raw != nil {
+		v, err := workflow.JSONValue(*raw)
+		if err != nil {
+			return r, nil, nil, err
+		}
+		input["case"] = v
+	}
+	source := "view"
+	if r.Method != "GET" {
+		parts := strings.Split(strings.TrimRight(r.URL.Path, "/"), "/")
+		source = parts[len(parts)-1]
+	}
+	digestInput := map[string]any{"body": body}
+	if raw != nil {
+		digestInput["case_source"] = store.PrivacySourceDigest(*raw)
+	}
+	encoded, err := json.Marshal(digestInput)
+	if err != nil {
+		return r, nil, nil, confidential.ErrAmbiguousEntity
+	}
+	expected := uint64(0)
+	if raw != nil {
+		expected = raw.PrivacySourceVersion
+	}
+	scope, err := auth.BeginSource(ctx, cp, caseID, source, rt.SourceDigest(source, string(encoded)), raw == nil, expected)
+	if err != nil {
+		return r, nil, nil, err
+	}
+	compiled, projected, err := workflow.CompileValue(ctx, rt, cp, scope, a.privacyGroups(), input)
+	if err != nil {
+		return r, nil, nil, err
+	}
+	ctx, op, err := rt.BindCompiled(ctx, cp, confidential.PurposeCustomerWorkflow, compiled)
+	if err != nil {
+		return r, nil, nil, err
+	}
+	state := &privacyState{caseID: caseID, op: op}
+	out := projected.(map[string]any)
+	if raw != nil {
+		b, e := json.Marshal(out["case"])
+		if e != nil {
+			op.End()
+			return r, nil, nil, e
+		}
+		var c store.Case
+		if e = json.Unmarshal(b, &c); e != nil {
+			op.End()
+			return r, nil, nil, e
+		}
+		c.PrivacyBasis = inputFingerprint(*raw)
+		state.snapshot = &c
+	}
+	var publicProduct *domain.Product
+	if state.snapshot != nil {
+		publicProduct = state.snapshot.Product
+	} else if b, ok := out["body"].(map[string]any); ok {
+		if pv, ok := b["product"]; ok && pv != nil {
+			encoded, e := json.Marshal(pv)
+			if e == nil {
+				var product domain.Product
+				if json.Unmarshal(encoded, &product) == nil {
+					publicProduct = &product
+				}
+			}
+		}
+	}
+	ctx = workflow.WithPublicProduct(ctx, publicProduct)
+	ctx = context.WithValue(ctx, privacyStateKey{}, state)
+	base := uint64(0)
+	if raw != nil {
+		base = raw.PrivacySourceVersion
+	}
+	ctx = store.WithPrivacyWrite(ctx, caseID, base, func(ctx context.Context) error {
+		return auth.Authorize(ctx, cp, scope, confidential.PurposeCustomerWorkflow)
+	})
+	return r.WithContext(ctx), op.End, out["body"], nil
+}
+func (a *api) privacyAccess(r *http.Request, initial principal) func(context.Context, store.PrivacyHeader, confidential.Purpose) error {
+	secret := r.Header.Get("X-API-Key")
+	return func(ctx context.Context, h store.PrivacyHeader, purpose confidential.Purpose) error {
+		p := initial
+		if p.HasKey {
+			if a.d.APIKeys == nil {
+				return confidential.ErrDenied
+			}
+			k, err := a.d.APIKeys.Authenticate(ctx, secret)
+			if err != nil {
+				if errors.Is(err, apikey.ErrInvalid) {
+					return confidential.ErrDenied
+				}
+				return err
+			}
+			if k.ID != p.KeyID {
+				return confidential.ErrDenied
+			}
+			p.KeyWorkspace = k.Workspace
+			p.KeyRole = teams.Role(k.Role)
+		}
+		if p.Email != "" && a.d.Workspaces != nil {
+			ws, err := a.d.Workspaces.Of(ctx, p.Email)
+			if errors.Is(err, teams.ErrNotFound) {
+				p.Workspace = ""
+				p.Role = ""
+			} else if err != nil {
+				return err
+			} else {
+				p.Workspace = ws.ID
+				p.Role, _ = ws.RoleOf(p.Email)
+			}
+		}
+		if !h.Pending {
+			headers, ok := a.d.Cases.(store.PrivacyHeaders)
+			if !ok {
+				return confidential.ErrDenied
+			}
+			current, err := headers.PrivacyHeader(ctx, h.ID)
+			if err != nil {
+				if errors.Is(err, store.ErrNotFound) {
+					return confidential.ErrDenied
+				}
+				return err
+			}
+			if current.SourceVersion != h.SourceVersion {
+				return confidential.ErrStale
+			}
+			h = current
+		}
+		if a.d.StrictAuth && !p.Verified() && !h.Pinned {
+			return confidential.ErrDenied
+		}
+		if purpose == confidential.PurposeHuman && !p.signedIn() {
+			return confidential.ErrDenied
+		}
+		if h.Pending {
+			if !p.mayCreateCases() {
+				return confidential.ErrDenied
+			}
+			return nil
+		}
+		c := store.Case{ID: h.ID, Owner: h.Owner, Workspace: h.Workspace, Pinned: h.Pinned, DataRegion: h.DataRegion}
+		if !p.canSee(c, a.d.CaseOwnership) {
+			return confidential.ErrDenied
+		}
+		need := permOf(r)
+		if purpose == confidential.PurposeMaintenance || purpose == confidential.PurposeHuman {
+			need = permRead
+		}
+		if !p.allows(c, need) {
+			return confidential.ErrDenied
+		}
+		return nil
+	}
+}
+
+// detachPrivacy gives background work its own bounded lease instead of sharing
+// a lease that the HTTP handler will release as soon as its caller goes away.
+func (a *api) detachPrivacy(ctx context.Context) (context.Context, func(), error) {
+	if a.d.Privacy == nil {
+		return ctx, func() {}, nil
+	}
+	op, ok := enforce.OperationFrom(ctx)
+	if !ok {
+		return ctx, nil, confidential.ErrDenied
+	}
+	bound, child, err := a.d.Privacy.BindContext(ctx, op.Principal(), op.Ref(), op.Purpose())
+	if err != nil {
+		return ctx, nil, err
+	}
+	return bound, child.End, nil
+}
+
+func (a *api) privacyPrepared(ctx context.Context, v any) (any, error) {
+	if a.d.Privacy == nil {
+		return v, nil
+	}
+	j, err := workflow.JSONValue(v)
+	if err != nil {
+		return nil, err
+	}
+	return workflow.PrepareValue(ctx, a.d.Privacy, a.privacyGroups(), j)
+}

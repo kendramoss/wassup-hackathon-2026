@@ -76,7 +76,8 @@ type planFlights struct {
 	// replay, and its own search is not kept. A nil scope means NO sharing at
 	// all (every caller runs its own search): a handler built without
 	// Deps.FlightKey must never deduplicate across tenants.
-	scope func(ctx context.Context, key string) (string, bool)
+	scope  func(ctx context.Context, key string) (string, bool)
+	detach func(context.Context) (context.Context, func(), error)
 }
 
 func newPlanFlights() *planFlights {
@@ -160,10 +161,22 @@ func (f *planFlights) do(ctx context.Context, key, inputs string, keep bool, run
 		// replays keep their own slot only while they wait.
 		held := slotFrom(ctx).detach()
 		runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+		finish := func() {}
+		if f.detach != nil {
+			var e error
+			runCtx, finish, e = f.detach(runCtx)
+			if e != nil {
+				cancel()
+				held.release()
+				f.mu.Unlock()
+				return nil, false, e
+			}
+		}
 		fl = &planFlight{inputs: inputs, ready: make(chan struct{}), waiters: 1, cancel: cancel}
 		f.inflight[key] = fl
 		f.started++
 		go func() {
+			defer finish()
 			b, err := run(runCtx)
 			f.mu.Lock()
 			fl.body, fl.err, fl.finished = b, err, f.now()

@@ -94,7 +94,7 @@ func (a *api) compareScenarios(ctx context.Context, c store.Case, ss []store.Sce
 // currentScenarios is the case's scenarios as a reader may see them: a
 // comparison stamped with another basis is recomputed from the current
 // baseline, never shown stale. The stored case is not changed.
-func (a *api) currentScenarios(c store.Case) []store.Scenario {
+func (a *api) currentScenarios(c store.Case, contexts ...context.Context) []store.Scenario {
 	basis := scenarioBasis(c)
 	stale := false
 	for _, s := range c.Scenarios {
@@ -106,7 +106,7 @@ func (a *api) currentScenarios(c store.Case) []store.Scenario {
 		return c.Scenarios
 	}
 	out := append([]store.Scenario(nil), c.Scenarios...)
-	a.compareScenarios(context.Background(), c, out, false)
+	a.compareScenarios(privacyContext(contexts), c, out, false)
 	return out
 }
 

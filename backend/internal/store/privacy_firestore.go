@@ -103,17 +103,20 @@ func (k *PrivacyKV) FindLE(ctx context.Context, col, field string, max int64, li
 	return collect(k.client.Collection(col).Where(field, "<=", max).Limit(limit).Documents(ctx))
 }
 
-// DeleteMany implements txstore.KV. One write batch deletes up to the batch
-// bound; deleting a missing document succeeds.
+// DeleteMany implements txstore.KV with bounded write-only transactions;
+// deleting a missing document succeeds.
 func (k *PrivacyKV) DeleteMany(ctx context.Context, col string, ids []string) error {
 	const perBatch = 400
 	for len(ids) > 0 {
 		n := min(perBatch, len(ids))
-		b := k.client.Batch()
-		for _, id := range ids[:n] {
-			b.Delete(k.client.Collection(col).Doc(id))
-		}
-		if _, err := b.Commit(ctx); err != nil {
+		if err := k.client.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
+			for _, id := range ids[:n] {
+				if err := tx.Delete(k.client.Collection(col).Doc(id)); err != nil {
+					return err
+				}
+			}
+			return nil
+		}, firestore.MaxAttempts(firestoreTxAttempts)); err != nil {
 			return fmt.Errorf("store: delete privacy documents: %w", err)
 		}
 		ids = ids[n:]

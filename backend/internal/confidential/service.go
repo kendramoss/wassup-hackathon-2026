@@ -320,6 +320,7 @@ func (s *Service) compile(ctx context.Context, p Principal, sc Scope, purpose Pu
 		}
 		vocab := newVocabFrom(base)
 		proj := newProjector(ctx, vocab, s.cfg.Detector)
+		proj.scope = sc
 		if err := build(proj); err != nil {
 			return compiledCore{}, err
 		}
