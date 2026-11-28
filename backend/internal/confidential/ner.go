@@ -140,7 +140,7 @@ func init() {
 		origin declaration schedule tariff duty classification heading subheading chapter section note notes product products goods
 		material materials finished raw knit woven dyed cutting sewing weaving spinning moulding molding casting machining welding
 		lithium cell cells module modules panel panels frame frames housing cover lining sole upper insole shirt shirts trousers
-		origin origins produced made manufactured assembled garment garments apparel footwear furniture machinery equipment tool tools fastener fasteners bolt bolts screw screws`) {
+		garment garments apparel footwear furniture machinery equipment tool tools fastener fasteners bolt bolts screw screws`) {
 		tradeWords[w] = true
 	}
 }
@@ -150,18 +150,30 @@ func init() {
 // ("Marlowe Wood") is not a product phrase and keeps its person reading.
 func allTradeWords(s string) bool {
 	ws := strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) })
-	trade := 0
+	product, origin, country := 0, 0, 0
 	for _, w := range ws {
 		switch {
+		case originWords[w]:
+			origin++
 		case tradeWords[w]:
-			trade++
+			product++
 		case isCountryWord(w):
+			country++
 		default:
 			return false
 		}
 	}
-	return trade > 0
+	// A country word is part of a product phrase only as an origin marker
+	// ("Vietnam-origin", "Thailand origin"). "Jordan Steel" or "Chad Wood" is
+	// a country word beside a material: indistinguishable from a person, so
+	// it is not suppressed.
+	if country > 0 {
+		return origin > 0 && product == 0
+	}
+	return product+origin > 0
 }
+
+var originWords = map[string]bool{"origin": true, "origins": true, "produced": true, "made": true, "manufactured": true, "assembled": true}
 
 // isCountryWord reports whether w is one of the words of a country name.
 func isCountryWord(w string) bool {

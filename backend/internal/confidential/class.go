@@ -19,6 +19,7 @@ const (
 	ClassOrderRef  Class = "order_reference"
 	ClassPlantID   Class = "plant_id"
 	ClassPlantName Class = "plant_name"
+	ClassGroup     Class = "functional_group"
 )
 
 // tokenCode is the short upper-case prefix a class's tokens carry.
@@ -26,11 +27,11 @@ var tokenCode = map[Class]string{
 	ClassPerson: "PERSON", ClassCompany: "COMPANY", ClassEmail: "EMAIL", ClassPhone: "PHONE",
 	ClassAddress: "ADDRESS", ClassTaxID: "TAXID", ClassBank: "BANK", ClassURL: "URL",
 	ClassIP: "IP", ClassMetadata: "META", ClassOrderRef: "ORDER", ClassPlantID: "PLANT",
-	ClassPlantName: "SITE",
+	ClassPlantName: "SITE", ClassGroup: "GROUP",
 }
 
 // Classes lists every class in a stable order.
 func Classes() []Class {
 	return []Class{ClassPerson, ClassCompany, ClassEmail, ClassPhone, ClassAddress, ClassTaxID,
-		ClassBank, ClassURL, ClassIP, ClassMetadata, ClassOrderRef, ClassPlantID, ClassPlantName}
+		ClassBank, ClassURL, ClassIP, ClassMetadata, ClassOrderRef, ClassPlantID, ClassPlantName, ClassGroup}
 }

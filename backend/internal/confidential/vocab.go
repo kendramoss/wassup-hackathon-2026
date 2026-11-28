@@ -16,7 +16,7 @@ import (
 // characters "]". Twenty-six base32 characters carry 130 random bits. The
 // grammar is public; a string that matches it is NOT thereby valid, only the
 // vocabulary of the authorised context says which tokens exist.
-var TokenPattern = regexp.MustCompile(`\[(?:PERSON|COMPANY|EMAIL|PHONE|ADDRESS|TAXID|BANK|URL|IP|META|ORDER|PLANT|SITE)_[a-z2-7]{26}\]`)
+var TokenPattern = regexp.MustCompile(`\[(?:PERSON|COMPANY|EMAIL|PHONE|ADDRESS|TAXID|BANK|URL|IP|META|ORDER|PLANT|SITE|GROUP)_[a-z2-7]{26}\]`)
 
 var tokenEnc = base32.StdEncoding.WithPadding(base32.NoPadding)
 
@@ -218,7 +218,7 @@ func (w View) FindKnown(text string) []Span {
 func vocabKey(class Class, value string) string {
 	// Domain graph ids and plant labels are exact references: two valid ids
 	// that differ only by case or spacing are two plants, never one token.
-	if class == ClassPlantID || class == ClassPlantName {
+	if class == ClassPlantID || class == ClassPlantName || class == ClassGroup {
 		if strings.TrimSpace(value) == "" {
 			return ""
 		}
@@ -247,7 +247,7 @@ func vocabKey(class Class, value string) string {
 }
 
 func exactOrTrimmed(class Class, value string) string {
-	if class == ClassPlantID || class == ClassPlantName {
+	if class == ClassPlantID || class == ClassPlantName || class == ClassGroup {
 		return value
 	}
 	return strings.TrimSpace(value)

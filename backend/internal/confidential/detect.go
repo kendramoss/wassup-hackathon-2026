@@ -175,7 +175,7 @@ var (
 	leadingStop = map[string]bool{"supplier": true, "vendor": true, "buyer": true, "customer": true, "shipper": true, "consignee": true,
 		"from": true, "to": true, "dear": true, "attn": true, "company": true, "manufacturer": true, "exporter": true, "importer": true,
 		"the": true, "our": true, "your": true, "contact": true, "please": true, "hello": true, "hi": true, "at": true, "by": true, "and": true,
-		"with": true, "for": true, "of": true, "per": true}
+		"with": true, "for": true, "of": true, "per": true, "ask": true, "email": true, "call": true, "tell": true, "thanks": true, "regards": true, "sincerely": true}
 )
 
 var classPriority = map[Class]int{ClassEmail: 0, ClassURL: 1, ClassIP: 2, ClassBank: 3, ClassTaxID: 4, ClassPhone: 5,
@@ -304,7 +304,10 @@ func (d *Detector) Detect(ctx context.Context, text string, inv *Inventory) (Det
 		}
 		stats.NERSuppressed = sup
 		for _, x := range sp {
-			found = append(found, nspan{s: x.Start, e: x.End, class: x.Class, ner: true})
+			s0, e0 := trimLeadingStop(t, x.Start, x.End)
+			if s0 < e0 {
+				found = append(found, nspan{s: s0, e: e0, class: x.Class, ner: true})
+			}
 		}
 	}
 	if inv != nil {
@@ -331,10 +334,7 @@ func (d *Detector) Detect(ctx context.Context, text string, inv *Inventory) (Det
 			strongSpans = append(strongSpans, atomSpan{f.s, f.e})
 		}
 	}
-	for _, f0 := range found {
-		if f0.ner && overlapsAny(f0, strongSpans) {
-			continue // a declared identifier or known entity fixes its own boundaries
-		}
+	for _, f0 := range combineNER(found, strongSpans) {
 		for _, f := range subtractTokens(t, f0, tokens) {
 			if !f.strong && fullyInside(f, atoms) {
 				if f.ner {
@@ -617,4 +617,21 @@ func trimWordTail(t string, s, e int) int {
 		}
 	}
 	return e
+}
+
+// combineNER decides which entity-model hits survive next to declared (strong)
+// spans. A hit fully inside a declared span adds nothing and is dropped. A
+// hit that extends beyond one is KEPT: Merge unions the two, so the remainder
+// of the entity (a surname or company prefix the case inventory did not list)
+// is redacted too. Legal-atom shielding is applied later and, for entity-model
+// hits, only when the hit lies wholly inside an atom.
+func combineNER(found []nspan, strong []atomSpan) []nspan {
+	var out []nspan
+	for _, f := range found {
+		if f.ner && fullyInside(f, strong) {
+			continue
+		}
+		out = append(out, f)
+	}
+	return out
 }

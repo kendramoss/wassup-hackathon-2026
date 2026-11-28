@@ -128,9 +128,11 @@ func (p *Projector) Inventory() *Inventory { return p.inv }
 // AllowFunctionalIDs registers the closed set of trusted functional
 // identifiers (operation and capability groups from the product template,
 // trade-agreement codes). Only a registered value is preserved as a
-// FieldFunctionalID; any other value is scanned as free text, so a supplier or
-// person name cannot hide in a group field. Callers seed it from the planner
-// template of the case's family.
+// FieldFunctionalID; any other non-empty value is tokenized (class
+// ClassGroup, one token per value), so a supplier or person name cannot hide
+// in a group field. Callers seed it ONLY from trusted, server-owned sets (the
+// planner template of the case's family, a fixed enum); never register a value
+// that came from the user's own product, file or request as if it were trusted.
 func (p *Projector) AllowFunctionalIDs(ids ...string) {
 	if p.groups == nil {
 		p.groups = map[string]bool{}
@@ -162,6 +164,17 @@ func (p *Projector) Text(f Field, s string) (string, error) {
 		ok := validTyped(f, s)
 		if f == FieldFunctionalID {
 			ok = ok && p.groups[strings.TrimSpace(s)]
+			if !ok {
+				if strings.TrimSpace(s) == "" {
+					return s, nil
+				}
+				// An unregistered functional id is user data. It is never
+				// passed raw and never left to the free-text detector (a
+				// lowercase private label has no detectable shape): it gets
+				// one token per value across every field and reference.
+				p.rep.TypedFallbacks++
+				return p.Token(ClassGroup, s)
+			}
 		} else if ok && f != FieldCountry && p.inv.Contains(s) {
 			ok = false // a known private entity never passes as a typed value
 		}

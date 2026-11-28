@@ -37,6 +37,7 @@ func compileProduct(t *testing.T, e *env, pr domain.Product) (domain.Product, co
 	t.Helper()
 	var out domain.Product
 	res, err := e.svc.Compile(context.Background(), alice("t1"), scope("t1", "c1", 1), confidential.PurposeCustomerWorkflow, func(p *confidential.Projector) error {
+		p.AllowFunctionalIDs("motor_fan_assembly", "final_assembly", "heating")
 		var err error
 		out, err = p.Product(pr)
 		return err
@@ -257,6 +258,7 @@ func TestCaseProjectionKeepsFunctionalIdentifiers(t *testing.T) {
 	var out domain.Case
 	_, err := e.svc.Compile(context.Background(), alice("t1"), scope("t1", "c1", 1), confidential.PurposeMCPModel, func(p *confidential.Projector) error {
 		p.Inventory().Add(confidential.ClassPerson, "Tarquin Oddleigh")
+		p.AllowFunctionalIDs("cptpp", "motor_fan_assembly", "final_assembly", "heating")
 		var err error
 		out, err = p.Case(in)
 		return err

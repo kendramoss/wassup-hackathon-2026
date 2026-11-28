@@ -314,6 +314,9 @@ func (s *Service) Compile(ctx context.Context, p Principal, sc Scope, purpose Pu
 // version currency, case existence, and that the context still holds at least
 // n entries. It returns the first n entries (the vocabulary is append-only).
 func (s *Service) viewFor(ctx context.Context, p Principal, sc Scope, purpose Purpose, n int) (View, error) {
+	if n < 0 {
+		return View{}, ErrStale // a corrupted or hostile ContextRef or lease, not a panic
+	}
 	if !purpose.compilesModelProjection() {
 		return View{}, ErrDenied
 	}
@@ -335,7 +338,7 @@ func (s *Service) viewFor(ctx context.Context, p Principal, sc Scope, purpose Pu
 	if err != nil {
 		return View{}, err
 	}
-	if len(entries) < n {
+	if n < 0 || len(entries) < n {
 		return View{}, ErrStale
 	}
 	return newView(entries[:n]), nil
