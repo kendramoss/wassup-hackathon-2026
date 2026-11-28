@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -23,19 +24,44 @@ const (
 	otherName   = "Wendell Quillfeather"
 )
 
+// failKV fronts a MemKV with a one-shot outage; production KVs carry no hooks.
+type failKV struct {
+	*txstore.MemKV
+	mu   sync.Mutex
+	next error
+}
+
+func (k *failKV) FailOnce(err error) { k.mu.Lock(); k.next = err; k.mu.Unlock() }
+
+func (k *failKV) take() error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	e := k.next
+	k.next = nil
+	return e
+}
+
+func (k *failKV) RunTx(ctx context.Context, fn func(txstore.Tx) error) error {
+	if err := k.take(); err != nil {
+		return err
+	}
+	return k.MemKV.RunTx(ctx, fn)
+}
+
 type fixture struct {
-	rt    *enforce.Runtime
-	kv    *txstore.MemKV
-	store *txstore.Store
-	clock *confidentialtest.Clock
-	auth  *confidentialtest.Authorizer
-	raw   *llm.Fake
-	model llm.Model // raw guarded
+	rt       *enforce.Runtime
+	kv       *failKV
+	store    *txstore.Store
+	clock    *confidentialtest.Clock
+	auth     *confidentialtest.Authorizer
+	raw      *llm.Fake
+	model    llm.Model // raw guarded
+	lastText string    // projected text of the latest compiled fixture case
 }
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	kv := txstore.NewMemKV()
+	kv := &failKV{MemKV: txstore.NewMemKV()}
 	st, err := txstore.New(kv)
 	if err != nil {
 		t.Fatal(err)

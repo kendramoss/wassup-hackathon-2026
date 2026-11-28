@@ -34,11 +34,16 @@
 //     is attached to the case atomically.
 //  4. Service.Compile(principal, scope, purpose, build): project the product
 //     and case, registering the trusted functional IDs.
-//  5. Runtime.BindCompiled; defer Operation.End. Every engine, router,
+//  5. Runtime.BindCompiled (opens the STORED lease; the caller's Compiled is
+//     not trusted) or, for a later turn, Runtime.BindContext (takes a new
+//     bounded lease); defer Operation.End, which releases the lease and never
+//     touches the saved vocabulary. Every engine, router,
 //     verifier, planner, agent, cache, plan flight and idempotency call of the
 //     request receives THIS ctx. A goroutine started from context.Background()
 //     has no operation and fails closed.
-//  6. Each provider attempt and each cache hit re-validates in full.
+//  6. Each provider attempt, cache write, memo write and flight/replay key
+//     re-validates in full against the stored lease and the case; only cache
+//     READS may reuse a validation up to two seconds old.
 //  7. Output: a person gets Service.Restore* under PurposeHuman with a verified
 //     case role; an MCP result is the sanitized view and never restored.
 //  8. Case deletion and retention call Service.DeleteCase (tombstone first).

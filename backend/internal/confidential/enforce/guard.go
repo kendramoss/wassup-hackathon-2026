@@ -134,7 +134,10 @@ func (rt *Runtime) prepareCustomer(ctx context.Context, op *Operation, req llm.R
 	if _, err := op.validate(ctx, true); err != nil {
 		return prepared{}, err
 	}
-	d := digest(req)
+	d, err := digest(req)
+	if err != nil {
+		return prepared{}, errProtocol
+	}
 	op.mu.Lock()
 	if fr, ok := op.frozen[d]; ok {
 		ns := scopeNamespace(op.ref.Scope)

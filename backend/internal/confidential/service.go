@@ -385,6 +385,14 @@ func (s *Service) viewFor(ctx context.Context, p Principal, sc Scope, purpose Pu
 // and source version are still current; the case still exists. It returns the
 // frozen model-facing view the lease granted. Any failure means "do not send".
 func (s *Service) OpenLease(ctx context.Context, p Principal, leaseID string) (Lease, View, error) {
+	return s.OpenLeaseAt(ctx, p, leaseID, 0)
+}
+
+// OpenLeaseAt is OpenLease for an operation whose vocabulary has grown since
+// the lease was granted: it performs every OpenLease check and returns a view
+// of max(entries, the lease's pinned count) entries. The lease still bounds
+// the operation: a released, expired or foreign lease fails.
+func (s *Service) OpenLeaseAt(ctx context.Context, p Principal, leaseID string, entries int) (Lease, View, error) {
 	l, err := s.cfg.Store.GetLease(ctx, leaseID)
 	if err != nil {
 		return Lease{}, View{}, mapStore(err)
@@ -399,11 +407,43 @@ func (s *Service) OpenLease(ctx context.Context, p Principal, leaseID string) (L
 		_ = s.cfg.Store.DeleteLease(ctx, leaseID)
 		return Lease{}, View{}, ErrLeaseExpired
 	}
-	v, err := s.viewFor(ctx, p, l.Scope, l.Purpose, l.Entries)
+	n := l.Entries
+	if entries > n {
+		n = entries
+	}
+	v, err := s.viewFor(ctx, p, l.Scope, l.Purpose, n)
 	if err != nil {
 		return Lease{}, View{}, err
 	}
 	return l, v, nil
+}
+
+// LeaseContext grants a fresh bounded lease on an EXISTING context (a later
+// chat turn, an agent run, a stream), after the same checks OpenContext makes.
+// The lease, not an untracked timestamp, is the operation's lifetime: it
+// expires after the policy's LeaseTTL, ReleaseLease ends it early, and neither
+// touches the saved vocabulary.
+func (s *Service) LeaseContext(ctx context.Context, p Principal, ref ContextRef, purpose Purpose) (Lease, error) {
+	if !purpose.compilesModelProjection() {
+		return Lease{}, ErrDenied
+	}
+	pol, err := s.check(ctx, p, ref.Scope, purpose)
+	if err != nil {
+		return Lease{}, err
+	}
+	if _, err := s.viewFor(ctx, p, ref.Scope, purpose, ref.Entries); err != nil {
+		return Lease{}, err
+	}
+	id, err := opaqueID("ls_")
+	if err != nil {
+		return Lease{}, ErrStoreUnavailable
+	}
+	now := s.cfg.Now()
+	l := Lease{ID: id, Scope: ref.Scope, Purpose: purpose, Subject: p.Subject, Entries: ref.Entries, Issued: now, Expires: now.Add(pol.LeaseTTL)}
+	if err := s.cfg.Store.AcquireLease(ctx, l); err != nil {
+		return Lease{}, mapStore(err)
+	}
+	return l, nil
 }
 
 // OpenContext is OpenLease without a lease: it validates a ContextRef (the

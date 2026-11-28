@@ -27,7 +27,13 @@ const maxRequestBytes = 8 << 20
 
 // structuralKeys hold schema vocabulary; their string values are validated by
 // shape instead of being projected as prose.
-var structuralKeys = map[string]bool{"type": true, "format": true, "$ref": true, "$schema": true, "$id": true, "pattern": true, "required": true, "$anchor": true}
+var structuralKeys = map[string]bool{"type": true, "format": true, "$ref": true, "$schema": true, "required": true}
+
+// freeFormKeys hold free-form strings (a regular expression, an identifier URI,
+// an anchor name). They are not vocabulary: each must pass the alphabet check
+// AND survive projection unchanged, or the request is refused. Nothing is
+// rewritten, so the schema's meaning never changes.
+var freeFormKeys = map[string]bool{"pattern": true, "$id": true, "$anchor": true}
 
 // nameMapKeys hold maps of name -> schema; their keys are identifiers.
 var nameMapKeys = map[string]bool{"properties": true, "patternProperties": true, "definitions": true, "$defs": true, "dependentSchemas": true}
@@ -319,6 +325,15 @@ func (w *rewriter) schemaMap(m map[string]any) (map[string]any, error) {
 func (w *rewriter) schema(v any, key string) (any, bool, error) {
 	switch x := v.(type) {
 	case string:
+		if freeFormKeys[key] {
+			if !structShape.MatchString(x) {
+				return nil, false, errProtocol
+			}
+			if err := w.unchanged(x); err != nil {
+				return nil, false, err
+			}
+			return x, false, nil
+		}
 		if structuralKeys[key] {
 			if !structShape.MatchString(x) {
 				return nil, false, errProtocol
@@ -459,9 +474,12 @@ func walkStrings(v any, fn func(string) error) error {
 // digest is a stable fingerprint of everything in a request (including media
 // bytes, which json omits), used to freeze one preparation per request and to
 // match registered constant probes.
-func digest(req llm.Request) [32]byte {
+func digest(req llm.Request) ([32]byte, error) {
 	h := sha256.New()
-	b, _ := json.Marshal(req)
+	b, err := json.Marshal(req)
+	if err != nil {
+		return [32]byte{}, err
+	}
 	h.Write(b)
 	for i, m := range req.Messages {
 		for _, p := range m.Parts {
@@ -472,5 +490,5 @@ func digest(req llm.Request) [32]byte {
 	}
 	var out [32]byte
 	copy(out[:], h.Sum(nil))
-	return out
+	return out, nil
 }

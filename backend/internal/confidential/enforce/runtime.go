@@ -131,10 +131,13 @@ func (rt *Runtime) Service() *confidential.Service { return rt.svc }
 
 func (rt *Runtime) now() time.Time { return rt.clock() }
 
-// BindCompiled binds the operation of a fresh Compile to ctx. Call it after
-// authentication and compilation and pass the returned ctx to every engine,
-// verifier, planner, agent and cache call of the request. End it when the
-// request finishes.
+// BindCompiled binds the operation of a fresh Compile to ctx. It does not trust
+// the Compiled value: it opens the STORED lease (which must exist, be
+// unexpired, belong to this principal and be authorized and current) and
+// requires the stored lease's purpose and scope to match the arguments. The
+// stored lease, not the caller's copy, supplies the operation's lifetime and
+// context identity. Pass the returned ctx to every engine, verifier, planner,
+// agent and cache call of the request, and End the operation when it finishes.
 func (rt *Runtime) BindCompiled(ctx context.Context, p confidential.Principal, purpose confidential.Purpose, c confidential.Compiled) (context.Context, *Operation, error) {
 	if rt.svc == nil {
 		return ctx, nil, errNoOperation
@@ -145,12 +148,27 @@ func (rt *Runtime) BindCompiled(ctx context.Context, p confidential.Principal, p
 	if p.Tenant == "" || p.Subject == "" || c.Context.Scope.Tenant != p.Tenant {
 		return ctx, nil, blocked("unknown_caller_classification", "the principal does not own the context", confidential.ErrDenied)
 	}
-	op := &Operation{rt: rt, principal: p, purpose: purpose, ref: c.Context, expires: c.Lease.Expires, checkedAt: rt.now(), frozen: map[[32]byte]frozenRequest{}}
-	return context.WithValue(ctx, opKey{}, opCtx{op}), op, nil
+	l, _, err := rt.svc.OpenLeaseAt(ctx, p, c.Lease.ID, 0)
+	if err != nil {
+		return ctx, nil, fromCore(err)
+	}
+	if l.Purpose != purpose || l.Subject != p.Subject || l.Scope != c.Context.Scope {
+		return ctx, nil, blocked("unknown_caller_classification", "the lease was not granted for this operation", confidential.ErrDenied)
+	}
+	bound, op := rt.bind(ctx, p, purpose, confidential.ContextRef{Scope: l.Scope, Entries: l.Entries}, l)
+	return bound, op, nil
 }
 
-// BindContext re-opens an earlier context (a later chat turn, a cache user)
-// after re-validating authorization, policy, source version and deletion.
+func (rt *Runtime) bind(ctx context.Context, p confidential.Principal, purpose confidential.Purpose, ref confidential.ContextRef, l confidential.Lease) (context.Context, *Operation) {
+	op := &Operation{rt: rt, principal: p, purpose: purpose, ref: ref, leaseID: l.ID, expires: l.Expires, checkedAt: rt.now(), frozen: map[[32]byte]frozenRequest{}}
+	return context.WithValue(ctx, opKey{}, opCtx{op}), op
+}
+
+// BindContext re-opens an earlier context (a later chat turn, an agent run, a
+// stream) under a NEW bounded lease: it re-validates authorization, policy,
+// source version and deletion, then takes a lease whose lifetime is the
+// policy's LeaseTTL. Ending the operation releases that lease; the context
+// itself is retained independently.
 func (rt *Runtime) BindContext(ctx context.Context, p confidential.Principal, ref confidential.ContextRef, purpose confidential.Purpose) (context.Context, *Operation, error) {
 	if rt.svc == nil {
 		return ctx, nil, errNoOperation
@@ -158,11 +176,12 @@ func (rt *Runtime) BindContext(ctx context.Context, p confidential.Principal, re
 	if purpose != confidential.PurposeCustomerWorkflow && purpose != confidential.PurposeMCPModel {
 		return ctx, nil, errPurpose
 	}
-	if _, err := rt.svc.OpenContext(ctx, p, ref, purpose); err != nil {
+	l, err := rt.svc.LeaseContext(ctx, p, ref, purpose)
+	if err != nil {
 		return ctx, nil, fromCore(err)
 	}
-	op := &Operation{rt: rt, principal: p, purpose: purpose, ref: ref, checkedAt: rt.now(), frozen: map[[32]byte]frozenRequest{}}
-	return context.WithValue(ctx, opKey{}, opCtx{op}), op, nil
+	ctx, op := rt.bind(ctx, p, purpose, ref, l)
+	return ctx, op, nil
 }
 
 // BindPublic marks ctx as a public external query: the request must carry no
@@ -265,7 +284,10 @@ func (rt *Runtime) ProbeModel(m llm.Model, probes ...llm.Request) llm.Model {
 	own := map[[32]byte]bool{}
 	rt.mu.Lock()
 	for _, p := range probes {
-		d := digest(p)
+		d, err := digest(p)
+		if err != nil {
+			panic("enforce: a constant probe must be encodable") // programming error at composition
+		}
 		own[d] = true
 		rt.probes[d] = true
 	}
@@ -281,7 +303,7 @@ type probeModel struct {
 func (p probeModel) Provider() string { return p.next.Provider() }
 
 func (p probeModel) Generate(ctx context.Context, req llm.Request) (llm.Response, error) {
-	if p.own[digest(req)] {
+	if d, err := digest(req); err == nil && p.own[d] {
 		ctx = context.WithValue(ctx, probeKey{}, true)
 	}
 	return p.next.Generate(ctx, req)
@@ -291,7 +313,11 @@ func (rt *Runtime) isProbe(ctx context.Context, req llm.Request) bool {
 	if v, _ := ctx.Value(probeKey{}).(bool); !v {
 		return false
 	}
+	d, err := digest(req)
+	if err != nil {
+		return false
+	}
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
-	return rt.probes[digest(req)]
+	return rt.probes[d]
 }

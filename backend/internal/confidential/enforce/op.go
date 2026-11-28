@@ -46,7 +46,8 @@ type Operation struct {
 	rt        *Runtime
 	principal confidential.Principal
 	purpose   confidential.Purpose
-	expires   time.Time // zero: none
+	leaseID   string    // the actual stored lease that bounds the operation
+	expires   time.Time // that lease's expiry, checked locally on every use
 
 	mu        sync.Mutex
 	ref       confidential.ContextRef
@@ -83,12 +84,22 @@ func (o *Operation) Ref() confidential.ContextRef {
 }
 
 // End closes the operation: every later send, cache hit and store under it is
-// refused. Call it when the request finishes (defer).
+// refused, and its lease is released (best effort, bounded). The saved
+// vocabulary is untouched: ending an operation never destroys the map a saved
+// case needs. Call it when the request finishes (defer).
 func (o *Operation) End() {
 	o.mu.Lock()
+	was := o.closed
 	o.closed = true
 	o.frozen = nil
+	id := o.leaseID
 	o.mu.Unlock()
+	if was || id == "" || o.rt == nil || o.rt.svc == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = o.rt.svc.ReleaseLease(ctx, o.principal, id)
 }
 
 func (o *Operation) setRef(r confidential.ContextRef) {
@@ -99,9 +110,12 @@ func (o *Operation) setRef(r confidential.ContextRef) {
 	o.mu.Unlock()
 }
 
-// validate re-checks authorization, policy and source version currency,
-// deletion and the lease lifetime. force=false allows a result up to
-// recheckEvery old (cache hits); sends always force.
+// validate re-checks the operation. The local lifetime checks (ended, lease
+// expiry) run on EVERY call. The authoritative check (the stored lease still
+// exists, unexpired and granted to this subject; authorization, policy and
+// source version are current; the case exists) runs when force is set, and
+// otherwise at most every recheckEvery: only cache READS may pass false. Sends
+// and every operation that creates, writes or replays state force.
 func (o *Operation) validate(ctx context.Context, force bool) (confidential.View, error) {
 	o.mu.Lock()
 	ref, closed, exp, last := o.ref, o.closed, o.expires, o.checkedAt
@@ -116,7 +130,13 @@ func (o *Operation) validate(ctx context.Context, force bool) (confidential.View
 	if !force && !last.IsZero() && now.Sub(last) < recheckEvery && now.After(last) {
 		return confidential.View{}, nil
 	}
-	v, err := o.rt.svc.OpenContext(ctx, o.principal, ref, o.purpose)
+	var v confidential.View
+	var err error
+	if o.leaseID != "" {
+		_, v, err = o.rt.svc.OpenLeaseAt(ctx, o.principal, o.leaseID, ref.Entries)
+	} else {
+		v, err = o.rt.svc.OpenContext(ctx, o.principal, ref, o.purpose)
+	}
 	if err != nil {
 		return confidential.View{}, fromCore(err)
 	}
@@ -177,7 +197,7 @@ func (rt *Runtime) FlightKey(ctx context.Context, key string) (string, bool) {
 	if !ok || op.rt != rt || op.purpose == confidential.PurposePublicQuery {
 		return "", false
 	}
-	if _, err := op.validate(ctx, false); err != nil {
+	if _, err := op.validate(ctx, true); err != nil {
 		return "", false
 	}
 	return rt.cacheKey(op.Scope(), "flight", op.Audience(), key), true

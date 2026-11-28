@@ -1,6 +1,7 @@
 package enforce
 
 import (
+	"container/list"
 	"context"
 	"sync"
 	"time"
@@ -30,52 +31,66 @@ type Memo struct {
 	now func() time.Time
 
 	mu    sync.Mutex
-	items map[string]memoItem
-	order []string
+	items map[string]*list.Element // value: *memoItem
+	order *list.List               // oldest write first; exactly one element per live key
 }
 
 type memoItem struct {
+	key     string
 	v       any
 	expires time.Time
+}
+
+// Len is the number of entries currently held (expired ones not yet touched
+// included).
+func (m *Memo) Len() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.order.Len()
 }
 
 // NewMemo returns a cache of at most max entries, each kept ttl.
 func (rt *Runtime) NewMemo(role string, max int, ttl time.Duration) *Memo {
 	rt.mark("cache:" + role)
-	return &Memo{rt: rt, ttl: ttl, max: max, now: rt.now, items: map[string]memoItem{}}
+	return &Memo{rt: rt, ttl: ttl, max: max, now: rt.now, items: map[string]*list.Element{}, order: list.New()}
 }
 
-func (m *Memo) slot(ctx context.Context, a Audience, key string) (string, error) {
+func (m *Memo) slot(ctx context.Context, a Audience, key string, write bool) (string, *Operation, error) {
 	op, ok := OperationFrom(ctx)
 	if !ok || op.rt != m.rt || op.rt.svc == nil {
-		return "", errNoOperation
+		return "", nil, errNoOperation
 	}
 	if op.purpose == confidential.PurposePublicQuery {
-		return "", errPurpose
+		return "", nil, errPurpose
 	}
 	if a != AudienceModel && a != AudienceHuman {
-		return "", errPurpose
+		return "", nil, errPurpose
 	}
-	if _, err := op.validate(ctx, false); err != nil {
-		return "", err
+	if a == AudienceHuman && op.purpose == confidential.PurposeMCPModel {
+		return "", nil, errPurpose // a model-audience operation never touches human-audience state
 	}
-	return op.rt.cacheKey(op.Scope(), "memo", a, key), nil
+	if _, err := op.validate(ctx, write); err != nil {
+		return "", nil, err
+	}
+	return op.rt.cacheKey(op.Scope(), "memo", a, key), op, nil
 }
 
 // Get returns a cached value for the operation in ctx.
 func (m *Memo) Get(ctx context.Context, a Audience, key string) (any, bool) {
-	k, err := m.slot(ctx, a, key)
+	k, _, err := m.slot(ctx, a, key, false)
 	if err != nil {
 		return nil, false
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	it, ok := m.items[k]
+	el, ok := m.items[k]
 	if !ok {
 		return nil, false
 	}
+	it := el.Value.(*memoItem)
 	if !m.now().Before(it.expires) {
 		delete(m.items, k)
+		m.order.Remove(el)
 		return nil, false
 	}
 	return it.v, true
@@ -83,19 +98,34 @@ func (m *Memo) Get(ctx context.Context, a Audience, key string) (any, bool) {
 
 // Put stores v for the operation in ctx. It reports whether it was stored.
 func (m *Memo) Put(ctx context.Context, a Audience, key string, v any) bool {
-	k, err := m.slot(ctx, a, key)
+	k, op, err := m.slot(ctx, a, key, true)
 	if err != nil {
 		return false
 	}
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	if _, ok := m.items[k]; !ok {
-		m.order = append(m.order, k)
+	if el, ok := m.items[k]; ok {
+		it := el.Value.(*memoItem)
+		it.v, it.expires = v, m.now().Add(m.ttl)
+		m.order.MoveToBack(el)
+	} else {
+		m.items[k] = m.order.PushBack(&memoItem{key: k, v: v, expires: m.now().Add(m.ttl)})
 	}
-	m.items[k] = memoItem{v: v, expires: m.now().Add(m.ttl)}
-	for len(m.order) > m.max {
-		delete(m.items, m.order[0])
-		m.order = m.order[1:]
+	for m.order.Len() > m.max {
+		front := m.order.Front()
+		delete(m.items, front.Value.(*memoItem).key)
+		m.order.Remove(front)
+	}
+	m.mu.Unlock()
+	// validation then write is not one transaction: check again after the
+	// write and take the entry back if the case went away in between.
+	if _, err := op.validate(ctx, true); err != nil {
+		m.mu.Lock()
+		if el, ok := m.items[k]; ok {
+			delete(m.items, k)
+			m.order.Remove(el)
+		}
+		m.mu.Unlock()
+		return false
 	}
 	return true
 }

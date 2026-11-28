@@ -3,6 +3,7 @@ package enforce
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/blob"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential"
@@ -40,7 +41,7 @@ type scopedBlobs struct {
 	name  string
 }
 
-func (b *scopedBlobs) slot(ctx context.Context, key string) (storageKey, aad string, err error) {
+func (b *scopedBlobs) slot(ctx context.Context, key string, write bool) (storageKey, aad string, err error) {
 	op, ok := OperationFrom(ctx)
 	if !ok || op.rt != b.rt {
 		return "", "", errNoOperation
@@ -48,7 +49,7 @@ func (b *scopedBlobs) slot(ctx context.Context, key string) (storageKey, aad str
 	if op.purpose != confidential.PurposeCustomerWorkflow && op.purpose != confidential.PurposeMCPModel {
 		return "", "", errPurpose
 	}
-	if _, err := op.validate(ctx, false); err != nil {
+	if _, err := op.validate(ctx, write); err != nil {
 		return "", "", err
 	}
 	storageKey = "sc1_" + strings.TrimPrefix(b.rt.cacheKey(op.Scope(), "blob:"+b.name, AudienceModel, key), "ck1_")
@@ -57,7 +58,7 @@ func (b *scopedBlobs) slot(ctx context.Context, key string) (storageKey, aad str
 
 // Get implements blob.Store.
 func (b *scopedBlobs) Get(ctx context.Context, key string) ([]byte, bool, error) {
-	sk, aad, err := b.slot(ctx, key)
+	sk, aad, err := b.slot(ctx, key, false)
 	if err != nil {
 		return nil, false, err
 	}
@@ -72,9 +73,16 @@ func (b *scopedBlobs) Get(ctx context.Context, key string) ([]byte, bool, error)
 	return []byte(plain), true, nil
 }
 
-// Put implements blob.Store.
+// Put implements blob.Store. A write forces full validation (never the read
+// window), and validates again AFTER the write: validation followed by a write
+// to an unrelated store cannot be one transaction, so a deletion that lands in
+// between is caught by the second check, the entry is removed when the store
+// can delete, and the error is reported. If removal is impossible the entry is
+// still unreachable: its key lives in the deleted scope's namespace and every
+// Get validates the case first, so nothing can read it back; it is orphaned
+// sealed data that the case purger (or a later sweep) removes physically.
 func (b *scopedBlobs) Put(ctx context.Context, key string, v []byte) error {
-	sk, aad, err := b.slot(ctx, key)
+	sk, aad, err := b.slot(ctx, key, true)
 	if err != nil {
 		return err
 	}
@@ -82,5 +90,17 @@ func (b *scopedBlobs) Put(ctx context.Context, key string, v []byte) error {
 	if err != nil {
 		return blocked("invalid_policy_or_key", "cache sealing failed", confidential.ErrInvalidKey)
 	}
-	return b.inner.Put(ctx, sk, []byte(sealed))
+	if err := b.inner.Put(ctx, sk, []byte(sealed)); err != nil {
+		return err
+	}
+	op, _ := OperationFrom(ctx)
+	if _, err := op.validate(ctx, true); err != nil {
+		if d, ok := b.inner.(blob.Deleter); ok {
+			rm, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			_ = d.Delete(rm, sk)
+		}
+		return err
+	}
+	return nil
 }

@@ -38,14 +38,61 @@ func (f fakeSecrets) Access(_ context.Context, res string) ([]byte, error) {
 
 func TestKeyResolutionOrderAndRotationRing(t *testing.T) {
 	ctx := context.Background()
-	kr, err := enforce.KeySource{Getenv: env(map[string]string{"PRIVACY_KEY": b64(32, 'a'), "PRIVACY_KEY_ID": "k7"})}.ResolveKeyring(ctx)
-	if err != nil || kr.Current != "k7" || len(kr.Keys["k7"]) != 32 {
+	kr, err := enforce.KeySource{Getenv: env(map[string]string{"PRIVACY_KEY": b64(32, 'a')})}.ResolveKeyring(ctx)
+	if err != nil || len(kr.Keys) != 1 || len(kr.Keys[kr.Current]) != 32 {
 		t.Fatalf("%v %v", kr.Current, err)
 	}
 	ring, _ := json.Marshal(map[string]any{"current": "k2", "keys": map[string]string{"k1": b64(32, 'a'), "k2": b64(40, 'b')}})
 	kr, err = enforce.KeySource{Getenv: env(map[string]string{"PRIVACY_KEYRING": string(ring), "PRIVACY_KEY": b64(32, 'z')})}.ResolveKeyring(ctx)
 	if err != nil || kr.Current != "k2" || len(kr.Keys) != 2 {
 		t.Fatalf("a keyring takes precedence: %v", err)
+	}
+}
+
+// A bare key's id is derived from the key itself, so replacing the value can
+// never reuse an id for different material: records sealed under the old key
+// report an unloaded key instead of failing to open under a same-named key.
+func TestABareKeysIdIsItsFingerprintAndOverwritingItCannotReuseAnID(t *testing.T) {
+	ctx := context.Background()
+	one, err := enforce.KeySource{Getenv: env(map[string]string{"PRIVACY_KEY": b64(32, 'a')})}.ResolveKeyring(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	two, err := enforce.KeySource{Getenv: env(map[string]string{"PRIVACY_KEY": b64(32, 'b')})}.ResolveKeyring(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if one.Current == two.Current || strings.Contains(one.Current, "aaaa") {
+		t.Fatalf("different key material must have different ids: %q %q", one.Current, two.Current)
+	}
+	again, _ := enforce.KeySource{Getenv: env(map[string]string{"PRIVACY_KEY": b64(32, 'a')})}.ResolveKeyring(ctx)
+	if again.Current != one.Current {
+		t.Fatal("the id must be stable for the same key")
+	}
+	// the same holds for a bare key read from Secret Manager
+	sm, err := enforce.KeySource{Getenv: env(map[string]string{"PRIVACY_KEY_SECRET": "projects/p/secrets/s/versions/latest"}), Secrets: fakeSecrets{payload: []byte(b64(32, 'a'))}}.ResolveKeyring(ctx)
+	if err != nil || sm.Current != one.Current {
+		t.Fatalf("%v %q", err, sm.Current)
+	}
+	// an explicit id for a bare key is ambiguous and refused: rotation is a keyring
+	if _, err := (enforce.KeySource{Getenv: env(map[string]string{"PRIVACY_KEY": b64(32, 'a'), "PRIVACY_KEY_ID": "k1"})}).ResolveKeyring(ctx); !errors.Is(err, enforce.ErrBadKey) {
+		t.Fatalf("PRIVACY_KEY_ID with a bare key must be refused: %v", err)
+	}
+}
+
+func TestKeyringsRejectAmbiguousIDsAndReusedMaterial(t *testing.T) {
+	ctx := context.Background()
+	dup := `{"current":"k1","keys":{"k1":"` + b64(32, 'a') + `","k1":"` + b64(32, 'b') + `"}}`
+	if _, err := (enforce.KeySource{Getenv: env(map[string]string{"PRIVACY_KEYRING": dup})}).ResolveKeyring(ctx); !errors.Is(err, enforce.ErrBadKey) {
+		t.Fatalf("a duplicated id must be refused, not resolved to the last value: %v", err)
+	}
+	same := `{"current":"k2","keys":{"k1":"` + b64(32, 'a') + `","k2":"` + b64(32, 'a') + `"}}`
+	if _, err := (enforce.KeySource{Getenv: env(map[string]string{"PRIVACY_KEYRING": same})}).ResolveKeyring(ctx); !errors.Is(err, enforce.ErrBadKey) {
+		t.Fatalf("a new id over the same key material is not a rotation: %v", err)
+	}
+	ok := `{"current":"k2","keys":{"k1":"` + b64(32, 'a') + `","k2":"` + b64(32, 'b') + `"}}`
+	if kr, err := (enforce.KeySource{Getenv: env(map[string]string{"PRIVACY_KEYRING": ok})}).ResolveKeyring(ctx); err != nil || kr.Current != "k2" || len(kr.Keys) != 2 {
+		t.Fatalf("%v", err)
 	}
 }
 

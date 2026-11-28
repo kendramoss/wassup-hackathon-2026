@@ -19,12 +19,6 @@ type MemKV struct {
 	mu   sync.Mutex
 	cols map[string]map[string]*memDoc
 	cver map[string]uint64 // bumped by every write to a collection (phantom protection for queries)
-
-	// tests only (see memkv_hooks_test.go)
-	abortNext   int
-	failNext    error
-	attempts    int
-	failDeletes bool
 }
 
 type memDoc struct {
@@ -122,11 +116,6 @@ func (t *memTx) Delete(col, id string) error {
 func (m *MemKV) commit(t *memTx) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.attempts++
-	if m.abortNext > 0 {
-		m.abortNext--
-		return errAbort
-	}
 	for k, ver := range t.reads {
 		cur := uint64(0)
 		if d, ok := m.docLocked(k[0], k[1]); ok {
@@ -166,9 +155,6 @@ func (m *MemKV) RunTx(ctx context.Context, fn func(Tx) error) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := m.takeFailure(); err != nil {
-			return err
-		}
 		t := &memTx{m: m, reads: map[[2]string]uint64{}, scans: map[string]uint64{}}
 		if err := fn(t); err != nil {
 			return err
@@ -185,22 +171,8 @@ func (m *MemKV) RunTx(ctx context.Context, fn func(Tx) error) error {
 	return ErrContended
 }
 
-func (m *MemKV) takeFailure() error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.failNext != nil {
-		e := m.failNext
-		m.failNext = nil
-		return e
-	}
-	return nil
-}
-
 // Get implements KV.
 func (m *MemKV) Get(_ context.Context, col, id string) (Doc, bool, error) {
-	if err := m.takeFailure(); err != nil {
-		return nil, false, err
-	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	d, ok := m.docLocked(col, id)
@@ -212,9 +184,6 @@ func (m *MemKV) Get(_ context.Context, col, id string) (Doc, bool, error) {
 
 // Find implements KV.
 func (m *MemKV) Find(_ context.Context, col, field string, value any, limit int) ([]Item, error) {
-	if err := m.takeFailure(); err != nil {
-		return nil, err
-	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []Item
@@ -231,9 +200,6 @@ func (m *MemKV) Find(_ context.Context, col, field string, value any, limit int)
 
 // FindLE implements KV.
 func (m *MemKV) FindLE(_ context.Context, col, field string, max int64, limit int) ([]Item, error) {
-	if err := m.takeFailure(); err != nil {
-		return nil, err
-	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []Item
@@ -250,14 +216,8 @@ func (m *MemKV) FindLE(_ context.Context, col, field string, max int64, limit in
 
 // DeleteMany implements KV.
 func (m *MemKV) DeleteMany(_ context.Context, col string, ids []string) error {
-	if err := m.takeFailure(); err != nil {
-		return err
-	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.failDeletes {
-		return errors.New("txstore: injected delete failure")
-	}
 	for _, id := range ids {
 		if _, ok := m.cols[col][id]; ok {
 			delete(m.cols[col], id)
@@ -274,12 +234,4 @@ func (m *MemKV) Len(col string) int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return len(m.cols[col])
-}
-
-// FailOnce makes the next call fail with err (outage tests of callers that run
-// over a MemKV).
-func (m *MemKV) FailOnce(err error) {
-	m.mu.Lock()
-	m.failNext = err
-	m.mu.Unlock()
 }

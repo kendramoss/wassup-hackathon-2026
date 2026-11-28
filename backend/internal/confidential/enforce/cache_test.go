@@ -3,6 +3,7 @@ package enforce_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -285,4 +286,147 @@ func TestFlightKeysAreScopedAndSeparateAudiences(t *testing.T) {
 func mustKey(f *fixture, ctx context.Context) string {
 	k, _ := f.rt.FlightKey(ctx, "idem:case_x:client-key")
 	return k
+}
+
+// Writes, replays and flight keys never use the amortized validation window.
+func TestCacheWritesAndFlightKeysRevalidateInsideTheReadWindow(t *testing.T) {
+	type env struct {
+		name string
+		hit  func(f *fixture) // an access change, applied with NO clock advance
+	}
+	for _, tc := range []env{
+		{"case deleted", func(f *fixture) {
+			if err := f.rt.Service().DeleteCase(context.Background(), alice("t1"), "t1", "c1"); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"access revoked", func(f *fixture) { f.auth.Revoke("t1", "alice", "c1") }},
+		{"newer source version", func(f *fixture) {
+			f.auth.RegisterSource("t1", "c1", "src-1", 2)
+			f.bindAt(t, "t1", "c1", 2)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			inner := newMemBlobs()
+			blobs := f.rt.ScopedBlobs(inner, "engine")
+			memo := f.rt.NewMemo("flights", 8, time.Minute)
+			ctx, _ := f.bind(t, "t1", "c1")
+			if err := blobs.Put(ctx, "warm", []byte("v")); err != nil { // sets the validation timestamp
+				t.Fatal(err)
+			}
+			f.clock.Advance(time.Second) // still inside the 2s read window
+			tc.hit(f)
+			if err := blobs.Put(ctx, "late", []byte("v")); err == nil {
+				t.Fatal("a cache write inside the read window must still be validated")
+			}
+			if len(inner.m) != 1 {
+				t.Fatalf("a refused write reached storage: %d entries", len(inner.m))
+			}
+			if memo.Put(ctx, enforce.AudienceModel, "k", 1) {
+				t.Fatal("a memo write inside the read window must still be validated")
+			}
+			if _, ok := f.rt.FlightKey(ctx, "idem:x"); ok {
+				t.Fatal("a flight or replay key inside the read window must still be validated")
+			}
+		})
+	}
+}
+
+type deletingBlobs struct {
+	*memBlobs
+	onPut func()
+	dels  []string
+}
+
+func (d *deletingBlobs) Put(ctx context.Context, k string, v []byte) error {
+	if d.onPut != nil {
+		d.onPut() // the case is deleted AFTER validation, BEFORE the write lands
+	}
+	return d.memBlobs.Put(ctx, k, v)
+}
+
+func (d *deletingBlobs) Delete(_ context.Context, k string) error {
+	d.dels = append(d.dels, k)
+	delete(d.m, k)
+	return nil
+}
+
+// A late result: validation passes, then the case is deleted, then the write
+// lands. The write reports failure, the entry is removed, and anything that
+// remained would still be unreadable (every Get validates against the case).
+func TestALateCacheWriteForADeletedCaseIsRemovedAndNeverReadable(t *testing.T) {
+	f := newFixture(t)
+	inner := &deletingBlobs{memBlobs: newMemBlobs()}
+	blobs := f.rt.ScopedBlobs(inner, "engine")
+	ctx, _ := f.bind(t, "t1", "c1")
+	inner.onPut = func() {
+		if err := f.rt.Service().DeleteCase(context.Background(), alice("t1"), "t1", "c1"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := blobs.Put(ctx, "late-result", []byte("v")); err == nil {
+		t.Fatal("a write that raced a deletion must report failure")
+	}
+	if len(inner.m) != 0 || len(inner.dels) != 1 {
+		t.Fatalf("the late entry must be physically removed: %d left, %d deletes", len(inner.m), len(inner.dels))
+	}
+	// even if physical removal had failed, no read can reach it
+	inner.onPut = nil
+	inner.m["sc1_orphan"] = []byte("sv1:x")
+	if _, ok, err := blobs.Get(ctx, "late-result"); ok || err == nil {
+		t.Fatalf("a deleted case must not serve anything: %v %v", ok, err)
+	}
+}
+
+func TestMemoEvictionAfterExpiryAndRePutKeepsLiveEntries(t *testing.T) {
+	f := newFixture(t)
+	m := f.rt.NewMemo("flights", 3, 10*time.Second)
+	ctx, _ := f.bind(t, "t1", "c1")
+	for _, k := range []string{"a", "b", "c"} {
+		m.Put(ctx, enforce.AudienceModel, k, k)
+	}
+	f.clock.Advance(11 * time.Second)
+	if _, ok := m.Get(ctx, enforce.AudienceModel, "a"); ok {
+		t.Fatal("a must have expired")
+	}
+	if !m.Put(ctx, enforce.AudienceModel, "a", "a2") {
+		t.Fatal("re-put")
+	}
+	if v, ok := m.Get(ctx, enforce.AudienceModel, "a"); !ok || v != "a2" {
+		t.Fatal("a freshly re-written entry must not be evicted by a stale ordering record")
+	}
+	for i := 0; i < 20; i++ {
+		m.Put(ctx, enforce.AudienceModel, fmt.Sprint("k", i), i)
+	}
+	if n := m.Len(); n > 3 {
+		t.Fatalf("the memo must stay within its bound: %d", n)
+	}
+}
+
+func TestAnMCPModelOperationCannotUseTheHumanAudience(t *testing.T) {
+	f := newFixture(t)
+	m := f.rt.NewMemo("replay", 8, time.Minute)
+	f.grant("t1", "c1")
+	comp, err := f.rt.Service().Compile(context.Background(), alice("t1"), f.scope("t1", "c1", 1), confidential.PurposeMCPModel, func(*confidential.Projector) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	mctx, _, err := f.rt.BindCompiled(context.Background(), alice("t1"), confidential.PurposeMCPModel, comp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hctx, _ := f.bind(t, "t1", "c1")
+	if !m.Put(hctx, enforce.AudienceHuman, "k", "restored names") {
+		t.Fatal("a product operation may keep a human-audience entry")
+	}
+	if _, ok := m.Get(mctx, enforce.AudienceHuman, "k"); ok {
+		t.Fatal("an MCP model operation must not read a human-audience entry")
+	}
+	if m.Put(mctx, enforce.AudienceHuman, "k2", 1) {
+		t.Fatal("an MCP model operation must not write a human-audience entry")
+	}
+	if !m.Put(mctx, enforce.AudienceModel, "k3", 1) {
+		t.Fatal("the model audience still works")
+	}
 }

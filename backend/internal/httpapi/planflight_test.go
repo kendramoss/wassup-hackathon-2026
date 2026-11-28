@@ -17,7 +17,7 @@ import (
 // D402: duplicate plan searches join the one running.
 
 func TestPlanFlightsRunOncePerKey(t *testing.T) {
-	f := newPlanFlights()
+	f := newTestFlights()
 	release := make(chan struct{})
 	var runs atomic.Int32
 	run := func(ctx context.Context) (map[string]any, error) {
@@ -66,7 +66,7 @@ func TestPlanFlightsRunOncePerKey(t *testing.T) {
 }
 
 func TestPlanFlightsOutliveATimedOutCaller(t *testing.T) {
-	f := newPlanFlights()
+	f := newTestFlights()
 	f.grace = time.Minute
 	release := make(chan struct{})
 	var cancelled atomic.Bool
@@ -105,7 +105,7 @@ func TestPlanFlightsOutliveATimedOutCaller(t *testing.T) {
 }
 
 func TestPlanFlightsCancelWhenNobodyComesBack(t *testing.T) {
-	f := newPlanFlights()
+	f := newTestFlights()
 	f.grace = 20 * time.Millisecond
 	stopped := make(chan struct{})
 	run := func(ctx context.Context) (map[string]any, error) {
@@ -130,7 +130,7 @@ func TestPlanFlightsCancelWhenNobodyComesBack(t *testing.T) {
 }
 
 func TestPlanFlightsIdempotencyKey(t *testing.T) {
-	f := newPlanFlights()
+	f := newTestFlights()
 	now := time.Date(2026, 11, 22, 10, 0, 0, 0, time.UTC)
 	f.now = func() time.Time { return now }
 	var runs atomic.Int32
@@ -369,5 +369,27 @@ func TestJoiningPlanRequestHoldsASlotOnlyWhileWaiting(t *testing.T) {
 	wg.Wait()
 	if ok.Load() != 2 {
 		t.Errorf("searches after the joined one = %d of 2", ok.Load())
+	}
+}
+
+// newTestFlights is the deduplication under test with an identity scope: the
+// caller's key is its scope. Production scoping is Deps.FlightKey.
+func newTestFlights() *planFlights {
+	f := newPlanFlights()
+	f.scope = func(_ context.Context, key string) (string, bool) { return key, true }
+	return f
+}
+
+func TestAPlanFlightWithNoScopeFunctionNeverShares(t *testing.T) {
+	f := newPlanFlights() // no scope: nothing may be joined or replayed
+	var runs atomic.Int32
+	run := func(context.Context) (map[string]any, error) { runs.Add(1); return map[string]any{"n": 1}, nil }
+	for i := 0; i < 3; i++ {
+		if _, joined, err := f.do(context.Background(), "idem:case_x:k", "in", true, run); err != nil || joined {
+			t.Fatalf("joined=%v err=%v", joined, err)
+		}
+	}
+	if runs.Load() != 3 || len(f.replay) != 0 || len(f.inflight) != 0 {
+		t.Fatalf("an unscoped flight table must keep nothing: runs=%d replay=%d", runs.Load(), len(f.replay))
 	}
 }

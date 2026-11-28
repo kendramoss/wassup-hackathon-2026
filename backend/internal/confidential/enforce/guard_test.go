@@ -612,3 +612,46 @@ func TestAnotherRuntimesOperationIsRefused(t *testing.T) {
 		t.Fatal("a foreign operation has no flight scope")
 	}
 }
+
+// pattern, $id and $anchor are free-form strings, not schema vocabulary: they
+// are checked like text and typed-refused if projection would change them.
+func TestFreeFormSchemaStringsCannotCarryKnownValues(t *testing.T) {
+	f := newFixture(t)
+	ctx, _ := f.bind(t, "t1", "c1")
+	for name, schema := range map[string]map[string]any{
+		"pattern": {"type": "object", "properties": map[string]any{"who": map[string]any{"type": "string", "pattern": "^" + secretPhone + "$"}}},
+		"$id":     {"type": "object", "$id": "urn:case:" + secretPhone},
+		"$anchor": {"type": "object", "$anchor": "x " + secretPhone},
+	} {
+		t.Run(name, func(t *testing.T) {
+			req := simple("hello")
+			req.JSONSchema = schema
+			before := len(f.raw.Calls())
+			if _, err := f.model.Generate(ctx, req); err == nil {
+				t.Fatal("a free-form schema string that carries a known value must be refused")
+			}
+			if len(f.raw.Calls()) != before {
+				t.Fatal("it reached the provider")
+			}
+		})
+	}
+	ok := simple("hello")
+	ok.JSONSchema = map[string]any{"type": "object", "properties": map[string]any{"code": map[string]any{"type": "string", "pattern": "^[A-Z]{2}[0-9]{4}$"}}}
+	if _, err := f.model.Generate(ctx, ok); err != nil {
+		t.Fatalf("a benign pattern keeps working: %v", err)
+	}
+	if got := f.lastCall(t).JSONSchema["properties"].(map[string]any)["code"].(map[string]any)["pattern"]; got != "^[A-Z]{2}[0-9]{4}$" {
+		t.Fatalf("protocol semantics must not be mutated: %v", got)
+	}
+}
+
+func TestADigestThatCannotBeComputedFailsClosed(t *testing.T) {
+	f := newFixture(t)
+	ctx, _ := f.bind(t, "t1", "c1")
+	req := simple("hello")
+	req.Tools = []llm.Tool{{Name: "t", Parameters: map[string]any{"bad": make(chan int)}}}
+	before := len(f.raw.Calls())
+	if _, err := f.model.Generate(ctx, req); err == nil || len(f.raw.Calls()) != before {
+		t.Fatalf("an unencodable request must be refused before any send: %v", err)
+	}
+}

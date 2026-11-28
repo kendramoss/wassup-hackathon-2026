@@ -95,7 +95,10 @@ func selector(e ast.Expr) (pkg, name string) {
 	return "", ""
 }
 
-type site struct{ file, fn, what string }
+type site struct {
+	file, fn, what string
+	pos            token.Pos
+}
 
 func (s site) String() string { return s.file + ":" + s.fn + " " + s.what }
 
@@ -105,13 +108,13 @@ func rawConstructions(s src) []site {
 		switch x := n.(type) {
 		case *ast.CallExpr:
 			if pkg, name := selector(x.Fun); pkg == "llm" && (name == "NewVertex" || name == "NewLiteLLM" || name == "FakeText") {
-				out = append(out, site{s.rel, enclosing(s.file, x), "llm." + name})
+				out = append(out, site{s.rel, enclosing(s.file, x), "llm." + name, x.Pos()})
 			} else if pkg == "genai" && name == "NewClient" {
-				out = append(out, site{s.rel, enclosing(s.file, x), "genai.NewClient"})
+				out = append(out, site{s.rel, enclosing(s.file, x), "genai.NewClient", x.Pos()})
 			}
 		case *ast.CompositeLit:
 			if pkg, name := selector(x.Type); pkg == "llm" && (name == "Fake" || name == "Vertex" || name == "LiteLLM" || name == "FakeEmbedder") {
-				out = append(out, site{s.rel, enclosing(s.file, x), "llm." + name + "{}"})
+				out = append(out, site{s.rel, enclosing(s.file, x), "llm." + name + "{}", x.Pos()})
 			}
 		}
 		return true
@@ -186,6 +189,9 @@ func TestRawProviderClientsAreConstructedOnlyAtGuardedSites(t *testing.T) {
 			seen[key] = true
 			if !hasCall(byRel[c.file].file, wrapper, "GuardModel") {
 				t.Errorf("%s constructs a raw client but %s never calls GuardModel", key, wrapper)
+			}
+			if !siteIsGuarded(byRel[c.file].file, c) {
+				t.Errorf("%s: the raw client built by %s is neither passed to GuardModel directly nor assigned to a variable that is, nor returned by a function whose only caller returns GuardModel", key, c.what)
 			}
 		}
 	}
@@ -291,7 +297,10 @@ func TestOnlyKnownGenerateImplementationsAreReachableFromTheServer(t *testing.T)
 	cmd.Dir = backendRoot(t)
 	out, err := cmd.Output()
 	if err != nil {
-		t.Skipf("go list unavailable: %v", err)
+		if os.Getenv("CI") != "" {
+			t.Fatalf("go list is required for the reachability proof in CI: %v", err)
+		}
+		t.Skipf("go list unavailable (the proof is mandatory in CI): %v", err)
 	}
 	reach := map[string]bool{}
 	for _, p := range strings.Fields(string(out)) {
@@ -324,4 +333,92 @@ func TestOnlyKnownGenerateImplementationsAreReachableFromTheServer(t *testing.T)
 	if len(bad) > 0 {
 		t.Fatalf("model implementations reachable from the server that are not on the privacy allowlist: %v", bad)
 	}
+}
+
+// siteIsGuarded is a SYNTACTIC proof for one construction site, not data-flow
+// analysis: the constructed value is (a) a direct argument of a GuardModel
+// call, or (b) assigned to an identifier that is the first argument of a
+// GuardModel call in the same function, or (c) returned from newRawBase whose
+// only caller, newBase, returns a GuardModel call in every return statement.
+// A function with an unguarded branch that reuses the same identifier would
+// still pass (b); the dynamic tests in cmd/server cover the real wiring.
+func siteIsGuarded(f *ast.File, c site) bool {
+	var fd *ast.FuncDecl
+	for _, d := range f.Decls {
+		if x, ok := d.(*ast.FuncDecl); ok && x.Name.Name == c.fn {
+			fd = x
+		}
+	}
+	if fd == nil || fd.Body == nil {
+		return false
+	}
+	isGuardCall := func(n ast.Node) (*ast.CallExpr, bool) {
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			return nil, false
+		}
+		_, name := selector(call.Fun)
+		return call, name == "GuardModel" && len(call.Args) >= 1
+	}
+	isConstruction := func(e ast.Expr) bool { // THIS construction site, not any in the function
+		if u, ok := e.(*ast.UnaryExpr); ok {
+			e = u.X
+		}
+		return e.Pos() == c.pos
+	}
+	guardedIdents := map[string]bool{}
+	direct := false
+	assigned := map[string]bool{}
+	returned := false
+	ast.Inspect(fd.Body, func(n ast.Node) bool {
+		if call, ok := isGuardCall(n); ok {
+			if isConstruction(call.Args[0]) {
+				direct = true
+			}
+			if id, ok := call.Args[0].(*ast.Ident); ok {
+				guardedIdents[id.Name] = true
+			}
+		}
+		if as, ok := n.(*ast.AssignStmt); ok && len(as.Rhs) >= 1 && isConstruction(as.Rhs[0]) {
+			if id, ok := as.Lhs[0].(*ast.Ident); ok {
+				assigned[id.Name] = true
+			}
+		}
+		if rs, ok := n.(*ast.ReturnStmt); ok && len(rs.Results) >= 1 && isConstruction(rs.Results[0]) {
+			returned = true
+		}
+		return true
+	})
+	if direct {
+		return true
+	}
+	for id := range assigned {
+		if guardedIdents[id] {
+			return true
+		}
+	}
+	if returned && c.fn == "newRawBase" {
+		for _, d := range f.Decls {
+			if x, ok := d.(*ast.FuncDecl); ok && x.Name.Name == "newBase" {
+				n := 0
+				ok := true
+				ast.Inspect(x.Body, func(m ast.Node) bool {
+					if rs, isRet := m.(*ast.ReturnStmt); isRet {
+						n++
+						if len(rs.Results) == 0 {
+							ok = false
+						} else if _, g := isGuardCall(rs.Results[0]); !g {
+							// `return nil, err` returns no client; only a first result that is not nil can be unguarded
+							if id, isId := rs.Results[0].(*ast.Ident); !isId || id.Name != "nil" {
+								ok = false
+							}
+						}
+					}
+					return true
+				})
+				return n > 0 && ok
+			}
+		}
+	}
+	return false
 }

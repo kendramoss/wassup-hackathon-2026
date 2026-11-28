@@ -1,6 +1,7 @@
 package enforce
 
 import (
+	"container/list"
 	"crypto/sha256"
 	"sync"
 	"time"
@@ -22,12 +23,17 @@ type provenance struct {
 	ttl       time.Duration
 	max       int
 	now       func() time.Time
-	seen      map[[32]byte]time.Time
-	order     [][32]byte
+	seen      map[[32]byte]*list.Element // value: provEntry
+	order     *list.List                 // oldest first; exactly one element per live key
+}
+
+type provEntry struct {
+	key [32]byte
+	at  time.Time
 }
 
 func newProvenance(recipient string, now func() time.Time) *provenance {
-	return &provenance{recipient: recipient, ttl: 2 * time.Hour, max: 16384, now: now, seen: map[[32]byte]time.Time{}}
+	return &provenance{recipient: recipient, ttl: 2 * time.Hour, max: 16384, now: now, seen: map[[32]byte]*list.Element{}, order: list.New()}
 }
 
 func (p *provenance) key(ns, name, id string, sig []byte) [32]byte {
@@ -50,13 +56,16 @@ func (p *provenance) record(ns, name, id string, sig []byte) {
 	k := p.key(ns, name, id, sig)
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if _, ok := p.seen[k]; !ok {
-		p.order = append(p.order, k)
+	if el, ok := p.seen[k]; ok {
+		el.Value = provEntry{key: k, at: p.now()}
+		p.order.MoveToBack(el)
+		return
 	}
-	p.seen[k] = p.now()
-	for len(p.order) > p.max {
-		delete(p.seen, p.order[0])
-		p.order = p.order[1:]
+	p.seen[k] = p.order.PushBack(provEntry{key: k, at: p.now()})
+	for p.order.Len() > p.max {
+		front := p.order.Front()
+		delete(p.seen, front.Value.(provEntry).key)
+		p.order.Remove(front)
 	}
 }
 
@@ -69,12 +78,13 @@ func (p *provenance) has(ns, name, id string, sig []byte) bool {
 	k := p.key(ns, name, id, sig)
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	at, ok := p.seen[k]
+	el, ok := p.seen[k]
 	if !ok {
 		return false
 	}
-	if p.now().Sub(at) > p.ttl {
+	if p.now().Sub(el.Value.(provEntry).at) > p.ttl {
 		delete(p.seen, k)
+		p.order.Remove(el)
 		return false
 	}
 	return true

@@ -54,6 +54,18 @@ func (a *Authorizer) Grant(tenant, subject, caseID string, purposes ...confident
 	}
 }
 
+// Revoke withdraws every grant of subject on caseID in tenant, as an access
+// change that happens while an operation is already running.
+func (a *Authorizer) Revoke(tenant, subject, caseID string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for k := range a.grants {
+		if strings.HasPrefix(k, strings.Join([]string{tenant, subject, caseID}, "\x00")+"\x00") {
+			delete(a.grants, k)
+		}
+	}
+}
+
 // RegisterSource records that source belongs to the case and that versions up
 // to maxVersion were minted. Once a case has any registered source, scopes for
 // other sources or later versions are denied, as a real adapter must do.
