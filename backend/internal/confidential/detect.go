@@ -280,6 +280,7 @@ func (d *Detector) Detect(ctx context.Context, text string, inv *Inventory) (Det
 	group(reMetaLn, ClassMetadata, true, nil)
 	group(reMetaJS, ClassMetadata, true, nil)
 	group(reKeyRole, ClassPerson, false, func(v string) bool { _, c := domain.KnownCountry(v); return !c && digitCount(v) == 0 })
+	found = append(found, labelledRoles(t)...)
 	found = append(found, csvRoles(t)...)
 	for _, m := range reTitled.FindAllStringIndex(t, -1) {
 		add(m[0], m[1], ClassPerson)
@@ -514,16 +515,24 @@ func trimLeadingStop(t string, s, e int) (int, int) {
 // detector.
 func csvRoles(t string) []nspan {
 	first := strings.IndexByte(t, '\n')
-	if first < 0 || strings.Count(t[:first], ",") < 2 {
+	if first < 0 {
 		return nil
 	}
-	roles := map[int]Class{}
-	for i, h := range strings.Split(t[:first], ",") {
-		switch strings.ToLower(strings.Trim(strings.TrimSpace(h), `"`)) {
-		case "contact", "contact_name", "contact name", "person", "representative", "requester", "applicant", "submitter", "signatory", "full_name", "full name":
-			roles[i] = ClassPerson
-		case "supplier", "vendor", "buyer", "seller", "manufacturer", "customer", "company", "exporter", "importer", "consignee", "shipper":
-			roles[i] = ClassCompany
+	var sep byte
+	var roles map[int]Class
+	for _, candidate := range []byte{'\t', ',', '|'} {
+		header := tableCells(t[:first], candidate)
+		if len(header) < 2 {
+			continue
+		}
+		matches := map[int]Class{}
+		for i, h := range header {
+			if c, ok := partyRole(t[h.s:h.e]); ok {
+				matches[i] = c
+			}
+		}
+		if len(matches) > len(roles) {
+			sep, roles = candidate, matches
 		}
 	}
 	if len(roles) == 0 {
@@ -533,25 +542,16 @@ func csvRoles(t string) []nspan {
 	pos := first + 1
 	for _, line := range strings.SplitAfter(t[pos:], "\n") {
 		body := strings.TrimRight(line, "\r\n")
-		col, start, inQ := 0, 0, false
-		for i := 0; i <= len(body); i++ {
-			if i < len(body) && body[i] == '"' {
-				inQ = !inQ
-			}
-			if i < len(body) && (body[i] != ',' || inQ || suffixOnlyField(body[i+1:])) {
-				continue
-			}
+		for col, field := range tableCells(body, sep) {
 			if c, ok := roles[col]; ok {
-				raw := body[start:i]
-				v := strings.Trim(strings.TrimSpace(raw), `"`)
+				raw := body[field.s:field.e]
+				v := strings.Trim(strings.TrimSpace(raw), `"'`)
 				_, isCountry := domain.KnownCountry(v)
 				if v != "" && !isCountry && (c == ClassCompany || digitCount(v) == 0) {
-					off := pos + start + strings.Index(raw, v)
+					off := pos + field.s + strings.Index(raw, v)
 					out = append(out, nspan{s: off, e: off + len(v), class: c, strong: true})
 				}
 			}
-			col++
-			start = i + 1
 		}
 		pos += len(line)
 	}
@@ -649,10 +649,7 @@ func combineNER(found []nspan, strong []atomSpan) []nspan {
 	return out
 }
 
-var (
-	reCueTail = regexp.MustCompile(`(?i)(?:my name is|i am|i'm|this is|contact|attn|attention|signed by|signed|regards|sincerely|thanks|ask|email|call|tell|dear|hello|hi|requester|applicant|submitter|representative)\W*$`)
-	rightEnd  = regexp.MustCompile(`^[ \t]*(?:$|[\n\r,;|.)\]:])`)
-)
+var reCueTail = regexp.MustCompile(`(?i)\b(?:my name is|i am|i'm|this is|contact|attn|attention|signed by|signed|regards|sincerely|thanks|ask|email|call|tell|dear|hello|hi|requester|applicant|submitter|representative)\W*$`)
 
 // descriptorContext reports whether a country-plus-product phrase sits where
 // an origin or material descriptor sits: a whole cell, list item or labelled
@@ -661,16 +658,16 @@ var (
 // person cue, or matched by an inventory or labelled span is not a
 // descriptor. Everything else keeps the recognizer's person reading.
 func descriptorContext(t string, s, e int) bool {
-	before := strings.TrimRight(t[:s], " \t")
-	if reCueTail.MatchString(before) {
+	before := strings.TrimRight(t[:s], " ")
+	_, party := partyRoleBefore(t, s)
+	if reCueTail.MatchString(before) || party {
 		return false
 	}
-	if before != "" {
-		switch before[len(before)-1] {
-		case '\n', '\r', ',', ';', '|', ':', '(', '[':
-		default:
-			return false
-		}
+	if len(before) > 0 && !cellBoundary(before, len(before)-1) {
+		return false
 	}
-	return rightEnd.MatchString(t[e:])
+	for e < len(t) && t[e] == ' ' {
+		e++
+	}
+	return e == len(t) || cellBoundary(t, e) || t[e] == '.'
 }

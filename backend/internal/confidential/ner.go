@@ -114,7 +114,7 @@ func (n *NER) run(ctx context.Context, text string, base int, personOnly bool) (
 		if personOnly && c != ClassPerson {
 			continue
 		}
-		if len(e.Text) > maxEntityBytes || strings.ContainsAny(e.Text, ",;|\n@:0123456789") {
+		if len(e.Text) > maxEntityBytes || strings.ContainsAny(e.Text, ",;|\n\r\t@:0123456789") {
 			continue
 		}
 		if suppressedEntity(e.Text) || allTradeWords(e.Text) {
@@ -230,8 +230,7 @@ func cells(text string) []cell {
 		}
 	}
 	for i := 0; i < len(text); i++ {
-		switch text[i] {
-		case ',', ';', '|', '\n', '\t', '"', ':', '[', ']', '{', '}':
+		if cellBoundary(text, i) {
 			flush(i)
 			start = i + 1
 		}
