@@ -70,6 +70,12 @@ type planFlights struct {
 	now      func() time.Time
 	// started counts searches actually run (tests).
 	started int
+	// scope maps a caller's key into its privacy scope (tenant, case, source
+	// version, policy version, audience), hashed. ok=false means the caller has
+	// no trusted scope: it is neither joined to a running search nor served a
+	// replay, and its own search is not kept. Nil only in unit tests of the
+	// deduplication itself; the server always sets it (Deps.FlightKey).
+	scope func(ctx context.Context, key string) (string, bool)
 }
 
 func newPlanFlights() *planFlights {
@@ -112,6 +118,14 @@ func idempotencyKey(v string) (string, error) {
 // the TTL; a key whose inputs differ is refused. joined reports whether
 // this caller got another caller's answer.
 func (f *planFlights) do(ctx context.Context, key, inputs string, keep bool, run func(context.Context) (map[string]any, error)) (body map[string]any, joined bool, err error) {
+	if f.scope != nil {
+		scoped, ok := f.scope(ctx, key)
+		if !ok {
+			body, err = run(ctx)
+			return body, false, err
+		}
+		key = scoped
+	}
 	f.mu.Lock()
 	if keep {
 		f.expire()

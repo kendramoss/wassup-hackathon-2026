@@ -4969,7 +4969,7 @@ components:
       properties:
         code:
           type: string
-          enum: [invalid_input, not_found, model_unavailable, model_bad_response, out_of_scope, internal, rate_limited, too_many_in_flight, client_budget_reached, auth_rate_limited, forbidden, budget_reached, unauthenticated, conflict, unauthorized, quota_exceeded, audit_unavailable, review_not_found, declaration_not_found, part_not_found, link_revoked, link_expired, workspace_budget_reached, sso_not_configured, sso_failed, sso_other_workspace, sso_unavailable, sso_unverified, sso_domain_taken, sso_limit, scim_unverified_domain]
+          enum: [invalid_input, not_found, model_unavailable, model_bad_response, out_of_scope, internal, rate_limited, too_many_in_flight, client_budget_reached, auth_rate_limited, forbidden, budget_reached, unauthenticated, conflict, unauthorized, quota_exceeded, audit_unavailable, review_not_found, declaration_not_found, part_not_found, link_revoked, link_expired, workspace_budget_reached, sso_not_configured, sso_failed, sso_other_workspace, sso_unavailable, sso_unverified, sso_domain_taken, sso_limit, scim_unverified_domain, privacy_unavailable, privacy_blocked]
         message: { type: string }
         details: {}
     WebhookEventType:

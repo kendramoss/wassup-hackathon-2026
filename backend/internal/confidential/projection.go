@@ -125,6 +125,23 @@ func newProjector(ctx context.Context, v *Vocab, d *Detector) *Projector {
 // projecting text so every other mention is replaced, case-insensitively.
 func (p *Projector) Inventory() *Inventory { return p.inv }
 
+// SeedKnown adds every value this context already tokenized to the inventory,
+// so another spelling of a known entity (case, spacing) is replaced by its
+// existing token. The raw-send guard calls it before projecting text that
+// appeared after the case was compiled; the values never leave the package.
+func (p *Projector) SeedKnown() {
+	for _, e := range p.vocab.snapshotEntries() {
+		if e.Class == ClassPlantID || e.Class == ClassPlantName || e.Class == ClassGroup {
+			continue
+		}
+		p.inv.Add(e.Class, e.Value)
+	}
+}
+
+// Known is how many values this context holds right now, including those
+// minted during this build. The guard re-projects until it stops growing.
+func (p *Projector) Known() int { return p.vocab.Len() }
+
 // AllowFunctionalIDs registers the closed set of trusted functional
 // identifiers (operation and capability groups from the product template,
 // trade-agreement codes). Only a registered value is preserved as a

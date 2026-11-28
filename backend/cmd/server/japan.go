@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential/enforce"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/config"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/jpengine"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/jurisdiction"
@@ -25,7 +26,7 @@ const japanModel = jpengine.DefaultModel
 // reuses the production engineModel (already gated, retried and metered)
 // and cfg.EngineModel; no new client is built. With no usable model Japan
 // stays unavailable (fail closed).
-func japanAuthority(cfg config.Config, engineModel llm.Model, meter *spend.Meter, logger *slog.Logger) (jurisdiction.Authority, error) {
+func japanAuthority(cfg config.Config, engineModel llm.Model, meter *spend.Meter, rt *enforce.Runtime, logger *slog.Logger) (jurisdiction.Authority, error) {
 	if !cfg.JapanEngine {
 		return jurisdiction.Authority{}, nil
 	}
@@ -34,12 +35,12 @@ func japanAuthority(cfg config.Config, engineModel llm.Model, meter *spend.Meter
 	if cfg.LLMProvider == config.ProviderFake {
 		// A case with a parts list and no answers yet comes back undetermined,
 		// so the questions of D917 can be tried locally; an answer settles it.
-		model = &llm.Fake{Respond: func(r llm.Request) (llm.Response, error) {
+		model = rt.GuardModel(&llm.Fake{Respond: func(r llm.Request) (llm.Response, error) {
 			if in := r.Messages[len(r.Messages)-1].Content; strings.Contains(in, "\nMaterial: ") && !strings.Contains(in, "\nA: ") {
 				return llm.Response{Text: `{"outcome":"undetermined","criterion":"NONE","origin_country":"","deciding_rule":"Change of tariff heading","confidence":0.5,"reasoning":"Illustrative result from the local fake model: the parts' origin status is not given.","cited_rulings":[]}`}, nil
 			}
 			return llm.Response{Text: `{"outcome":"qualifies","criterion":"CTH","origin_country":"Vietnam","deciding_rule":"Change of tariff heading","confidence":0.74,"reasoning":"Illustrative result from the local fake model.","cited_rulings":[]}`}, nil
-		}}
+		}}, "japan")
 	} else {
 		base := strings.TrimSpace(os.Getenv("JAPAN_LITELLM_BASE_URL"))
 		key := strings.TrimSpace(os.Getenv("JAPAN_LITELLM_API_KEY"))
@@ -54,7 +55,7 @@ func japanAuthority(cfg config.Config, engineModel llm.Model, meter *spend.Meter
 		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || key == "" {
 			return jurisdiction.Authority{}, fmt.Errorf("japan gateway requires an HTTPS URL and an API key")
 		}
-		raw := llm.NewLiteLLM(base, key, cfg.LLMTimeout)
+		raw := rt.GuardModel(llm.NewLiteLLM(base, key, cfg.LLMTimeout), "japan")
 		gate := llm.NewGate(cfg.LLMMaxInFlight, cfg.LLMCoolDown)
 		paced := llm.WithPace(meter.Attempts(raw), cfg.LLMCallGap, gate)
 		model = llm.WithLogging(llm.WithRetry(paced, cfg.LLMMaxRetries, time.Second), logger)

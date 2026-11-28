@@ -242,23 +242,68 @@ func (s *Service) currentVersion(ctx context.Context, sc Scope) (uint64, error) 
 // version already compiled, if the policy version is not current, or if the
 // case was deleted. Only the customer-workflow and MCP model purposes compile.
 func (s *Service) Compile(ctx context.Context, p Principal, sc Scope, purpose Purpose, build func(*Projector) error) (Compiled, error) {
-	if !purpose.compilesModelProjection() {
-		return Compiled{}, ErrDenied
-	}
-	pol, err := s.check(ctx, p, sc, purpose)
+	core, err := s.compile(ctx, p, sc, purpose, build)
 	if err != nil {
 		return Compiled{}, err
 	}
+	id, err := opaqueID("ls_")
+	if err != nil {
+		return Compiled{}, ErrStoreUnavailable
+	}
+	now := s.cfg.Now()
+	lease := Lease{ID: id, Scope: sc, Purpose: purpose, Subject: p.Subject, Entries: core.Context.Entries, Issued: now, Expires: now.Add(core.ttl)}
+	if err := s.cfg.Store.AcquireLease(ctx, lease); err != nil {
+		return Compiled{}, mapStore(err)
+	}
+	return Compiled{Lease: lease, Context: core.Context, View: core.View, Report: core.Report}, nil
+}
+
+// Prepared is the result of Prepare: Compiled without a lease.
+type Prepared struct {
+	Context ContextRef
+	View    View
+	Report  Report
+}
+
+// Prepare is Compile without a lease. The raw-send guard uses it at every
+// provider attempt to project text that appeared after the case was first
+// compiled (retrieved public rulings, tool output, schemas) into the SAME
+// case-version vocabulary: known values keep their tokens, new values append,
+// and the returned ContextRef names exactly the entries the prepared text may
+// use. It has Compile's authorization, policy, staleness and deletion checks.
+func (s *Service) Prepare(ctx context.Context, p Principal, sc Scope, purpose Purpose, build func(*Projector) error) (Prepared, error) {
+	core, err := s.compile(ctx, p, sc, purpose, build)
+	if err != nil {
+		return Prepared{}, err
+	}
+	return Prepared{Context: core.Context, View: core.View, Report: core.Report}, nil
+}
+
+type compiledCore struct {
+	Context ContextRef
+	View    View
+	Report  Report
+	ttl     time.Duration
+}
+
+func (s *Service) compile(ctx context.Context, p Principal, sc Scope, purpose Purpose, build func(*Projector) error) (compiledCore, error) {
+	if !purpose.compilesModelProjection() {
+		return compiledCore{}, ErrDenied
+	}
+	pol, err := s.check(ctx, p, sc, purpose)
+	if err != nil {
+		return compiledCore{}, err
+	}
 	for attempt := 0; attempt < maxAttempts; attempt++ {
 		if err := ctx.Err(); err != nil {
-			return Compiled{}, err
+			return compiledCore{}, err
 		}
 		cur, err := s.currentVersion(ctx, sc)
 		if err != nil {
-			return Compiled{}, err
+			return compiledCore{}, err
 		}
 		if cur > sc.SourceVersion {
-			return Compiled{}, ErrStale
+			return compiledCore{}, ErrStale
 		}
 		rec, err := s.cfg.Store.GetContext(ctx, sc)
 		var base []entry
@@ -266,48 +311,39 @@ func (s *Service) Compile(ctx context.Context, p Principal, sc Scope, purpose Pu
 		switch {
 		case err == nil:
 			if base, err = s.open(rec); err != nil {
-				return Compiled{}, err
+				return compiledCore{}, err
 			}
 			rev = rec.Revision
 		case errors.Is(err, ErrNotFound):
 		default:
-			return Compiled{}, mapStore(err)
+			return compiledCore{}, mapStore(err)
 		}
 		vocab := newVocabFrom(base)
 		proj := newProjector(ctx, vocab, s.cfg.Detector)
 		if err := build(proj); err != nil {
-			return Compiled{}, err
+			return compiledCore{}, err
 		}
 		entries := vocab.snapshotEntries()
 		if len(entries) != len(base) || rev == 0 {
 			next, err := s.seal(sc, rev+1, entries)
 			if err != nil {
-				return Compiled{}, ErrInvalidKey
+				return compiledCore{}, ErrInvalidKey
 			}
 			if err := s.cfg.Store.PutContext(ctx, next, rev); err != nil {
 				if errors.Is(err, ErrConflict) {
 					continue
 				}
-				return Compiled{}, mapStore(err)
+				return compiledCore{}, mapStore(err)
 			}
 		}
 		if again, err := s.currentVersion(ctx, sc); err != nil {
-			return Compiled{}, err
+			return compiledCore{}, err
 		} else if again > sc.SourceVersion {
-			return Compiled{}, ErrStale
+			return compiledCore{}, ErrStale
 		}
-		id, err := opaqueID("ls_")
-		if err != nil {
-			return Compiled{}, ErrStoreUnavailable
-		}
-		now := s.cfg.Now()
-		lease := Lease{ID: id, Scope: sc, Purpose: purpose, Subject: p.Subject, Entries: len(entries), Issued: now, Expires: now.Add(pol.LeaseTTL)}
-		if err := s.cfg.Store.AcquireLease(ctx, lease); err != nil {
-			return Compiled{}, mapStore(err)
-		}
-		return Compiled{Lease: lease, Context: ContextRef{Scope: sc, Entries: len(entries)}, View: newView(entries), Report: proj.rep}, nil
+		return compiledCore{Context: ContextRef{Scope: sc, Entries: len(entries)}, View: newView(entries), Report: proj.rep, ttl: pol.LeaseTTL}, nil
 	}
-	return Compiled{}, ErrContention
+	return compiledCore{}, ErrContention
 }
 
 // viewFor re-checks everything at send time: authorization, policy and source

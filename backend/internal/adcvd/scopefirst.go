@@ -86,6 +86,72 @@ type ScopeFirst struct {
 	mu      sync.Mutex
 	screens map[string][]bool
 	reads   map[string]Reading
+	memo    Memo
+}
+
+// Memo is a scope-aware cache. The server installs one (WithMemo) so answers
+// are kept per tenant, case, source version and policy version, and only for
+// a caller bound to a trusted operation; without it the check keeps its own
+// process-wide maps, which only offline evaluation uses.
+type Memo interface {
+	Get(ctx context.Context, key string) (any, bool)
+	Put(ctx context.Context, key string, v any)
+}
+
+// WithMemo replaces the process-wide answer maps with m.
+func (s *ScopeFirst) WithMemo(m Memo) *ScopeFirst {
+	s.memo = m
+	return s
+}
+
+func (s *ScopeFirst) getScreen(ctx context.Context, key string) ([]bool, bool) {
+	if s.memo != nil {
+		v, ok := s.memo.Get(ctx, "screen:"+key)
+		out, isOut := v.([]bool)
+		return out, ok && isOut
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v, ok := s.screens[key]
+	return v, ok
+}
+
+func (s *ScopeFirst) putScreen(ctx context.Context, key string, v []bool) {
+	if s.memo != nil {
+		s.memo.Put(ctx, "screen:"+key, v)
+		return
+	}
+	s.mu.Lock()
+	if len(s.screens) >= scopeFirstCacheMax {
+		s.screens = map[string][]bool{}
+	}
+	s.screens[key] = v
+	s.mu.Unlock()
+}
+
+func (s *ScopeFirst) getRead(ctx context.Context, key string) (Reading, bool) {
+	if s.memo != nil {
+		v, ok := s.memo.Get(ctx, "read:"+key)
+		out, isOut := v.(Reading)
+		return out, ok && isOut
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v, ok := s.reads[key]
+	return v, ok
+}
+
+func (s *ScopeFirst) putRead(ctx context.Context, key string, v Reading) {
+	if s.memo != nil {
+		s.memo.Put(ctx, "read:"+key, v)
+		return
+	}
+	s.mu.Lock()
+	if len(s.reads) >= scopeFirstCacheMax {
+		s.reads = map[string]Reading{}
+	}
+	s.reads[key] = v
+	s.mu.Unlock()
 }
 
 // NewScopeFirst returns a check that asks modelID of m.
@@ -144,10 +210,7 @@ func screenList(pool []PoolEntry) string {
 // it through to the reader. Every order the screen does not list is dropped.
 func (s *ScopeFirst) Screen(ctx context.Context, desc string, pool []PoolEntry) ([]bool, error) {
 	key := screenKey(desc, pool)
-	s.mu.Lock()
-	v, ok := s.screens[key]
-	s.mu.Unlock()
-	if ok {
+	if v, ok := s.getScreen(ctx, key); ok {
 		return v, nil
 	}
 	user := strings.NewReplacer("{country}", pool[0].Country, "{description}", desc, "{facts}", "", "{orders}", screenList(pool)).Replace(s.prompts.Screen.User)
@@ -179,23 +242,15 @@ func (s *ScopeFirst) Screen(ctx context.Context, desc string, pool []PoolEntry) 
 			out[i-1] = true
 		}
 	}
-	s.mu.Lock()
-	if len(s.screens) >= scopeFirstCacheMax {
-		s.screens = map[string][]bool{}
-	}
-	s.screens[key] = out
-	s.mu.Unlock()
+	s.putScreen(ctx, key, out)
 	return out, nil
 }
 
 // Read has the reader read one order group's written scope against the part.
 func (s *ScopeFirst) Read(ctx context.Context, desc string, c Candidate) (Reading, error) {
 	key := PairKey(Order{Product: c.Product, Country: c.Country, ScopeText: c.Scope}, desc)
-	s.mu.Lock()
-	v, ok := s.reads[key]
-	s.mu.Unlock()
-	if ok {
-		return v, nil
+	if got, ok := s.getRead(ctx, key); ok {
+		return got, nil
 	}
 	user := strings.NewReplacer("{product}", c.Product, "{country}", c.Country, "{scope}", scopeFirstPart(c.Scope, scopeFirstScopeLen), "{description}", desc).Replace(s.prompts.Reader.User)
 	resp, err := s.ask(ctx, s.prompts.Reader.System, user)
@@ -211,7 +266,7 @@ func (s *ScopeFirst) Read(ctx context.Context, desc string, c Candidate) (Readin
 	if err := resp.DecodeJSON(&a); err != nil {
 		return Reading{}, err
 	}
-	v = Reading{Quote: clip(a.Quote, 400), Reason: clip(a.Reason, 400)}
+	v := Reading{Quote: clip(a.Quote, 400), Reason: clip(a.Reason, 400)}
 	switch Verdict(strings.ToLower(strings.TrimSpace(a.Verdict))) {
 	case VerdictIn:
 		v.Verdict = VerdictIn
@@ -223,12 +278,7 @@ func (s *ScopeFirst) Read(ctx context.Context, desc string, c Candidate) (Readin
 	if l := strings.ToLower(strings.TrimSpace(a.Lean)); l == "in" || l == "out" {
 		v.Lean = l
 	}
-	s.mu.Lock()
-	if len(s.reads) >= scopeFirstCacheMax {
-		s.reads = map[string]Reading{}
-	}
-	s.reads[key] = v
-	s.mu.Unlock()
+	s.putRead(ctx, key, v)
 	return v, nil
 }
 

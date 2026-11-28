@@ -110,6 +110,10 @@ type RulingSource interface {
 // Deps are the API's collaborators. Router and Planner may be nil (the
 // endpoints then degrade: no scope label / 503 for plans).
 type Deps struct {
+	// FlightKey scopes plan-search joins and idempotency replays to the
+	// caller's privacy scope. The server sets it; a nil value (unit tests of
+	// the deduplication only) means unscoped keys.
+	FlightKey func(ctx context.Context, key string) (string, bool)
 	Engine    Predictor
 	Router    Router
 	Planner   Planner
@@ -404,7 +408,18 @@ func (a *api) fail(w http.ResponseWriter, r *http.Request, err error) {
 // server-side causes.
 func (a *api) errorFor(r *http.Request, err error) (int, string, string) {
 	var apiErr *llm.APIError
+	var refusal interface {
+		PrivacyStatus() int
+		PublicMessage() string
+	}
 	switch {
+	case errors.As(err, &refusal):
+		// A privacy refusal: nothing was sent to a model. Fixed, value-free text.
+		a.d.Logger.ErrorContext(r.Context(), "model unavailable", "request_id", requestRef(r.Context()), "err", logsafe.Err(err))
+		if refusal.PrivacyStatus() == http.StatusUnprocessableEntity {
+			return http.StatusUnprocessableEntity, "privacy_blocked", refusal.PublicMessage()
+		}
+		return http.StatusServiceUnavailable, "privacy_unavailable", refusal.PublicMessage()
 	case errors.Is(err, domain.ErrInvalid), errors.Is(err, planner.ErrUnknownFamily):
 		return http.StatusBadRequest, "invalid_input", err.Error()
 	case errors.Is(err, apikey.ErrBadRequest), errors.Is(err, webhooks.ErrInvalid):

@@ -2,8 +2,10 @@
 // compiles case data into a sanitized projection that carries only random
 // opaque tokens, keeps the token-to-value maps sealed and bound to their
 // case-version context, and restores originals only across a separate,
-// authorised human boundary. It is a library: nothing in the server, MCP,
-// providers or frontend calls it yet, and importing it activates nothing.
+// authorised human boundary. This package is the core library. The raw-send
+// guard, scoped caches, key and readiness wiring live in package enforce, the
+// production Store in package txstore; the product workflows, MCP and media
+// callers that must bind their operations are still to be integrated.
 //
 // # Units
 //
