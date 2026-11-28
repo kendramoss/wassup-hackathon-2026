@@ -20,10 +20,10 @@ func redactWith(t *testing.T, text string, inv *Inventory) string {
 }
 
 func TestX1PartialInventoryWithLongerNERPersonLeaksNothing(t *testing.T) {
-	for _, c := range []struct{ text, partial string }{
-		{"Hello, I am Tarquin Oddleigh and I ship goods.", "Tarquin"},
-		{"Hello, I am Tarquin Oddleigh and I ship goods.", "Oddleigh"},
-		{"Please ask Marlowe Quibbleton to confirm the origin.", "Quibbleton"},
+	for _, c := range []struct{ text, partial, tail string }{
+		{"Hello, I am Tarquin Oddleigh and I ship goods.", "Tarquin", "I ship goods."},
+		{"Hello, I am Tarquin Oddleigh and I ship goods.", "Oddleigh", "I ship goods."},
+		{"Please ask Marlowe Quibbleton to confirm the origin.", "Quibbleton", "to confirm the origin."},
 	} {
 		inv := NewInventory()
 		inv.Add(ClassPerson, c.partial)
@@ -33,7 +33,7 @@ func TestX1PartialInventoryWithLongerNERPersonLeaksNothing(t *testing.T) {
 				t.Errorf("inventory %q + longer NER entity leaked %q: %s", c.partial, leak, out)
 			}
 		}
-		if !strings.Contains(out, "I ship goods.") && !strings.Contains(out, "to confirm the origin.") {
+		if !strings.Contains(out, c.tail) {
 			t.Errorf("legal prose was damaged: %s", out)
 		}
 	}

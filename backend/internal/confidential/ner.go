@@ -86,7 +86,7 @@ func (n *NER) find(ctx context.Context, text string) (spans []Span, suppressed i
 		}
 		for _, g := range got {
 			if g.Start >= len(frame) && (g.End-g.Start)*10 >= len(view)*7 {
-				spans = append(spans, Span{Start: seg.start, End: seg.start + len(seg.text), Class: ClassPerson})
+				spans = append(spans, Span{Start: seg.start, End: seg.start + len(seg.text), Class: ClassPerson, mixed: mixedCountryTrade(seg.text)})
 				break
 			}
 		}
@@ -124,7 +124,7 @@ func (n *NER) run(ctx context.Context, text string, base int, personOnly bool) (
 		if c == ClassPerson && len(strings.Fields(e.Text)) < 2 {
 			continue // a lone capitalised word is too often a sentence-initial noun
 		}
-		spans = append(spans, Span{Start: base + e.Start, End: base + e.End(), Class: c})
+		spans = append(spans, Span{Start: base + e.Start, End: base + e.End(), Class: c, mixed: mixedCountryTrade(e.Text)})
 	}
 	return spans, suppressed, nil
 }
@@ -149,9 +149,28 @@ func init() {
 // material or document noun ("Cotton Fabric"). A phrase with any other word
 // ("Marlowe Wood") is not a product phrase and keeps its person reading.
 func allTradeWords(s string) bool {
-	ws := strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) })
-	product, origin, country := 0, 0, 0
-	for _, w := range ws {
+	product, origin, country, other := wordKinds(s)
+	if other > 0 {
+		return false
+	}
+	// A country word is part of a legal phrase here only as an origin marker
+	// ("Vietnam-origin", "Thailand origin").
+	if country > 0 {
+		return origin > 0 && product == 0
+	}
+	return product+origin > 0
+}
+
+// mixedCountryTrade reports a country word beside product words and nothing
+// else ("Vietnam Cotton Fabric", "Jordan Steel"). It reads equally as an origin
+// and material descriptor or as a person, so Detect decides from context.
+func mixedCountryTrade(s string) bool {
+	product, _, country, other := wordKinds(s)
+	return other == 0 && country > 0 && product > 0
+}
+
+func wordKinds(s string) (product, origin, country, other int) {
+	for _, w := range strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) }) {
 		switch {
 		case originWords[w]:
 			origin++
@@ -160,17 +179,10 @@ func allTradeWords(s string) bool {
 		case isCountryWord(w):
 			country++
 		default:
-			return false
+			other++
 		}
 	}
-	// A country word is part of a product phrase only as an origin marker
-	// ("Vietnam-origin", "Thailand origin"). "Jordan Steel" or "Chad Wood" is
-	// a country word beside a material: indistinguishable from a person, so
-	// it is not suppressed.
-	if country > 0 {
-		return origin > 0 && product == 0
-	}
-	return product+origin > 0
+	return
 }
 
 var originWords = map[string]bool{"origin": true, "origins": true, "produced": true, "made": true, "manufactured": true, "assembled": true}

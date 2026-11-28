@@ -21,6 +21,7 @@ import (
 type Span struct {
 	Start, End int
 	Class      Class
+	mixed      bool // recognizer hit that reads as a country plus product words
 }
 
 // Stats counts what a detection did, by class and by judgement call. It holds
@@ -190,6 +191,8 @@ type nspan struct {
 	// order cue, a metadata role, a known private entity). A strong span is a
 	// declared identifier, so a shape-only legal atom must not swallow it.
 	strong bool
+	// mixed marks a recognizer hit made only of country and product words.
+	mixed bool
 }
 
 // Detect finds confidential spans in text. inv may be nil.
@@ -282,8 +285,14 @@ func (d *Detector) Detect(ctx context.Context, text string, inv *Inventory) (Det
 		add(m[0], m[1], ClassPerson)
 	}
 	group(reNameCue, ClassPerson, false, nil)
-	group(reFromName, ClassPerson, false, func(v string) bool { _, c := domain.KnownCountry(v); return !c && !allTradeWords(v) })
-	group(reCapsCue, ClassPerson, false, func(v string) bool { _, c := domain.KnownCountry(v); return !c && !allTradeWords(v) })
+	group(reFromName, ClassPerson, false, func(v string) bool {
+		_, c := domain.KnownCountry(v)
+		return !c && !allTradeWords(v) && !mixedCountryTrade(v)
+	})
+	group(reCapsCue, ClassPerson, false, func(v string) bool {
+		_, c := domain.KnownCountry(v)
+		return !c && !allTradeWords(v) && !mixedCountryTrade(v)
+	})
 	for _, m := range reCompany.FindAllStringIndex(t, -1) {
 		s, e := trimLeadingStop(t, m[0], m[1])
 		if e < len(t) {
@@ -306,7 +315,7 @@ func (d *Detector) Detect(ctx context.Context, text string, inv *Inventory) (Det
 		for _, x := range sp {
 			s0, e0 := trimLeadingStop(t, x.Start, x.End)
 			if s0 < e0 {
-				found = append(found, nspan{s: s0, e: e0, class: x.Class, ner: true})
+				found = append(found, nspan{s: s0, e: e0, class: x.Class, ner: true, mixed: x.mixed})
 			}
 		}
 	}
@@ -335,6 +344,10 @@ func (d *Detector) Detect(ctx context.Context, text string, inv *Inventory) (Det
 		}
 	}
 	for _, f0 := range combineNER(found, strongSpans) {
+		if f0.mixed && descriptorContext(t, f0.s, f0.e) {
+			stats.NERSuppressed++
+			continue
+		}
 		for _, f := range subtractTokens(t, f0, tokens) {
 			if !f.strong && fullyInside(f, atoms) {
 				if f.ner {
@@ -634,4 +647,30 @@ func combineNER(found []nspan, strong []atomSpan) []nspan {
 		out = append(out, f)
 	}
 	return out
+}
+
+var (
+	reCueTail = regexp.MustCompile(`(?i)(?:my name is|i am|i'm|this is|contact|attn|attention|signed by|signed|regards|sincerely|thanks|ask|email|call|tell|dear|hello|hi|requester|applicant|submitter|representative)\W*$`)
+	rightEnd  = regexp.MustCompile(`^[ \t]*(?:$|[\n\r,;|.)\]:])`)
+)
+
+// descriptorContext reports whether a country-plus-product phrase sits where
+// an origin or material descriptor sits: a whole cell, list item or labelled
+// line, bounded by delimiters on both sides, with no person cue immediately
+// before it. A phrase inside a sentence ("Jordan Steel will call"), after a
+// person cue, or matched by an inventory or labelled span is not a
+// descriptor. Everything else keeps the recognizer's person reading.
+func descriptorContext(t string, s, e int) bool {
+	before := strings.TrimRight(t[:s], " \t")
+	if reCueTail.MatchString(before) {
+		return false
+	}
+	if before != "" {
+		switch before[len(before)-1] {
+		case '\n', '\r', ',', ';', '|', ':', '(', '[':
+		default:
+			return false
+		}
+	}
+	return rightEnd.MatchString(t[e:])
 }
