@@ -185,8 +185,8 @@ export function BusinessGun3D({ after, showLabels = true, compact = false, onTog
       let cw = 0, ch = 0;
       // The panel glide, run here (not in CSS) so the canvas and its labels
       // move in the same frame: same 600 ms curve as the panel.
-      let glide: { dx: number; dy: number; s: number; t0: number } | null = null;
-      let gx = 0, gy = 0, gs = 1;
+      let glide: { dx: number; dy: number; s: number; ol: number; or: number; t0: number } | null = null;
+      let gx = 0, gy = 0, gs = 1, bl = 0, br = 0;
       const bez = (t: number) => {
         // cubic-bezier(0.65, 0, 0.35, 1)
         let u = t;
@@ -202,9 +202,9 @@ export function BusinessGun3D({ after, showLabels = true, compact = false, onTog
       const stepGlide = (p: number) => {
         if (!glide) return;
         const e = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 1 : bez(Math.min(1, p));
-        gx = glide.dx * (1 - e); gy = glide.dy * (1 - e); gs = glide.s + (1 - glide.s) * e;
+        gx = glide.dx * (1 - e); gy = glide.dy * (1 - e); gs = glide.s + (1 - glide.s) * e; bl = glide.ol * (1 - e); br = glide.or * (1 - e);
         renderer.domElement.style.transform = `translate(-50%, -50%) translate(${gx}px, ${gy}px) scale(${gs})`;
-        if (p >= 1) { glide = null; gx = gy = 0; gs = 1; renderer.domElement.style.transform = ""; }
+        if (p >= 1) { glide = null; gx = gy = bl = br = 0; gs = 1; renderer.domElement.style.transform = ""; }
       };
       const place = () => {
         const w = el.clientWidth, h = el.clientHeight;
@@ -215,7 +215,7 @@ export function BusinessGun3D({ after, showLabels = true, compact = false, onTog
           vec.set(...t.p.anchor).project(cam);
           const sx = ox + ((vec.x + 1) / 2) * vw, sy = oy + ((1 - vec.y) / 2) * vh;
           const left = t.p.offset[0] < 0;
-          const lx = Math.max(left ? 175 : 8, Math.min(sx + t.p.offset[0], w - (left ? 8 : 175)));
+          const lx = Math.max((left ? 175 : 8) + bl, Math.min(sx + t.p.offset[0], w - (left ? 8 : 175) + br));
           const ly = Math.max(30, Math.min(sy + t.p.offset[1], h - 30));
           t.line.setAttribute("x1", `${sx}`); t.line.setAttribute("y1", `${sy}`);
           t.line.setAttribute("x2", `${lx}`); t.line.setAttribute("y2", `${ly}`);
@@ -291,15 +291,19 @@ export function BusinessGun3D({ after, showLabels = true, compact = false, onTog
           const sideW = window.innerWidth * 0.2;
           const startX = shell ? (shell.classList.contains("side-closed") ? sideW - 72 : 72 - sideW) : 0;
           const dx = snap.cx - (n.cx - nowX + startX), dy = snap.cy - n.cy;
+          // The box's old edges, so the labels' edge limits glide too instead
+          // of snapping to the new width.
+          const er = el.getBoundingClientRect();
+          const ol = snap.l - (er.left - nowX + startX), or = snap.r - (er.right - nowX + startX);
           snap = null;
-          glide = { dx, dy, s: sc, t0: performance.now() };
+          glide = { dx, dy, s: sc, ol, or, t0: performance.now() };
           stepGlide(0);
         }
       };
-      let snap: { cx: number; cy: number; ppu: number } | null = null;
+      let snap: { cx: number; cy: number; ppu: number; l: number; r: number } | null = null;
       const ppu = () => ch / (2 * cam.position.distanceTo(ctl.target) * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2));
       const centre = () => { const r = renderer.domElement.getBoundingClientRect(); return { cx: r.left + r.width / 2, cy: r.top + r.height / 2 }; };
-      const before = () => { if (cw) snap = { ...centre(), ppu: ppu() }; };
+      const before = () => { if (cw) { const r = el.getBoundingClientRect(); snap = { ...centre(), ppu: ppu(), l: r.left, r: r.right }; } };
       window.addEventListener("biz-before-layout", before);
       const ro = new ResizeObserver(() => resize());
       ro.observe(el);

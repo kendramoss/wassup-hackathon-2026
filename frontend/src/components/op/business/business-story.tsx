@@ -23,6 +23,44 @@ export function BusinessStory() {
   const [sideOpen, setSideOpen] = useState(true);
   const [sideMoved, setSideMoved] = useState(false);
 
+  // When the panel opens or closes, the right-side visuals land in new
+  // places that are not just the chapter's own slide (a centred card moves
+  // half as far). Glide each one from where it was, on the panel's curve.
+  useEffect(() => {
+    // Every element in the chapters on screen, except the
+    // 3D heat gun (it glides itself) and the pinned buttons.
+    const pick = () =>
+      [...document.querySelectorAll<HTMLElement>(".biz-story > .biz-ch")]
+        .filter((c) => { const r = c.getBoundingClientRect(); return r.bottom > 0 && r.top < window.innerHeight; })
+        .flatMap((c) => [...c.querySelectorAll<HTMLElement>("*")])
+        .filter((e) => e instanceof HTMLElement && !e.querySelector(".biz-gun3d") && !e.closest(".biz-gun3d, .biz-actions, .biz-ch1-acts"));
+    const mid = (e: HTMLElement) => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+    const onBefore = () => {
+      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      const els = pick();
+      const was = new Map(els.map((e) => { e.getAnimations().forEach((a) => { if (a.id === "biz-flip") a.cancel(); }); return [e, mid(e)] as const; }));
+      requestAnimationFrame(() => {
+        const moved = new Map<HTMLElement, [number, number]>();
+        const now = new Map(els.map((e) => [e, mid(e)] as const));
+        for (const e of els) {
+          const o = was.get(e), n = now.get(e)!;
+          if (!o) continue;
+          // Subtract what the nearest moved ancestor already contributes.
+          let up = e.parentElement, px = 0, py = 0;
+          while (up) { const m = moved.get(up); if (m) { [px, py] = m; break; } up = up.parentElement; }
+          const dx = o[0] - n[0], dy = o[1] - n[1];
+          moved.set(e, [dx, dy]);
+          const kx = dx - px, ky = dy - py;
+          if (Math.abs(kx) < 1 && Math.abs(ky) < 1) continue;
+          const a = e.animate([{ translate: `${kx}px ${ky}px` }, { translate: "0 0" }], { duration: 600, easing: "cubic-bezier(0.65, 0, 0.35, 1)" });
+          a.id = "biz-flip";
+        }
+      });
+    };
+    window.addEventListener("biz-before-layout", onBefore);
+    return () => window.removeEventListener("biz-before-layout", onBefore);
+  }, []);
+
   // "[" opens and closes the side panel (not while typing in a field).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
