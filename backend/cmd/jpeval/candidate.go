@@ -317,6 +317,7 @@ var frozenPaths = []string{
 	"backend/cmd/jpeval", "backend/internal/jpengine", "backend/internal/jpcorpus", "backend/internal/jprules",
 	"backend/internal/rcep", "backend/internal/domain", "backend/internal/engine", "backend/internal/retrieval",
 	"backend/internal/llm", "backend/internal/llmbudget", "backend/internal/logsafe", "backend/internal/evalkit",
+	"backend/internal/confidential", "backend/internal/envelope", "backend/internal/jpprompt",
 	"backend/internal/corpus", "backend/internal/blob", "backend/internal/tariffshift", "backend/internal/planner/opcost",
 	"backend/internal/clarify", "backend/internal/duty", "backend/internal/cross", "backend/internal/verifier",
 	"backend/internal/nearmiss", "backend/internal/planner", "backend/internal/familycheck", "backend/go.mod", "backend/go.sum", "eval/jp/labels.py", "eval/jp/synthetic-negatives.jsonl",

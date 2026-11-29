@@ -6,7 +6,7 @@ import { routeFor } from "../src/lib/media-upload.ts";
 
 test("PDF uploads go through the local visible-page preparation boundary", () => { assert.deepEqual(routeFor([{name:"private.pdf",type:"application/pdf",size:100}]),{route:"media"}); });
 
-test("current developer examples never send originals or expose human capabilities",()=>{const examples=readFileSync(new URL("../src/app/developers/examples.ts",import.meta.url),"utf8");assert.doesNotMatch(examples,/case_access_key|mime_type|sample-token|complete base64/);assert.match(examples,/source_id/);const catalog=readFileSync(new URL("../src/app/developers/catalog.ts",import.meta.url),"utf8");assert.doesNotMatch(catalog,/create_broker_review_link/);});
+test("current developer examples never send originals or expose human capabilities",()=>{const examples=readFileSync(new URL("../src/app/technical/developers/examples.ts",import.meta.url),"utf8");assert.doesNotMatch(examples,/case_access_key|mime_type|sample-token|complete base64/);assert.match(examples,/source_id/);const catalog=readFileSync(new URL("../src/app/technical/developers/catalog.ts",import.meta.url),"utf8");assert.doesNotMatch(catalog,/create_broker_review_link/);});
 
 test("privacy copy distinguishes minimization from anonymity and retained facts", () => { const source=readFileSync(new URL("../src/lib/copy.ts",import.meta.url),"utf8"); assert.match(source,/Privacy protection is automatic/); assert.match(source,/Necessary manufacturing facts/); assert.match(source,/cannot retroactively/); assert.doesNotMatch(source,/Cached predictions and precedent-check results are stored separately and are not removed by deleting the case/); });
 
