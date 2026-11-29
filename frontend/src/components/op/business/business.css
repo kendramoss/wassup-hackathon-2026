@@ -22,7 +22,7 @@
 .biz-nav { display: flex; gap: 24px; font-size: 14px; font-weight: 500; }
 .biz-nav a { color: var(--dim); transition: color 150ms var(--ease); }
 .biz-nav a:hover { color: var(--ink); }
-.biz-bar-end { margin-left: auto; margin-right: 40px; display: flex; align-items: center; gap: 16px; }
+.biz-bar-end { margin-left: auto; display: flex; align-items: center; gap: 16px; }
 .biz-btn { display: inline-flex; align-items: center; height: 36px; padding: 0 16px; border-radius: 8px; font-size: 14px; font-weight: 500; transition: background-color 150ms var(--ease), transform 150ms var(--ease); }
 .biz-btn:active { transform: scale(0.98); }
 .biz-btn.ink { background: var(--ink); color: var(--sheet); }
@@ -320,7 +320,7 @@
 .biz-tax .mono { font-size: 56px; line-height: 1; color: var(--fail); }
 .biz-tax span:last-child { font-size: 14px; color: var(--dim); }
 #ch1 { position: relative; }
-.biz-ch1-acts { position: absolute; z-index: 3; left: 64px; right: 120px; bottom: 14px; display: flex; justify-content: space-between; align-items: center; }
+.biz-ch1-acts { position: absolute; z-index: 3; left: 64px; right: 64px; bottom: 14px; display: flex; justify-content: space-between; align-items: center; }
 .biz-ch1-acts .biz-btn { height: 28px; padding: 0 10px; font-size: 12px; }
 .biz-btn.outline { background: var(--sheet); color: var(--ok); font-weight: 400; box-shadow: inset 0 0 0 1px var(--edge); }
 .biz-btn.outline:hover { background: var(--ok-wash); }
@@ -377,3 +377,15 @@
 .side-closed .biz-chapters { margin: auto 0; gap: 12px; }
 .side-closed .biz-chapters a { height: 44px; width: 44px; margin: 0 auto; border-radius: 10px; }
 .side-closed .biz-chapters .n { font-size: 15px; }
+
+/* No scrollbar on the story; a column of dots shows the chapter instead */
+.biz-shell { position: relative; }
+.biz-story { scrollbar-width: none; }
+.biz-story::-webkit-scrollbar { display: none; }
+.biz-dots { position: absolute; right: 20px; top: 50%; transform: translateY(-50%); z-index: 4; display: flex; flex-direction: column; gap: 4px; }
+.biz-dots a { width: 20px; height: 20px; display: grid; place-items: center; }
+.biz-dots a::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--edge); transition: height 150ms var(--ease), background-color 150ms var(--ease); }
+.biz-dots a:hover::before { background: var(--dim); }
+.biz-dots a[aria-current="step"]::before { height: 18px; border-radius: 3px; background: var(--ok); }
+.biz-dots a:focus-visible { outline: 2px solid var(--ok); outline-offset: 2px; border-radius: 4px; }
+#ch1 .biz-visual { left: 40px; }

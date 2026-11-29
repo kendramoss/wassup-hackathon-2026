@@ -217,6 +217,11 @@ export function BusinessStory() {
             <MovePreview />
           </Chapter>
         </main>
+        <nav aria-label="Chapter position" className="biz-dots">
+          {chapters.map((t, i) => (
+            <a key={t} href={`#ch${i + 1}`} aria-label={`${i + 1}. ${t}`} aria-current={active === i ? "step" : undefined} />
+          ))}
+        </nav>
       </div>
     </div>
   );

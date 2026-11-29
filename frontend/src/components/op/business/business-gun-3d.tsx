@@ -192,7 +192,7 @@ export function BusinessGun3D({ after }: { after: boolean }) {
       const off = pts.map((q) => q.clone().sub(ctl.target));
       const d = new THREE.Vector3(), right = new THREE.Vector3(), up = new THREE.Vector3();
       const need = () => {
-        const tv = Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2) * 0.96, th = tv * cam.aspect;
+        const tv = Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2) * 0.9, th = tv * cam.aspect;
         d.copy(cam.position).sub(ctl.target).normalize();
         right.crossVectors(cam.up, d).normalize();
         up.crossVectors(d, right);
@@ -224,7 +224,9 @@ export function BusinessGun3D({ after }: { after: boolean }) {
       const tick = () => {
         ctl.update();
         const now = cam.position.distanceTo(ctl.target), want = need();
-        if (Math.abs(want - now) > 1e-3) setDist(now + (want - now) * 0.25);
+        // Zoom out at once when the gun needs room; ease in only when there is spare room.
+        if (want > now) setDist(want);
+        else if (now - want > 1e-3) setDist(now + (want - now) * 0.2);
         renderer.render(scene, cam);
         place();
         raf = requestAnimationFrame(tick);
