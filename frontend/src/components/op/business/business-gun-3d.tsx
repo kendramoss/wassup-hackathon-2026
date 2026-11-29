@@ -17,7 +17,7 @@ const PARTS: Part[] = [
   { k: "housing", label: "Housing", anchor: [0.7, 0.55, 0.1], offset: [60, -90] },
 ];
 
-export function BusinessGun3D({ after, showLabels = true, compact = false, onToggle }: { after: boolean; showLabels?: boolean; compact?: boolean; onToggle?: () => void }) {
+export function BusinessGun3D({ after, showLabels = true, compact = false, alive = false, onToggle }: { after: boolean; showLabels?: boolean; compact?: boolean; alive?: boolean; onToggle?: () => void }) {
   const toggleRef = useRef(onToggle);
   useEffect(() => {
     toggleRef.current = onToggle;
@@ -212,7 +212,7 @@ export function BusinessGun3D({ after, showLabels = true, compact = false, onTog
         // be mid-glide, moved and scaled); the labels themselves never scale.
         const vw = cw * gs, vh = ch * gs, ox = (w - vw) / 2 + gx, oy = (h - vh) / 2 + gy;
         for (const t of tags) {
-          vec.set(...t.p.anchor).project(cam);
+          vec.set(...t.p.anchor).add(groups[t.p.k].position).project(cam);
           const sx = ox + ((vec.x + 1) / 2) * vw, sy = oy + ((1 - vec.y) / 2) * vh;
           const left = t.p.offset[0] < 0;
           const lx = Math.max((left ? 175 : 8) + bl, Math.min(sx + t.p.offset[0], w - (left ? 8 : 175) + br));
@@ -226,6 +226,12 @@ export function BusinessGun3D({ after, showLabels = true, compact = false, onTog
       // Fit the camera so the whole gun stays inside the box from any angle:
       // a sphere around the gun's real shape.
       const pts: InstanceType<typeof THREE.Vector3>[] = [];
+      const ptKey: string[] = [];
+      const keyOf = (o: { parent: unknown }) => {
+        let x = o as { parent: unknown } | null;
+        while (x) { const k = PARTS.find((q) => groups[q.k] === x)?.k; if (k) return k; x = x.parent as { parent: unknown } | null; }
+        return "housing";
+      };
       gun.updateMatrixWorld(true);
       gun.traverse((o) => {
         const pos = (o as unknown as { geometry?: { attributes?: { position?: { count: number; getX(i: number): number; getY(i: number): number; getZ(i: number): number } } } }).geometry?.attributes?.position;
@@ -233,12 +239,19 @@ export function BusinessGun3D({ after, showLabels = true, compact = false, onTog
         const step = Math.max(1, Math.floor(pos.count / 150));
         for (let i = 0; i < pos.count; i += step) {
           const p = new THREE.Vector3(pos.getX(i), pos.getY(i), pos.getZ(i)).applyMatrix4(o.matrixWorld);
-          pts.push(p);
+          pts.push(p); ptKey.push(keyOf(o));
         }
       });
       // Centre on the middle of the whole gun (cord included) so it sits in
       // the middle of the box; the radius covers every point.
       const mid = new THREE.Box3().setFromPoints(pts).getCenter(new THREE.Vector3());
+      // Chapter 1 ("alive"): the main parts come out of the housing and go
+      // back, on a loop. Each moves straight out from the middle of the gun.
+      const EX: Record<string, InstanceType<typeof THREE.Vector3>> = {};
+      for (const q of PARTS) EX[q.k] = q.k === "housing" ? new THREE.Vector3() : new THREE.Vector3(...q.anchor).sub(mid).setZ(0.6).normalize().multiplyScalar(0.75);
+      // Fit the frame to the parts both in place and taken apart, so the
+      // camera never pumps in and out with the loop.
+      if (alive) { const n0 = pts.length; for (let i = 0; i < n0; i++) if (ptKey[i] !== "housing") pts.push(pts[i].clone().add(EX[ptKey[i]])); }
       const sphere = new THREE.Sphere(mid, Math.max(...pts.map((q) => q.distanceTo(mid))));
       sphere.radius *= 1.02;
       ctl.target.copy(sphere.center);
@@ -311,7 +324,19 @@ export function BusinessGun3D({ after, showLabels = true, compact = false, onTog
       const ro = new ResizeObserver(() => resize());
       ro.observe(el);
       resize();
+      const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      ctl.autoRotate = alive && !still;
+      ctl.autoRotateSpeed = 2.4; // one turn about every 25 s
+      const LOOP = 9000;
+      const ease = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+      const t0 = performance.now();
       const tick = () => {
+        if (alive && !still) {
+          // 0-30% together, 30-45% apart, 45-75% hold apart, 75-90% back, rest together
+          const t = ((performance.now() - t0) % LOOP) / LOOP;
+          const e = t < 0.6 ? ease((t - 0.3) / 0.15) : 1 - ease((t - 0.75) / 0.15);
+          for (const q of PARTS) groups[q.k].position.copy(EX[q.k]).multiplyScalar(e);
+        }
         ctl.update();
         const now = cam.position.distanceTo(ctl.target), want = need();
         // Zoom out at once when the gun needs room; ease in only when there is spare room.
@@ -347,7 +372,7 @@ export function BusinessGun3D({ after, showLabels = true, compact = false, onTog
       stop = true;
       cleanup();
     };
-  }, [showLabels]);
+  }, [alive, showLabels]);
 
   useEffect(() => {
     afterRef.current = after;
