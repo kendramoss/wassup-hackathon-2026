@@ -330,7 +330,9 @@
 .biz-proof-fine { font-size: 11px; color: var(--dim); }
 
 /* Chapter 1: the 3D gun takes 70% of the panel */
-#ch1 { grid-template-columns: minmax(0, 3fr) minmax(0, 7fr); }
+#ch1 { grid-template-columns: minmax(0, 1fr) minmax(0, 4fr); }
+#ch1 h2 { font-size: clamp(32px, 2.9vw, 44px); }
+#ch1 .biz-tax .mono { font-size: 44px; }
 #ch1 .biz-text { grid-column: 1; }
 #ch1 .biz-visual { grid-column: 2; }
 /* As placed on the free-layout canvas: the model box spans most of the
