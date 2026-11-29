@@ -427,3 +427,6 @@
 }
 .biz-side h1, .biz-side .for, .biz-chapters a { white-space: nowrap; }
 .biz-side .for, .biz-side h1 { white-space: normal; min-width: 240px; }
+/* Visual drawings never taller than the screen, so each chapter snaps centred */
+.biz-ch .biz-visual > svg { display: block; width: auto; max-width: 100%; height: auto; max-height: calc(100vh - 67px - 170px); margin: 0 auto; }
+#ch4 .biz-visual { align-self: center; }
