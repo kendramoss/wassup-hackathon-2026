@@ -16,6 +16,22 @@ Embedded model files (linked into the binary through `go:embed`, verified by the
 
 `TestDependencyPins` fails if `go.mod` or `go.sum` drift from these pins or if a `replace` appears for either module.
 
+## Local document preparation (OCR and PDF rendering)
+
+Images and scanned PDFs are never sent to a model. They are rendered and read locally by native tools, and only the recognised text layout (`internal/media/ocr*.go`) goes on to the guarded model call. The tools are installed by the backend `Dockerfile` runtime stage, not by Go modules, and run as separate non-root processes with fixed arguments, a minimal environment, per-call timeouts, an output cap and (where `prlimit` exists) address-space, CPU and file-size limits.
+
+| Component | Pinned version | Source and pin | License | Used for |
+|---|---|---|---|---|
+| Debian 12 "bookworm" slim base | image digest `sha256:2c7d65be...962a1f` | `debian:bookworm-slim@sha256:...` in the `Dockerfile` | Debian free-software licenses; per-package copyright files kept in `/usr/share/doc` | Runtime base (replaces distroless so the native tools can be installed) |
+| Tesseract OCR | `tesseract-ocr` 5.3.0-2 | Debian snapshot archive dated by `DEBIAN_SNAPSHOT` in the `Dockerfile`; the build fails if the installed version differs | Apache-2.0 | Text, positions and per-word confidence of rendered pages (LSTM engine, `--oem 1`) |
+| Tesseract language data | `tesseract-ocr-eng` and `tesseract-ocr-osd` 1:4.1.0-2 | same snapshot | Apache-2.0 | English text model; orientation/script detection for rotated scans |
+| Leptonica | pulled in by Tesseract (`liblept5`) | same snapshot | BSD-2-Clause (upstream; the Debian copyright file ships in the image) | Image decoding for Tesseract |
+| Poppler | `poppler-utils` 22.12.0-2+deb12u3 | same snapshot | GPL-2 or GPL-3 (Debian copyright file); invoked only as the separate `pdftoppm` process, never linked into the server | Rendering PDF pages to pixels |
+
+What is read from a file: only the VISIBLE rendered pixels of each page. PDF metadata, XMP, embedded files, annotations' hidden payloads, off-by-default layers, invisible and white text, JavaScript, forms data, EXIF/ICC/text chunks of images, QR payloads and signature or logo images are never extracted or passed on. A page whose text cannot be read with enough confidence is reported as lost coverage; if no page is readable the request is refused. There is no raw-media fallback.
+
+Measured behavior, supported scope and limits are in `.superpowers/sdd/2026-11-29-default-on-product-privacy/task-5-report.md`. Supported: printed English text in the Latin script. Not supported (refused or flagged, never trusted): handwriting, other scripts, very small or very noisy scans, text over photographs.
+
 ## Recognizer behaviour and measured limits
 
 - Only PERSON and ORGANIZATION labels are used. Places (GPE) are never redacted.

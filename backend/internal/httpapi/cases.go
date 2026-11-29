@@ -40,6 +40,7 @@ import (
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/export"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/llm"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/logsafe"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/media"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/metering"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/planner"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/planrule"
@@ -421,6 +422,13 @@ func (a *api) errorFor(r *http.Request, err error) (int, string, string) {
 		if errors.Is(err, unavailable) {
 			return http.StatusServiceUnavailable, "privacy_unavailable", "privacy protection is temporarily unavailable"
 		}
+	}
+	var prepErr *media.PrepareError
+	if errors.As(err, &prepErr) {
+		// Local preparation of an upload was refused: nothing was sent to a
+		// model. Fixed, value-free text; the cause stays out of the answer.
+		a.d.Logger.WarnContext(r.Context(), "media not prepared", "request_id", requestRef(r.Context()), "err", logsafe.Err(err))
+		return prepErr.PublicStatus(), prepErr.PublicCode(), prepErr.PublicMessage()
 	}
 	var apiErr *llm.APIError
 	var refusal interface {

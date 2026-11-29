@@ -148,6 +148,7 @@ var schema = map[string]any{
 type Extractor struct {
 	model llm.Model
 	id    string
+	prep  Preparer
 }
 
 // New returns an extractor using modelID.

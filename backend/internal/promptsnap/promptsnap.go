@@ -35,6 +35,14 @@ type Prompt struct {
 	Name, Version, Text string
 }
 
+// fixturePrep stands in for the local OCR preparer: fixed text, so the
+// rendered media prompt is reproducible without native tools.
+type fixturePrep struct{}
+
+func (fixturePrep) Prepare(context.Context, []media.Input) (media.Prepared, error) {
+	return media.Prepared{Text: "=== FILE 1 PAGE 1 ===\nL1: Part | Country\nL2: Motor | China"}, nil
+}
+
 // Fixed inputs for the prompts that are rendered by code (user-message
 // templates): a change to the template changes the rendered text.
 var (
@@ -103,10 +111,10 @@ func Prompts() []Prompt {
 			_, _ = extract.New(m, "m").Extract(context.Background(), fixtureFacts+"\n\nThe housing is moulded in Vietnam.", "Widget", fixtureTemplate)
 		})},
 		// Import from an image or scan: system, the user text listing the
-		// files, and the schema. The media bytes themselves are not part of
-		// the prompt (llm.Message.Parts is never serialised).
+		// files, the prepared text and the schema. The media bytes are never part
+		// of a request: they are read locally.
 		{"extract.media_request", extract.MediaPromptVersion, firstRequest(func(m llm.Model) {
-			_, _ = extract.New(m, "m").ExtractMedia(context.Background(), []extract.File{
+			_, _ = extract.New(m, "m").WithPreparer(fixturePrep{}).ExtractMedia(context.Background(), []extract.File{
 				{Info: media.Info{MIMEType: media.PNG, Bytes: 4, Width: 1200, Height: 900}, Data: []byte("\x89PNG")},
 				{Info: media.Info{MIMEType: media.PDF, Bytes: 4, Pages: 2}, Data: []byte("%PDF")},
 			}, "Widget", fixtureTemplate)

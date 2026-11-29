@@ -1,6 +1,7 @@
 package confidential
 
 import (
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/domain"
 	"regexp"
 	"strings"
 	"unicode"
@@ -20,7 +21,8 @@ func partyRole(label string) (Class, bool) {
 	}
 	switch strings.TrimSuffix(key, "name") {
 	case "supplier", "vendor", "buyer", "seller", "manufacturer", "customer", "company",
-		"exporter", "importer", "consignee", "shipper":
+		"exporter", "importer", "consignee", "shipper",
+		"soldto", "shipto", "billto", "notifyparty", "importerofrecord":
 		return ClassCompany, true
 	}
 	return "", false
@@ -64,7 +66,7 @@ func cellBoundary(text string, i int) bool {
 		}
 		return true
 	}
-	return strings.IndexByte(",;|\n\r\t\":[]{}()", text[i]) >= 0
+	return strings.IndexByte(",;|\n\r\t\":[]{}()=<>", text[i]) >= 0
 }
 
 func tableCells(line string, sep byte) []atomSpan {
@@ -81,4 +83,62 @@ func tableCells(line string, sep byte) []atomSpan {
 		start = i + 1
 	}
 	return cells
+}
+
+var (
+	reHTMLRow  = regexp.MustCompile(`(?is)<tr\b[^>]*>(.*?)</tr\s*>`)
+	reHTMLCell = regexp.MustCompile(`(?is)<t([dh])\b([^>]*)>(.*?)</t[dh]\s*>`)
+)
+
+// htmlRoles maps simple HTML tables (one td/th per column) by their header
+// row. A table with colspan/rowspan has no reliable column index, so it is
+// left to the recognizer rather than guessed.
+func htmlRoles(t string) []nspan {
+	if !strings.Contains(strings.ToLower(t), "<tr") {
+		return nil
+	}
+	var out []nspan
+	var roles map[int]Class
+	for _, row := range reHTMLRow.FindAllStringSubmatchIndex(t, -1) {
+		body := t[row[2]:row[3]]
+		cs := reHTMLCell.FindAllStringSubmatchIndex(body, -1)
+		if len(cs) == 0 {
+			continue
+		}
+		merged := false
+		for _, c := range cs {
+			if a := strings.ToLower(body[c[4]:c[5]]); strings.Contains(a, "colspan") || strings.Contains(a, "rowspan") {
+				merged = true
+			}
+		}
+		if merged {
+			roles = nil
+			continue
+		}
+		if body[cs[0][2]:cs[0][3]] == "h" || roles == nil {
+			next := map[int]Class{}
+			for i, c := range cs {
+				if cls, ok := partyRole(body[c[6]:c[7]]); ok {
+					next[i] = cls
+				}
+			}
+			roles = next
+			continue
+		}
+		for i, c := range cs {
+			cls, ok := roles[i]
+			if !ok {
+				continue
+			}
+			raw := body[c[6]:c[7]]
+			v := strings.TrimSpace(raw)
+			_, isCountry := domain.KnownCountry(v)
+			if v == "" || isCountry || strings.ContainsAny(v, "<>") || !hasLetter(v) || (cls != ClassCompany && digitCount(v) != 0) {
+				continue
+			}
+			off := row[2] + c[6] + strings.Index(raw, v)
+			out = append(out, nspan{s: off, e: off + len(v), class: cls, strong: true})
+		}
+	}
+	return out
 }

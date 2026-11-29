@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"hash/crc32"
@@ -115,9 +116,33 @@ func mediaHarness(t *testing.T, answer string) (harness, *llm.Fake) {
 		if lg == nil {
 			lg = slog.New(suiteHandler)
 		}
-		d.MediaExtractor = extract.New(llm.WithLogging(fake, lg), "gemini-4-argon")
+		d.MediaExtractor = extract.New(llm.WithLogging(fake, lg), "gemini-4-argon").WithPreparer(&simulatedOCR{})
 	})
 	return hs, fake
+}
+
+// simulatedOCR is a stand-in for the local OCR preparer: fixed text, and it
+// keeps the input slices so a test can see whether they are wiped later. It
+// is NOT evidence that a real OCR engine reads anything (see
+// privacy_media_real_test.go).
+type simulatedOCR struct {
+	seen [][]byte
+	text string
+	err  error
+}
+
+func (s *simulatedOCR) Prepare(_ context.Context, files []media.Input) (media.Prepared, error) {
+	for _, f := range files {
+		s.seen = append(s.seen, f.Data)
+	}
+	if s.err != nil {
+		return media.Prepared{}, s.err
+	}
+	text := s.text
+	if text == "" {
+		text = "=== FILE 1 PAGE 1 ===\nL1: Part | Country\nL2: main housing | Thailand"
+	}
+	return media.Prepared{Text: text}, nil
 }
 
 func postMedia(t *testing.T, hs harness, body []byte, contentType string) (int, map[string]any) {
@@ -176,19 +201,16 @@ func TestExtractMediaDraftsFromImageAndPDF(t *testing.T) {
 	if out["trace"].(map[string]any)["prompt_version"] != extract.MediaPromptVersion {
 		t.Errorf("trace = %v", out["trace"])
 	}
-	// The model got the bytes as typed parts, after a text listing them.
+	// The model got prepared text after a listing of the files: never the
+	// original bytes as typed parts.
 	calls := fake.Calls()
 	if len(calls) != 1 {
 		t.Fatalf("%d model calls", len(calls))
 	}
 	msg := calls[0].Messages[0]
-	if len(msg.Parts) != 2 || msg.Parts[0].MIMEType != media.PNG || msg.Parts[1].MIMEType != media.PDF ||
-		!strings.Contains(msg.Content, "[2] PDF, 2 page(s)") || calls[0].SchemaName != extract.MediaSchemaName {
+	if len(msg.Parts) != 0 || !strings.Contains(msg.Content, "[2] PDF, 2 page(s)") || !strings.Contains(msg.Content, "PREPARED TEXT:") ||
+		calls[0].SchemaName != extract.MediaSchemaName {
 		t.Errorf("request = %q parts %d", msg.Content, len(msg.Parts))
-	}
-	// The bytes are wiped once the request is done.
-	if bytes.Contains(msg.Parts[0].Data, []byte(secret)) {
-		t.Error("the upload's bytes are still held after the response")
 	}
 	// No log line holds the content, the file names or the model's answer.
 	for _, leak := range []string{secret, "bom.png", "spec.pdf", "main housing", "row 7"} {

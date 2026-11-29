@@ -186,7 +186,7 @@ var knownMessages = []string{
 	"parts hts suggest off: index not loaded", "placement guard on", "parts hts suggest: no product index, so no code for the good",
 	"import: family check failed; family left as given", "internal error", "listening", "live MFN duty rates on",
 	"live MFN lookup failed", "live MFN lookup failed; no rate filled", "llm call failed", "llm call",
-	"llm call sizes", "model bad response", "model calls paced", "model unavailable",
+	"llm call sizes", "local OCR ready", "local OCR unavailable; image and PDF import will refuse", "media not prepared", "model bad response", "model calls paced", "model unavailable",
 	"money prefill: hts suggestion failed; no duty filled", "near-miss advice on", "pharma engine on",
 	"precedent-check panel on", "privacy runtime on", "privacy maintenance unavailable", "production config", "rate counters not pruned", "rate limits counted in fixed windows in memory", "rate limits shared in Firestore",
 	"request", "retention on: workspace policies and tombstones", "router failed; scope unknown", "shared rate limiter unavailable; using this instance's limits",

@@ -148,7 +148,19 @@ func run(dir, out, runlog, only string) error {
 		}
 		items = sel
 	}
-	x := extract.New(model, cfg.EngineModel)
+	// Images are read locally; the model scores the prepared text only. The
+	// fake provider never reads anything, so it gets a labelled stand-in and
+	// the run stays an offline wiring check; every other provider needs the
+	// real local OCR (tesseract, pdftoppm).
+	var prep extract.Preparer = simulatedPreparer{}
+	if cfg.LLMProvider != config.ProviderFake {
+		ocr, err := media.NewOCR(media.Config{})
+		if err != nil {
+			return fmt.Errorf("local OCR (tesseract, pdftoppm) is required: %w", err)
+		}
+		prep = ocr
+	}
+	x := extract.New(model, cfg.EngineModel).WithPreparer(prep)
 	var scores []Score
 	var tot struct{ expected, names, countries, extra, errors int }
 	var costUSD float64
@@ -266,3 +278,12 @@ func revision() string {
 }
 
 func norm(s string) string { return strings.Join(strings.Fields(strings.ToLower(s)), " ") }
+
+// simulatedPreparer stands in for OCR when the model is the local fake: the
+// fake answer is fixed, so the text only has to exist. Scores from it are
+// marked simulated by the extractor and are not evidence of OCR quality.
+type simulatedPreparer struct{}
+
+func (simulatedPreparer) Prepare(context.Context, []media.Input) (media.Prepared, error) {
+	return media.Prepared{Text: "=== FILE 1 PAGE 1 ===\nL1: simulated text (fake model)"}, nil
+}

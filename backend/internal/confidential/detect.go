@@ -282,6 +282,7 @@ func (d *Detector) Detect(ctx context.Context, text string, inv *Inventory) (Det
 	group(reKeyRole, ClassPerson, false, func(v string) bool { _, c := domain.KnownCountry(v); return !c && digitCount(v) == 0 })
 	found = append(found, labelledRoles(t)...)
 	found = append(found, csvRoles(t)...)
+	found = append(found, htmlRoles(t)...)
 	for _, m := range reTitled.FindAllStringIndex(t, -1) {
 		add(m[0], m[1], ClassPerson)
 	}
@@ -526,10 +527,19 @@ func csvRoles(t string) []nspan {
 			continue
 		}
 		matches := map[int]Class{}
+		headerLike := 0
 		for i, h := range header {
 			if c, ok := partyRole(t[h.s:h.e]); ok {
 				matches[i] = c
 			}
+			if headerCell(t[h.s:h.e]) {
+				headerLike++
+			}
+		}
+		// Two cells are a table header only when both read as column
+		// labels; "Customer, please see the notes" is prose.
+		if len(header) == 2 && headerLike < 2 {
+			continue
 		}
 		if len(matches) > len(roles) {
 			sep, roles = candidate, matches
@@ -547,7 +557,7 @@ func csvRoles(t string) []nspan {
 				raw := body[field.s:field.e]
 				v := strings.Trim(strings.TrimSpace(raw), `"'`)
 				_, isCountry := domain.KnownCountry(v)
-				if v != "" && !isCountry && (c == ClassCompany || digitCount(v) == 0) {
+				if v != "" && !isCountry && hasLetter(v) && (c == ClassCompany || digitCount(v) == 0) {
 					off := pos + field.s + strings.Index(raw, v)
 					out = append(out, nspan{s: off, e: off + len(v), class: c, strong: true})
 				}
@@ -556,6 +566,25 @@ func csvRoles(t string) []nspan {
 		pos += len(line)
 	}
 	return out
+}
+
+func hasLetter(s string) bool {
+	for _, r := range s {
+		if unicode.IsLetter(r) {
+			return true
+		}
+	}
+	return false
+}
+
+// headerCell reports whether a cell reads as a column label: at most three
+// short words and no sentence punctuation.
+func headerCell(cell string) bool {
+	v := strings.Trim(strings.TrimSpace(cell), `"'|`)
+	if v == "" || len(v) > 32 || strings.ContainsAny(v, ".!?") {
+		return false
+	}
+	return len(strings.Fields(v)) <= 3 && hasLetter(v)
 }
 
 // suffixOnlyField reports whether the next comma-separated field is just a
