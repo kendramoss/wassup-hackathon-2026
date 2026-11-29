@@ -260,7 +260,7 @@ export function BusinessGun3D({ after, showLabels = true, compact = false, onTog
       const ro = new ResizeObserver(() => {
         if (!cw) return resize();
         window.clearTimeout(settle);
-        settle = window.setTimeout(resize, 160);
+        settle = window.setTimeout(resize, 650); // after the side panel's 600 ms glide
       });
       ro.observe(el);
       resize();
