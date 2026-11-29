@@ -101,7 +101,7 @@ export function CasesHome() {
           </div>
           <p className="read mt-3 max-w-[90ch] text-[12.5px] text-dim">
             {copy.cases.demosNote}{" "}
-            <Link href="/accuracy#misses" className="text-ok underline underline-offset-2">
+            <Link href="/technical/accuracy#misses" className="text-ok underline underline-offset-2">
               {copy.cases.demosMisses}
             </Link>
           </p>
@@ -139,7 +139,7 @@ export function CasesHome() {
           </div>
           <p className="read mt-3 max-w-[90ch] text-[12.5px] text-dim">
             {copy.cases.demosNote}{" "}
-            <Link href="/accuracy#misses" className="text-ok underline underline-offset-2">
+            <Link href="/technical/accuracy#misses" className="text-ok underline underline-offset-2">
               {copy.cases.demosMisses}
             </Link>
           </p>

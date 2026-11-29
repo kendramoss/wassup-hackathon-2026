@@ -434,10 +434,10 @@ export const copy = {
     // other recorded examples, and each example links the next.
     more: "More recorded examples:",
     examples: [
-      { href: "/examples/rule-check", label: "Per-part codes and the rule check" },
-      { href: "/examples/plan-rule-check", label: "A plan move the rule does not support" },
-      { href: "/examples/part102-plan", label: "A Part 102 plan search, ranked by the rule" },
-      { href: "/examples/revocation-alert", label: "A revoked-ruling alert" },
+      { href: "/technical/examples/rule-check", label: "Per-part codes and the rule check" },
+      { href: "/technical/examples/plan-rule-check", label: "A plan move the rule does not support" },
+      { href: "/technical/examples/part102-plan", label: "A Part 102 plan search, ranked by the rule" },
+      { href: "/technical/examples/revocation-alert", label: "A revoked-ruling alert" },
     ] as const,
     nextExample: (label: string) => `Next recorded example: ${label[0].toLowerCase()}${label.slice(1)} →`,
   },

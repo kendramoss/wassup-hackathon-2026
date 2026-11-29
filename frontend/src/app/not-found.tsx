@@ -22,7 +22,7 @@ export default function NotFound() {
           </ButtonLink>
         </div>
         <p className="mt-6 text-[13px]">
-          <Link href="/accuracy" className="text-ok underline underline-offset-2">
+          <Link href="/technical/accuracy" className="text-ok underline underline-offset-2">
             How accurate is it?
           </Link>
         </p>

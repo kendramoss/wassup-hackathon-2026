@@ -94,7 +94,7 @@ export function JudgeImpact() {
               ))}
             </tbody>
           </table>
-          <Link className="judge-source" href="/method#check">Check the benchmark sources →</Link>
+          <Link className="judge-source" href="/technical/method#check">Check the benchmark sources →</Link>
         </article>
 
         <article className="judge-card judge-impact judge-simulation">

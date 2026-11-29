@@ -16,7 +16,9 @@ import { cx } from "./ui";
 // The technical bar's toggle has the bar's sharp corners and offset shadow;
 // the business bar's is the soft, rounded one.
 const SETTLE_MS = 220;
-const hrefFor = (v: "business" | "technical") => (v === "business" ? "/business" : "/");
+// The business story is the home page; the technical view opens on its
+// developers page.
+const hrefFor = (v: "business" | "technical") => (v === "business" ? "/" : "/technical/developers");
 // What the other view is, shown under the toggle on hover (after 300 ms)
 // and at once on keyboard focus, instead of the browser's title tooltip
 // (#938, option B): the icons alone don't say "business" or "technical".
