@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -240,7 +239,7 @@ func TestPrivacyStudyReaderRejectsReservedBeforeOpen(t *testing.T) {
 func TestPrivacyStudyTriageReceiptsUseActualFrozenChain(t *testing.T) {
 	rows := studyTriageRows()
 	if len(rows) != 7 {
-		t.Fatal(fmt.Sprintf("triage parity rows %d", len(rows)))
+		t.Fatalf("triage parity rows %d", len(rows))
 	}
 	for _, r := range rows {
 		if r.Route != r.Expected {

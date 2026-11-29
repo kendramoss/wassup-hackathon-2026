@@ -44,7 +44,7 @@ class DriverTests(unittest.TestCase):
         self.assertTrue(all(x['evidence_kind']=='offline_fake_not_model_accuracy' for x in result))
 
     def test_original_and_stronger_modes_do_not_use_labels(self):
-        text='Contact: Example Person\nCotton from Vietnam is woven in Thailand.\nAddress: 7 Example Lane\nHTSUS 2026 Revision 23'
+        text='Contact: Example Person <person@contact.example.com>\nCotton from Vietnam is woven in Thailand.\nAddress: 7 Example Lane\nHTSUS 2026 Revision 23'
         self.assertEqual(driver.mode_input('original',text),text)
         self.assertEqual(driver.mode_input('automatic_tokenization',text),text)
         strong=driver.mode_input('stronger_minimization',text)
@@ -52,14 +52,32 @@ class DriverTests(unittest.TestCase):
         self.assertIn('Vietnam',strong);self.assertIn('HTSUS 2026',strong)
         self.assertIn('Cotton',driver.mode_input('stronger_minimization','Contact: Example Person. Cotton from Vietnam is woven in Thailand.'))
 
+    def test_stronger_removes_only_closed_nondecision_values_not_unknown_prose(self):
+        lines=['Contact: Example Person; steel is forged in Mexico.',
+               'Author: Ravit Solquill; copper is electroplated in Peru.',
+               'Address: 5 Example Lane; annual value EUR 250 per 80 pieces.',
+               'Phone: +12025550104; the missing origin is not known.',
+               'Contact: Example Person. Titanium is sintered in Japan.',
+               'Document author: Steel Forged In Mexico',
+               'Contact: Example Person']
+        for line in lines:
+            with self.subTest(line=line):self.assertEqual(driver.mode_input('stronger_minimization',line),line)
+        supported=['Email: user@contact.example.com','Phone: +1 (202) 555-0104',
+                   'Contact: Example Person <user@contact.example.com>',
+                   'Author: Example Person <user@contact.example.com>',
+                   'Address: 7 Example Lane','MIME Type: application/pdf']
+        for line in supported:
+            with self.subTest(line=line):self.assertEqual(driver.mode_input('stronger_minimization',line),'')
+
     def test_selection_binding_requires_committed_receipt_and_matching_hashes(self):
         with tempfile.TemporaryDirectory() as tmp:
             p=pathlib.Path(tmp)
-            record={'schema_version':1,'mode':'automatic_tokenization','split':'dev','protocol_sha256':'a'*64,
+            record={'schema_version':2,'mode':'automatic_tokenization','split':'dev','protocol_sha256':'a'*64,
+                    'config_sha256':'0'*64,'assay_validity_contract':'prepaid-v1-original-answer-and-successful-live-attempt',
                     'candidate_commit':'b'*40,'harness_commit':'c'*40,'alias_sha256':'d'*64,
                     'dev_receipts_sha256':'e'*64,'committed_selection':'f'*40}
             driver.validate_selection(record,protocol_hash='a'*64,alias_hash='d'*64)
-            for field in ('committed_selection','dev_receipts_sha256','candidate_commit'):
+            for field in ('committed_selection','dev_receipts_sha256','candidate_commit','config_sha256','assay_validity_contract'):
                 broken=dict(record);broken[field]=''
                 with self.subTest(field=field),self.assertRaises(ValueError):driver.validate_selection(broken,protocol_hash='a'*64,alias_hash='d'*64)
             with self.assertRaises(ValueError):driver.validate_selection(record,protocol_hash='0'*64,alias_hash='d'*64)

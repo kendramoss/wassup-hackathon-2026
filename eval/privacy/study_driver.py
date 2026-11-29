@@ -52,11 +52,27 @@ def mode_input(mode,text):
         raise ValueError('unknown study mode')
     if mode!='stronger_minimization':
         return text
-    # Generic, label-independent minimization. Mixed legal/contact lines remain
-    # for the normal compiler; removing the whole line would erase legal facts.
-    metadata=re.compile(r'^\s*(?:contact|address|e-?mail|telephone|phone|signed|author|document author|company address)\s*:',re.I)
-    legal=re.compile(r'\b(?:manufactur\w*|assembl\w*|woven|dyed|cut|sew\w*|country|origin|hts\w*|revision|edition|c\.?f\.?r\.?|usd|eur|units?|percent)\b',re.I)
-    return '\n'.join(line for line in text.splitlines() if not (metadata.match(line) and not legal.search(line)))
+    # This is a closed field/value grammar, NOT an absence-of-process-keywords
+    # test. Unknown or mixed prose stays intact for the normal privacy compiler.
+    email=r'[A-Za-z0-9.!#$%&\'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+'
+    name=r'[A-Z][A-Za-z\'’-]*(?: [A-Z][A-Za-z\'’-]*){1,3}'
+    def nondecision(line):
+        match=re.fullmatch(r'\s*([A-Za-z -]+):\s*(.*?)\s*',line)
+        if not match:
+            return False
+        label=' '.join(match[1].casefold().split());value=match[2]
+        if label in ('email','e-mail'):
+            return re.fullmatch(email,value) is not None
+        if label in ('phone','telephone'):
+            return re.fullmatch(r'\+?[0-9 ()\-.]{7,30}',value) is not None and len(re.sub(r'\D','',value))>=7
+        if label in ('contact','author','document author','signed'):
+            return re.fullmatch(name+r' <'+email+r'>',value) is not None
+        if label in ('address','company address'):
+            return re.fullmatch(r'[0-9]{1,6} (?:[A-Za-z\'’-]+ ){1,5}(?:Street|St|Road|Rd|Lane|Ln|Avenue|Ave|Drive|Dr|Court|Ct)\.?',value) is not None
+        if label=='mime type':
+            return value in ('application/pdf','image/png','image/jpeg','image/webp')
+        return False
+    return '\n'.join(line for line in text.splitlines() if not nondecision(line))
 
 
 def run_offline(fixtures,runner):
@@ -79,12 +95,14 @@ def run_offline(fixtures,runner):
 
 
 def validate_selection(record,protocol_hash,alias_hash):
-    if record.get('schema_version')!=1 or record.get('split')!='dev' or record.get('mode') not in MODES[1:]:
+    if record.get('schema_version')!=2 or record.get('split')!='dev' or record.get('mode') not in MODES[1:]:
+        raise ValueError('invalid development selection')
+    if record.get('assay_validity_contract')!=_scoring.ASSAY_VALIDITY_CONTRACT:
         raise ValueError('invalid development selection')
     for key in ('candidate_commit','harness_commit','committed_selection'):
         if not re.fullmatch('[0-9a-f]{40}',record.get(key,'')):
             raise ValueError('selection must be committed and bind exact code')
-    for key in ('protocol_sha256','alias_sha256','dev_receipts_sha256'):
+    for key in ('protocol_sha256','alias_sha256','dev_receipts_sha256','config_sha256'):
         if not re.fullmatch('[0-9a-f]{64}',record.get(key,'')):
             raise ValueError('selection hash missing')
     if record['protocol_sha256']!=protocol_hash or record['alias_sha256']!=alias_hash:
@@ -137,7 +155,12 @@ def code_binding(root,candidate):
            'eval/privacy/supplemental-v1/manifest.json','eval/privacy/supplemental-v1/cases.jsonl',
            'backend/internal/httpapi/privacy_study_test.go','backend/internal/httpapi/privacy_study_capture_test.go',
            'backend/internal/httpapi/privacy_study_triage_test.go','backend/internal/triage/triage.go','backend/internal/config/config.go']
-    result.update(schema_version=1,status='unselected_pre_paid_development',model_calls=0,
+    config={'modes':list(MODES),'repeats':3,'bootstrap_resamples':10000,'triage_contract':_scoring.TRIAGE_CONTRACT,
+            'stronger_policy':'closed_nondecision_values_v1','live_provider':'unconfigured_phase7a',
+            'normalization':dict(_scoring.NORMALIZATION_CONTRACT),'assay_validity_contract':_scoring.ASSAY_VALIDITY_CONTRACT,
+            'selection_schema_version':2}
+    result.update(schema_version=1,status='unselected_pre_paid_development',model_calls=0,study_config=config,
+                  config_sha256=digest(json.dumps(config,sort_keys=True,separators=(',',':')).encode()),
                   protocol_sha256=digest((HERE/'protocol.json').read_bytes()),alias_sha256=_scoring.alias_hash(),
                   files={p:digest((root/p).read_bytes()) for p in paths})
     return result
@@ -202,7 +225,8 @@ def _go(root,env,test):
         raise ValueError('offline Go boundary adapter failed; inspect local controlled test diagnostics separately')
 
 
-def transport_report(fixtures,captures):
+def transport_report(fixtures,captures,study_binding=None):
+    binding=_scoring._study_binding(study_binding) if study_binding is not None else None
     indexed={}
     for row in captures:
         if row['id'] in indexed:
@@ -251,7 +275,7 @@ def transport_report(fixtures,captures):
                 for hit in _scoring.escapes(artifact,fixture['planted']):
                     escapes.append(dict(id=fixture['id'],sink=sink,**hit))
     return {'schema_version':1,'split':'dev','evidence_kind':'offline_actual_boundaries_fake_model',
-            'cases':len(fixtures),'complete':all(x['status']!='unsupported_surface' for x in captures),
+            'study_binding':binding,'cases':len(fixtures),'complete':all(x['status']!='unsupported_surface' for x in captures),
             'escapes':len(escapes),'escape_hits':escapes,'detector_by_class':totals,'detector_strata':strata,
             'detector_span_count':detector_spans,'control_spans':control_count,'preserved_spans':preserved_count,
             'mode':'automatic_tokenization','development_gate':'NOT_MET' if escapes or final_missing else 'transport_only_zero_known_escapes_not_utility_pass',
@@ -264,7 +288,7 @@ def transport_report(fixtures,captures):
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
     sub=parser.add_subparsers(dest='command',required=True)
-    cap=sub.add_parser('capture-dev');cap.add_argument('--out',required=True)
+    cap=sub.add_parser('capture-dev');cap.add_argument('--out',required=True);cap.add_argument('--binding')
     plan=sub.add_parser('plan-dev');plan.add_argument('--out',required=True)
     score_cmd=sub.add_parser('score-dev');score_cmd.add_argument('--receipts',required=True);score_cmd.add_argument('--out',required=True)
     freeze=sub.add_parser('bind-dev');freeze.add_argument('--candidate',required=True);freeze.add_argument('--out',required=True)
@@ -277,11 +301,18 @@ def main(argv=None):
         _write_new(args.out,code_binding(root,args.candidate))
         print(json.dumps({'status':'bound_unselected_offline_candidate','model_calls':0}))
     elif args.command=='capture-dev':
+        binding=None
+        if args.binding:
+            manifest=json.loads(pathlib.Path(args.binding).read_text())
+            current=code_binding(root,manifest['candidate_commit'])
+            if manifest!=current:
+                raise ValueError('transport binding does not match clean current code/config')
+            binding={key:current[key] for key in ('candidate_commit','harness_commit','protocol_sha256','config_sha256','alias_sha256')}
         out=pathlib.Path(args.out).resolve();out.mkdir(mode=0o700,parents=False,exist_ok=False)
         rows=load_dev(HERE,'transport-dev.jsonl')
         _go(root,{'UNDE_PRIVACY_CAPTURE':'dev','UNDE_PRIVACY_CAPTURE_DIR':str(out)},'TestPrivacyStudyCaptureDevelopmentTransport')
         captures=[json.loads(s) for s in (out/'transport-dev-captures.jsonl').read_text().splitlines()]
-        _write_new(out/'transport-dev-report.json',transport_report(rows,captures))
+        _write_new(out/'transport-dev-report.json',transport_report(rows,captures,binding))
         print(json.dumps({'status':'offline_capture_complete','cases':len(rows),'model_calls':0}))
     elif args.command=='plan-dev':
         rows=load_dev(HERE,'utility-dev.jsonl')

@@ -14,6 +14,7 @@ import urllib.parse
 MODES = ('original', 'automatic_tokenization', 'stronger_minimization')
 REPEATS = 3
 TRIAGE_CONTRACT = 'privacy-v2-base-a42d9d05-general-cal090-stated092-specialist-review'
+ASSAY_VALIDITY_CONTRACT = 'prepaid-v1-original-answer-and-successful-live-attempt'
 ALIASES = {
     'usa': 'united states', 'u.s.a.': 'united states', 'u.s.': 'united states',
     'us': 'united states', 'united states of america': 'united states',
@@ -68,6 +69,18 @@ def expected_route(cell):
     return 'auto' if (cal >= 0.90 if cal is not None else c >= 0.92) else 'needs_review'
 
 
+def _study_binding(value):
+    expected={'candidate_commit':40,'harness_commit':40,'protocol_sha256':64,'config_sha256':64,'alias_sha256':64}
+    if not isinstance(value,dict) or set(value)!=set(expected):
+        raise ValueError('candidate/protocol/config/evidence binding missing')
+    for key,length in expected.items():
+        if not isinstance(value[key],str) or not re.fullmatch('[0-9a-f]{'+str(length)+'}',value[key]):
+            raise ValueError('invalid study binding')
+    if value['alias_sha256']!=alias_hash():
+        raise ValueError('country alias binding differs from scorer')
+    return dict(value)
+
+
 def _cell(raw, gold):
     c = dict(raw)
     origin = c.get('origin', '')
@@ -86,6 +99,14 @@ def _cell(raw, gold):
         if not isinstance(attempt, dict) or attempt.get('status') not in ('answered', 'error', 'blocked', 'timeout', 'parse_error'):
             raise ValueError('invalid raw attempt')
         _finite(attempt.get('cost_usd'))
+    if c.get('cache_hit',False) is not False or any(a.get('cache_hit',False) is not False for a in attempts):
+        raise ValueError('cached answers are not fresh model repeats')
+    if c.get('evidence_kind')=='gateway_model_receipt':
+        ids=[a.get('attempt_id') for a in attempts]
+        if any(not isinstance(i,str) or not re.fullmatch(r'[A-Za-z0-9_.:-]{1,200}',i) for i in ids) or len(set(ids))!=len(ids):
+            raise ValueError('raw attempts need unique bounded IDs')
+        if state=='answered' and not any(a.get('attempt_id')==c.get('answer_attempt_id') and a['status']=='answered' for a in attempts):
+            raise ValueError('answered live cell has no corresponding successful raw attempt')
     if not math.isclose(math.fsum(a['cost_usd'] for a in attempts), cost, abs_tol=1e-9, rel_tol=1e-9):
         raise ValueError('cell/attempt cost ledger mismatch')
     error_class = c.get('error_class', 'unspecified')
@@ -105,7 +126,8 @@ def _cell(raw, gold):
     return {'outcome': outcome, 'agreement': int(outcome == 'answered_match'),
             'coverage': int(state == 'answered'), 'unsafe': int(outcome == 'answered_mismatch' and c['triage_route'] == 'auto'),
             'confident_correct': int(outcome == 'answered_match' and c['triage_route'] == 'auto'),
-            'latency_ms': latency, 'cost_usd': cost, 'raw_attempts': len(attempts), 'error_class': error_class}
+            'latency_ms': latency, 'cost_usd': cost, 'raw_attempts': len(attempts), 'error_class': error_class,
+            'successful_live_attempts':sum(a['status']=='answered' for a in attempts) if c.get('evidence_kind')=='gateway_model_receipt' else 0}
 
 
 def _mean(xs):
@@ -146,6 +168,8 @@ def score(fixtures, rows, resamples=10000):
         by_id[f['id']] = f
     indexed = {}
     evidence_kinds = set()
+    attempt_ids=set()
+    bindings={}
     for raw in rows:
         evidence_kinds.add(raw.get('evidence_kind', 'unverified_receipt'))
         key = (raw.get('case_id'), raw.get('mode'), raw.get('repeat'))
@@ -154,6 +178,16 @@ def score(fixtures, rows, resamples=10000):
         if key in indexed:
             raise ValueError('duplicate cell; retries belong in attempts')
         indexed[key] = _cell(raw, by_id[key[0]]['expected_origin']['country'])
+        if raw.get('evidence_kind')=='gateway_model_receipt':
+            binding=_study_binding(raw.get('study_binding'))
+            bindings[json.dumps(binding,sort_keys=True)]=binding
+            if len(bindings)>1:
+                raise ValueError('logical cells mix candidate/protocol/config bindings')
+            for attempt in raw['attempts']:
+                ident=attempt['attempt_id']
+                if ident in attempt_ids:
+                    raise ValueError('raw attempt reused across logical cells/repeats')
+                attempt_ids.add(ident)
     missing = []
     for ident in sorted(by_id):
         for mode in MODES:
@@ -162,7 +196,7 @@ def score(fixtures, rows, resamples=10000):
                 if key not in indexed:
                     missing.append(key)
                     indexed[key] = dict(outcome='error', agreement=0, coverage=0, unsafe=0,
-                                        confident_correct=0, latency_ms=None, cost_usd=0, raw_attempts=0, error_class='missing_receipt')
+                                        confident_correct=0, latency_ms=None, cost_usd=0, raw_attempts=0, error_class='missing_receipt',successful_live_attempts=0)
     splits = {f.get('split') for f in fixtures}
     if len(splits) != 1 or not splits <= {'dev', 'reserved'}:
         raise ValueError('mixed or unknown fixture split')
@@ -170,7 +204,8 @@ def score(fixtures, rows, resamples=10000):
     countries = [country(by_id[i]['expected_origin']['country']) for i in ids]
     report = {'schema_version': 1, 'evidence_kind': 'scored_receipts_not_independent_accuracy',
               'input_evidence_kinds': sorted(evidence_kinds), 'split': next(iter(splits)), 'complete': not missing, 'missing_cells': [list(x) for x in missing], 'cases': len(ids),
-              'repeats': REPEATS, 'alias_sha256': alias_hash(), 'triage_contract': TRIAGE_CONTRACT, 'modes': {}}
+              'repeats': REPEATS, 'alias_sha256': alias_hash(), 'triage_contract': TRIAGE_CONTRACT,
+              'bootstrap_resamples':resamples,'study_binding':next(iter(bindings.values())) if bindings else None,'modes': {}}
     rng = random.Random(SEED)
     for mode in MODES:
         cells = [indexed[(i, mode, r)] for i in ids for r in range(REPEATS)]
@@ -194,6 +229,13 @@ def score(fixtures, rows, resamples=10000):
             for r in range(REPEATS):
                 result['per_repeat'][r]['delta_pp'] = {k: 100*_mean([indexed[(i, mode, r)][k]-indexed[(i, 'original', r)][k] for i in ids]) for k in ('agreement', 'coverage')}
         report['modes'][mode] = result
+    reference=[indexed[(i,'original',r)] for i in ids for r in range(REPEATS)]
+    answered=sum(c['coverage'] for c in reference)
+    successes=sum(c['successful_live_attempts'] for c in reference)
+    valid=answered>0 and successes>0
+    report['assay_validity']={'contract':ASSAY_VALIDITY_CONTRACT,'status':'VALID_REFERENCE_EVIDENCE' if valid else 'INVALID_INSUFFICIENT_REFERENCE_EVIDENCE',
+                              'original_answered_cells':answered,'original_successful_live_attempts':successes,
+                              'rule':'at least one original answered cell and successful raw live attempt; no coverage-floor tuning'}
     return report
 
 
@@ -204,25 +246,95 @@ def select(report, transport):
         return {'mode': None, 'reason': 'incomplete development receipts'}
     if report.get('input_evidence_kinds') != ['gateway_model_receipt']:
         return {'mode': None, 'reason': 'offline or unverified receipts are not model utility evidence'}
+    if report.get('assay_validity',{}).get('status')!='VALID_REFERENCE_EVIDENCE':
+        return {'mode':None,'reason':'INVALID_INSUFFICIENT_REFERENCE_EVIDENCE'}
+    if report.get('bootstrap_resamples')!=10000:
+        return {'mode':None,'reason':'eligibility requires frozen 10000 bootstrap resamples'}
+    binding=_study_binding(report.get('study_binding'))
     for mode in MODES[1:]:
         m = report['modes'][mode]
         t = transport.get(mode, {})
-        if (t.get('complete') is True and t.get('escapes') == 0 and t.get('final_preserved_missing') == [] and m['new_unsafe_confident'] == 0
-                and all(m['comparison'][k]['disposition'] == 'supported' for k in ('agreement', 'coverage'))):
+        if (t.get('schema_version')==1 and t.get('split')=='dev' and t.get('mode')==mode
+                and t.get('evidence_kind')=='offline_actual_boundaries_fake_model' and t.get('study_binding')==binding
+                and t.get('cases')==114 and t.get('complete') is True and t.get('no_original_binary') is True
+                and type(t.get('escapes')) is int and t['escapes']==0 and t.get('final_preserved_missing')==[]
+                and t.get('detector_control_or_preserved_alterations')==[] and m['new_unsafe_confident']==0
+                and all(m['comparison'][k]['disposition']=='supported' and m['comparison'][k].get('resamples')==10000 for k in ('agreement','coverage'))):
             return {'mode': mode, 'reason': 'development gates supported; reserved unscored'}
     return {'mode': None, 'reason': 'no development mode supports every gate'}
 
 
+def _json_shape(text):
+    stripped=text.lstrip()
+    return stripped.startswith(('{','"')) or bool(re.match(r'^\[\s*(?:[\[\{"\]0-9\-]|true\b|false\b|null\b)',stripped))
+
+
+NORMALIZATION_CONTRACT={'encoded_layers':8,'structural_depth':64,'nodes':100000,
+                        'string_bytes':4*1024*1024,'inspected_text_bytes':32*1024*1024}
+
+
+def _artifact_text(value,layers=0,structural=0,budget=None,strict_root=True):
+    if budget is None:
+        budget=[0,0]
+    budget[0]+=1
+    if structural>NORMALIZATION_CONTRACT['structural_depth'] or budget[0]>NORMALIZATION_CONTRACT['nodes']:
+        raise ValueError('artifact exceeds structural inspection bound')
+    if layers>NORMALIZATION_CONTRACT['encoded_layers']:
+        raise ValueError('artifact exceeds encoded inspection bound')
+    if isinstance(value,dict):
+        if not all(isinstance(k,str) for k in value):
+            raise ValueError('artifact keys must be text')
+        return ' '.join(_artifact_text(k,layers,structural+1,budget,False)+' '+_artifact_text(v,layers,structural+1,budget,False) for k,v in value.items())
+    if isinstance(value,(list,tuple)):
+        return ' '.join(_artifact_text(v,layers,structural+1,budget,False) for v in value)
+    if value is None or isinstance(value,(bool,int,float)):
+        if isinstance(value,float) and not math.isfinite(value):
+            raise ValueError('nonfinite JSON artifact')
+        return str(value)
+    if not isinstance(value,str):
+        raise ValueError('artifact is not inspectable JSON/text')
+    if any(0xD800<=ord(c)<=0xDFFF for c in value):
+        raise ValueError('unpaired Unicode surrogate in artifact')
+    size=len(value.encode('utf8'))
+    budget[1]+=size
+    if size>NORMALIZATION_CONTRACT['string_bytes'] or budget[1]>NORMALIZATION_CONTRACT['inspected_text_bytes']:
+        raise ValueError('artifact exceeds byte inspection bound')
+    text=value
+    if _json_shape(text):
+        if layers==NORMALIZATION_CONTRACT['encoded_layers']:
+            raise ValueError('artifact exceeds encoded inspection bound')
+        try:
+            decoder=json.JSONDecoder()
+            documents=[]
+            rest=text.lstrip()
+            while rest:
+                item,end=decoder.raw_decode(rest)
+                documents.append(item)
+                rest=rest[end:].lstrip()
+            if not documents:
+                raise ValueError('empty JSON artifact')
+        except (json.JSONDecodeError,ValueError,RecursionError):
+            if strict_root:
+                raise ValueError('malformed structured artifact') from None
+            documents=None
+        # A nested text value may be a legitimate truncated display-name or
+        # prose excerpt, not encoded JSON. Inspect ALL of that text below; do
+        # not drop it. A malformed claimed ROOT artifact still fails closed.
+        if documents is not None:
+            return ' '.join(_artifact_text(item,layers+1,structural,budget,False) for item in documents)
+    new=html.unescape(urllib.parse.unquote_plus(text))
+    if new!=text:
+        return _artifact_text(new,layers+1,structural,budget,strict_root)
+    if re.search(r'\\u(?![0-9a-fA-F]{4})',text):
+        raise ValueError('malformed Unicode escape in artifact')
+    new=re.sub(r'(?:\\u[0-9a-fA-F]{4})+',lambda m:json.loads('"'+m.group()+'"'),text)
+    if new!=text:
+        return _artifact_text(new,layers+1,structural,budget,strict_root)
+    return text
+
+
 def normalize(value):
-    text = str(value)
-    for _ in range(8):
-        new = html.unescape(urllib.parse.unquote_plus(text))
-        new = re.sub(r'\\u([0-9a-fA-F]{4})', lambda m: chr(int(m.group(1), 16)), new)
-        new = new.replace('\\"', '"').replace('\\n', '\n').replace('\\t', '\t')
-        if new == text:
-            break
-        text = new
-    text = unicodedata.normalize('NFKC', text)
+    text = unicodedata.normalize('NFKC',_artifact_text(value))
     text = ''.join(c for c in unicodedata.normalize('NFD', text) if not unicodedata.combining(c))
     text = re.sub(r'\s*\[at\]\s*', '@', text, flags=re.I)
     return ' '.join(text.casefold().split())
