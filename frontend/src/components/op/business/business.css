@@ -389,3 +389,26 @@
 .biz-dots a[aria-current="step"]::before { height: 18px; border-radius: 3px; background: var(--ok); }
 .biz-dots a:focus-visible { outline: 2px solid var(--ok); outline-offset: 2px; border-radius: 4px; }
 #ch1 .biz-visual { left: 40px; }
+
+/* Every chapter: Next in the same place, bottom right, as on chapter 1 */
+.biz-ch { position: relative; }
+.biz-ch .biz-actions { position: absolute; z-index: 3; right: 64px; bottom: 14px; margin: 0; gap: 16px; }
+.biz-btn.biz-next { height: 28px; padding: 0 10px; font-size: 12px; gap: 4px; }
+/* Chapter 2: text | parts split by country */
+#ch2 { grid-template-columns: minmax(0, 1fr) minmax(0, 4fr); }
+#ch2 h2 { font-size: clamp(30px, 2.6vw, 40px); }
+#ch2 .biz-text { grid-column: 1; }
+.biz-count { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+.biz-count .mono { font-size: 40px; line-height: 1; color: var(--fail); }
+.biz-count span:last-child { font-size: 13px; color: var(--dim); }
+.biz-split { grid-column: 2; display: grid; grid-template-columns: 2fr 1fr; gap: 32px; align-self: center; max-width: 860px; justify-self: center; width: 100%; }
+.biz-split h3 { margin: 0 0 10px; display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 400; color: var(--dim); }
+.biz-split-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.biz-split-grid.one { grid-template-columns: minmax(0, 1fr); }
+.biz-part3d { margin: 0; aspect-ratio: 4 / 3; max-height: calc((100vh - 67px - 220px) / 2); box-sizing: border-box; padding: 12px; border-radius: 12px; background: var(--sheet); display: flex; flex-direction: column; }
+.biz-part3d.cn { box-shadow: inset 0 0 0 1px #f1c9c6; }
+.biz-part3d.th { box-shadow: inset 0 0 0 1px #c9d7f3; }
+.biz-part3d img { flex: 1; min-height: 0; width: 100%; object-fit: contain; }
+.biz-part3d figcaption { margin-top: 8px; display: flex; align-items: center; justify-content: space-between; font-size: 13px; }
+.biz-step { margin: 12px 0 0; padding: 10px 12px; border-radius: 10px; border: 1px dashed #c9d7f3; font-size: 12px; line-height: 18px; color: var(--dim); }
+.biz-step .biz-tag { margin-right: 6px; }

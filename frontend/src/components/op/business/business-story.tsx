@@ -105,32 +105,29 @@ export function BusinessStory() {
             </div>
           </Chapter>
 
-          <Chapter i={1} stack>
-            <div style={{ display: "flex", alignItems: "flex-end", gap: 40, flexWrap: "wrap" }}>
-              <Text n={2} title="The main parts decide the country" sub="Not where it is put together. 4 of its 6 parts come from China" wide />
+          <Chapter i={1}>
+            <Text n={2} title="The main parts decide the country" sub="Not where it is put together. 4 of its 5 parts come from China">
+              <div className="biz-count">
+                <span className="mono">4 of 5</span>
+                <span>parts come from China</span>
+              </div>
               <Actions next="Next: the change" />
+            </Text>
+            <div className="biz-split">
+              <section aria-label="Made in China">
+                <h3><span className="biz-tag cn">CN</span>Made in China · 4 parts</h3>
+                <div className="biz-split-grid">
+                  {parts3d.filter((p) => p.cn).map((p) => <PartTile key={p.k} {...p} />)}
+                </div>
+              </section>
+              <section aria-label="Made in Thailand">
+                <h3><span className="biz-tag th">TH</span>Made in Thailand · 1 part</h3>
+                <div className="biz-split-grid one">
+                  {parts3d.filter((p) => !p.cn).map((p) => <PartTile key={p.k} {...p} />)}
+                </div>
+                <p className="biz-step"><span className="biz-tag th">TH</span>Put together in Thailand. That is a step, not a part, so it does not change the count</p>
+              </section>
             </div>
-            <section aria-label="Heat gun parts" className="biz-card biz-tray">
-              <div className="biz-tray-head">
-                <span>The heat gun’s parts</span>
-                <span>Counts as: <span className="biz-tag cn">Made in China</span></span>
-              </div>
-              <div className="biz-parts">
-                {parts.map((p) => (
-                  <figure key={p.name} className={p.home ? "quiet" : undefined}>
-                    <svg width="120" height="120" viewBox="0 0 120 120" aria-hidden="true" fill="none" stroke={p.home ? "var(--edge)" : "var(--ink)"} strokeWidth="1.5">{p.icon}</svg>
-                    <figcaption>
-                      {p.name}
-                      <span className={`biz-tag ${p.home ? "th" : "cn"}`}>{p.home ? "TH" : "CN"}</span>
-                    </figcaption>
-                  </figure>
-                ))}
-              </div>
-              <div className="biz-tray-foot">
-                <span>Import tax today</span>
-                <span className="mono">≈41.7%</span>
-              </div>
-            </section>
           </Chapter>
 
           <Chapter i={2}>
@@ -330,18 +327,43 @@ function Text({ n, title, sub, wide, children }: { n: number; title: ReactNode; 
 function Actions({ next, secondary }: { next: string; secondary?: ReactNode }) {
   return (
     <div className="biz-actions">
+      {secondary}
       <button
         type="button"
-        className="biz-btn accent"
+        className="biz-btn accent biz-next"
+        aria-label={next}
         onClick={(e) => {
           const ch = (e.currentTarget as HTMLElement).closest(".biz-ch");
           (ch?.nextElementSibling as HTMLElement | null)?.scrollIntoView({ block: "start" });
         }}
       >
-        {next}
+        Next
+        <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M3 8h10M9 4l4 4-4 4" /></svg>
       </button>
-      {secondary}
     </div>
+  );
+}
+
+// Chapter 2: the heat gun's five parts, drawn from the 3D model (renders in
+// public/biz/parts). Final assembly is a step, not a part.
+const parts3d = [
+  { k: "motor", name: "Motor and fan", cn: true },
+  { k: "pcb", name: "Circuit board", cn: true },
+  { k: "switch", name: "Switch", cn: true },
+  { k: "cord", name: "Power cord", cn: true },
+  { k: "housing", name: "Housing", cn: false },
+];
+
+function PartTile({ k, name, cn }: { k: string; name: string; cn: boolean }) {
+  return (
+    <figure className={`biz-part3d ${cn ? "cn" : "th"}`}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={`/biz/parts/${k}.png`} alt="" />
+      <figcaption>
+        {name}
+        <span className={`biz-tag ${cn ? "cn" : "th"}`}>{cn ? "CN" : "TH"}</span>
+      </figcaption>
+    </figure>
   );
 }
 
