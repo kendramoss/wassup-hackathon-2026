@@ -20,8 +20,13 @@ import (
 
 func enableWorkflowPrivacy(t *testing.T, d *Deps) *txstore.MemKV {
 	t.Helper()
+	return enableWorkflowPrivacyLease(t, d, time.Minute)
+}
+
+func enableWorkflowPrivacyLease(t *testing.T, d *Deps, lease time.Duration) *txstore.MemKV {
+	t.Helper()
 	kv := txstore.NewMemKV()
-	pol, _ := confidential.NewPolicy("product", 1, "processor-test", time.Minute)
+	pol, _ := confidential.NewPolicy("product", 1, "processor-test", lease)
 	auth, err := workflow.NewAuthority(kv, d.Cases, pol, time.Now)
 	if err != nil {
 		t.Fatal(err)

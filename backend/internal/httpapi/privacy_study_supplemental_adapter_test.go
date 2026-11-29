@@ -250,6 +250,28 @@ func (p studyCapturePredictor) Predict(ctx context.Context, c domain.Case) (engi
 
 func dispatchStudySupplementalCell(t *testing.T, row studySupplemental, mode string, repeat int, raw *studyGateway) (studySupplementalResult, error) {
 	t.Helper()
+	return dispatchStudySupplementalCellWith(t, row, mode, repeat, raw, nil)
+}
+
+// dispatchStudySupplementalCellProfile is the opt-in actual-profile entry
+// point; the recording clients and options are not used.
+func dispatchStudySupplementalCellProfile(t *testing.T, profile *studyRuntimeProfile, row studySupplemental, mode string, repeat int) (studySupplementalResult, error) {
+	t.Helper()
+	if profile == nil {
+		return studySupplementalResult{}, errStudyGateway
+	}
+	return dispatchStudySupplementalCellWith(t, row, mode, repeat, nil, profile)
+}
+
+func studySupplementalFactory(raw *studyGateway, profile *studyRuntimeProfile, guard string) studyModelFactory {
+	if profile != nil {
+		return profile
+	}
+	return studyRecordingModels{raw: raw, guard: guard}
+}
+
+func dispatchStudySupplementalCellWith(t *testing.T, row studySupplemental, mode string, repeat int, raw *studyGateway, profile *studyRuntimeProfile) (studySupplementalResult, error) {
+	t.Helper()
 	if err := validateStudySupplementalRow(row); err != nil {
 		return studySupplementalResult{ID: row.ID, Route: row.Route, Mode: mode, Outcome: "invalid_input"}, err
 	}
@@ -257,7 +279,7 @@ func dispatchStudySupplementalCell(t *testing.T, row studySupplemental, mode str
 		return studySupplementalResult{}, errors.New("study condition invalid")
 	}
 	if row.Route != "japan" && row.Route != "pharma" && row.Route != "textile" && row.Route != "part102" {
-		return runStudyWorkflowSupplement(t, row, mode, repeat, raw)
+		return runStudyWorkflowSupplementWith(t, row, mode, repeat, raw, profile)
 	}
 	var input struct {
 		Date    string             `json:"date"`
@@ -277,10 +299,18 @@ func dispatchStudySupplementalCell(t *testing.T, row studySupplemental, mode str
 		return studySupplementalResult{}, e
 	}
 	c := domain.Case{ID: row.ID, Date: date, Facts: facts, Exclude: input.Exclude, Japan: input.Japan}
-	model := studyCellModel{inner: raw, cell: row.ID + "/" + mode + "/" + strconv.Itoa(repeat)}
-	options := engine.Options{Model: raw.cfg.Model, K: 5, MaxOutputTokens: 512}
+	cell := row.ID + "/" + mode + "/" + strconv.Itoa(repeat)
+	factory := studySupplementalFactory(raw, profile, "supplemental-recording")
+	options := factory.settings().Engine
 	result := studySupplementalResult{ID: row.ID, Route: row.Route, Mode: mode, Outcome: "error", ModeInput: modeReceipt}
+	if e := factory.begin(cell, row.Route); e != nil {
+		return result, e
+	}
 	if mode == "original" {
+		model, e := factory.model(nil, cell, "engine", true)
+		if e != nil {
+			return result, e
+		}
 		predictor, e := studySpecialist(row.Route, model, options)
 		if e != nil {
 			return result, e
@@ -313,9 +343,12 @@ func dispatchStudySupplementalCell(t *testing.T, row studySupplemental, mode str
 	}
 	hs := newHarnessWith(t, regime, func(d *Deps) {
 		d.APIKeys = keys
-		enableWorkflowPrivacy(t, d)
+		enableWorkflowPrivacyLease(t, d, factory.lease())
 		d.Clarifier = nil
-		guarded := d.Privacy.GuardModel(model, "supplemental-recording")
+		guarded, e := factory.model(d.Privacy, cell, "engine", true)
+		if e != nil {
+			t.Fatal(e)
+		}
 		general, e := studySpecialist("general", guarded, options)
 		if e != nil {
 			t.Fatal(e)

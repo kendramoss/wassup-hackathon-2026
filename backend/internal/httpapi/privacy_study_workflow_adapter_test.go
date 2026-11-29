@@ -14,11 +14,13 @@ import (
 
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/apikey"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/caseagent"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential/enforce"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/corpus"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/domain"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/engine"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/extract"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/llm"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/nearmiss"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/planner"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/retrieval"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/verifier"
@@ -74,9 +76,14 @@ func studySupplementSource(row studySupplemental) ([]byte, error) {
 
 func runStudyWorkflowSupplement(t *testing.T, row studySupplemental, mode string, repeat int, raw *studyGateway) (studySupplementalResult, error) {
 	t.Helper()
+	return runStudyWorkflowSupplementWith(t, row, mode, repeat, raw, nil)
+}
+
+func runStudyWorkflowSupplementWith(t *testing.T, row studySupplemental, mode string, repeat int, raw *studyGateway, profile *studyRuntimeProfile) (studySupplementalResult, error) {
+	t.Helper()
 	result := studySupplementalResult{ID: row.ID, Route: row.Route, Mode: mode, Outcome: "error", API: map[string]any{}}
 	if row.Route == "media" {
-		return runStudyMediaSupplement(t, row, mode, repeat, raw)
+		return runStudyMediaSupplementWith(t, row, mode, repeat, raw, profile)
 	}
 	if row.Route != "planner" && row.Route != "chat" && row.Route != "mcp-source" {
 		result.Outcome = "unsupported"
@@ -161,23 +168,43 @@ func runStudyWorkflowSupplement(t *testing.T, row studySupplemental, mode string
 	if err != nil {
 		return result, errStudyWorkflow
 	}
-	model := studyCellModel{inner: raw, cell: row.ID + "/" + mode + "/" + strconv.Itoa(repeat)}
+	cell := row.ID + "/" + mode + "/" + strconv.Itoa(repeat)
+	factory := studySupplementalFactory(raw, profile, "workflow-recording")
+	if err := factory.begin(cell, row.Route); err != nil {
+		return result, err
+	}
+	settings := factory.settings()
 	var observed engine.Result
 	hs := newHarnessWith(t, RegimeGeneral, func(d *Deps) {
 		d.APIKeys = keys
 		d.Clarifier = nil
 		d.Precedents = pool
-		var terminal llm.Model = model
+		var rt *enforce.Runtime
 		if mode != "original" {
-			enableWorkflowPrivacy(t, d)
-			terminal = d.Privacy.GuardModel(model, "workflow-recording")
+			enableWorkflowPrivacyLease(t, d, factory.lease())
+			rt = d.Privacy
 		}
-		actual := engine.New(terminal, studyExcludedRetriever{inner: index, exclude: exclude}, engine.Options{Model: raw.cfg.Model, K: 5, MaxOutputTokens: 512})
+		build := func(role string, engineRole bool) llm.Model {
+			m, e := factory.model(rt, cell, role, engineRole)
+			if e != nil {
+				t.Fatal(e)
+			}
+			return m
+		}
+		actual := engine.New(build("engine", true), studyExcludedRetriever{inner: index, exclude: exclude}, settings.Engine)
 		d.Engine = studyCapturePredictor{inner: actual, result: &observed}
-		check := verifier.NewWithPanel(terminal, searcher, verifier.Options{Model: raw.cfg.Model, MaxToolCalls: 6, MaxOutputTokens: 6000, Prompt: "v2"}, false, .89, .95)
-		d.Planner = planner.New(d.Templates, actual, check, planner.Options{PlanConfidence: .92, Concurrency: 8, MaxMoves: 12})
-		d.Agent = caseagent.New(terminal, raw.cfg.Model, searcher, NewCasePredictor(*d))
-		d.Extractor = extract.New(terminal, raw.cfg.Model)
+		verify := build("verifier", false)
+		check := verifier.NewMajority(verifier.NewWithPanel(verify, searcher, settings.Verifier, settings.Panel, settings.PanelLow, settings.PanelHigh), settings.Votes)
+		planOptions := settings.Planner
+		if settings.NearMiss {
+			planOptions.NearMiss = nearmiss.New(build("near_miss", false), settings.NearMissModel, searcher, settings.NearMissTokens)
+			if settings.Follow {
+				planOptions.FollowAdvice, planOptions.Mapper = true, nearmiss.NewMapper(build("verifier", false), settings.MapperModel)
+			}
+		}
+		d.Planner = planner.New(d.Templates, actual, check, planOptions)
+		d.Agent = caseagent.New(build("agent", false), settings.AgentModel, searcher, NewCasePredictor(*d))
+		d.Extractor = extract.New(build("extract", false), settings.ExtractModel)
 	})
 	headers := map[string]string{"X-API-Key": key}
 	client := mcpClient(t, hs, headers)

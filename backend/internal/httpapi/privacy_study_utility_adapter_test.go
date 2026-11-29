@@ -45,12 +45,33 @@ func (e studyUtilityEngine) Predict(ctx context.Context, c domain.Case) (engine.
 // This runner cannot enable a real gateway; its gateway factory is loopback-only.
 func runStudyUtilityCell(t *testing.T, mode string, repeat int, c domain.Case, raw *studyGateway, retr retrieval.Retriever, options engine.Options) (studyUtilityResult, error) {
 	t.Helper()
+	return runStudyUtilityCellWith(t, studyRecordingModels{raw: raw, guard: "utility-recording"}, mode, repeat, c, retr, options)
+}
+
+// runStudyUtilityCellProfile is the opt-in actual-profile entry point for
+// future admitted execution; it takes every setting from the frozen profile.
+func runStudyUtilityCellProfile(t *testing.T, profile *studyRuntimeProfile, mode string, repeat int, c domain.Case, retr retrieval.Retriever) (studyUtilityResult, error) {
+	t.Helper()
+	if profile == nil {
+		return studyUtilityResult{}, errStudyGateway
+	}
+	return runStudyUtilityCellWith(t, profile, mode, repeat, c, retr, profile.settings().Engine)
+}
+
+func runStudyUtilityCellWith(t *testing.T, factory studyModelFactory, mode string, repeat int, c domain.Case, retr retrieval.Retriever, options engine.Options) (studyUtilityResult, error) {
+	t.Helper()
 	if (mode != "original" && mode != "automatic_tokenization" && mode != "stronger_minimization") || repeat < 0 || repeat > 2 {
 		return studyUtilityResult{}, errors.New("unknown study mode or repeat")
 	}
 	cell := c.ID + "/" + mode + "/" + strconv.Itoa(repeat)
-	model := studyCellModel{inner: raw, cell: cell}
+	if e := factory.begin(cell, "general"); e != nil {
+		return studyUtilityResult{}, e
+	}
 	if mode == "original" {
+		model, e := factory.model(nil, cell, "engine", true)
+		if e != nil {
+			return studyUtilityResult{}, e
+		}
 		r, e := engine.New(model, retr, options).Predict(context.Background(), c)
 		return studyUtilityResult{Result: r}, e
 	}
@@ -63,9 +84,13 @@ func runStudyUtilityCell(t *testing.T, mode string, repeat int, c domain.Case, r
 	var cases store.Cases
 	hs := newHarnessWith(t, RegimeGeneral, func(d *Deps) {
 		d.APIKeys = keys
-		enableWorkflowPrivacy(t, d)
+		enableWorkflowPrivacyLease(t, d, factory.lease())
 		cases = d.Cases
-		d.Engine = studyUtilityEngine{inner: engine.New(d.Privacy.GuardModel(model, "utility-recording"), retr, options), result: &predicted}
+		model, e := factory.model(d.Privacy, cell, "engine", true)
+		if e != nil {
+			t.Fatal(e)
+		}
+		d.Engine = studyUtilityEngine{inner: engine.New(model, retr, options), result: &predicted}
 	})
 	body, e := json.Marshal(map[string]any{"facts": c.Facts, "date": c.Date.Format("2006-01-02"), "exclude_rulings": c.Exclude})
 	if e != nil {

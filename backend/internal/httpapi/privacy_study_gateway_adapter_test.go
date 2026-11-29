@@ -70,6 +70,7 @@ type studyGatewayConfig struct {
 	AllowLoopback                                    bool
 	MaxInputTokens, MaxOutputTokens, MaxCellAttempts int
 	BillingMaxInputTokens, BillingMaxOutputTokens    int
+	ProfileAttemptCeiling                            bool
 	InputNanosPerMillion, OutputNanosPerMillion      int64
 	Capture                                          func(studyWireAttempt) error
 }
@@ -92,6 +93,13 @@ func studyCellContext(ctx context.Context, id string) context.Context {
 
 var studyCellPattern = regexp.MustCompile(`^[A-Za-z0-9._-]+/(original|automatic_tokenization|stronger_minimization)/[012]$`)
 
+func studyCellAttemptCeiling(c studyGatewayConfig) int {
+	if c.ProfileAttemptCeiling {
+		return 4096
+	}
+	return 64
+}
+
 func newStudyGateway(c studyGatewayConfig) (*studyGateway, error) {
 	if c.Coordinator == nil {
 		return nil, errStudyCoordinatorUnavailable
@@ -105,7 +113,7 @@ func newStudyGateway(c studyGatewayConfig) (*studyGateway, error) {
 	if !c.AllowLoopback || !loop || u.Scheme != "http" {
 		return nil, errStudyCoordinatorUnavailable
 	}
-	if c.Key == "" || strings.ContainsAny(c.Key, "\r\n\x00 ") || c.Model == "" || c.Capture == nil || len(c.AllowedResolved) == 0 || c.MaxInputTokens <= 0 || c.MaxInputTokens > 1_048_576 || c.MaxOutputTokens <= 0 || c.MaxOutputTokens > 32768 || c.MaxCellAttempts <= 0 || c.MaxCellAttempts > 64 || c.InputNanosPerMillion <= 0 || c.OutputNanosPerMillion <= 0 || c.InputNanosPerMillion > 1_000_000_000_000 || c.OutputNanosPerMillion > 1_000_000_000_000 {
+	if c.Key == "" || strings.ContainsAny(c.Key, "\r\n\x00 ") || c.Model == "" || c.Capture == nil || len(c.AllowedResolved) == 0 || c.MaxInputTokens <= 0 || c.MaxInputTokens > 1_048_576 || c.MaxOutputTokens <= 0 || c.MaxOutputTokens > 32768 || c.MaxCellAttempts <= 0 || c.MaxCellAttempts > studyCellAttemptCeiling(c) || c.InputNanosPerMillion <= 0 || c.OutputNanosPerMillion <= 0 || c.InputNanosPerMillion > 1_000_000_000_000 || c.OutputNanosPerMillion > 1_000_000_000_000 {
 		return nil, errStudyGateway
 	}
 	if (c.BillingMaxInputTokens != 0 || c.BillingMaxOutputTokens != 0) && (c.BillingMaxInputTokens < c.MaxInputTokens || c.BillingMaxOutputTokens < c.MaxOutputTokens || c.BillingMaxInputTokens > 1_048_576 || c.BillingMaxOutputTokens > 1_048_576) {
@@ -264,7 +272,13 @@ func (g *studyGateway) Generate(ctx context.Context, req llm.Request) (response 
 		a.ErrorClass = "canceled_before_send"
 		return response, errStudyGateway
 	}
-	hr, e := http.NewRequestWithContext(ctx, http.MethodPost, g.endpoint, bytes.NewReader(body))
+	callCtx := ctx
+	if role, ok := ctx.Value(studyRequestTimeoutKey{}).(time.Duration); ok && role > 0 && role <= g.client.Timeout {
+		var cancelRole context.CancelFunc
+		callCtx, cancelRole = context.WithTimeout(ctx, role)
+		defer cancelRole()
+	}
+	hr, e := http.NewRequestWithContext(callCtx, http.MethodPost, g.endpoint, bytes.NewReader(body))
 	if e != nil {
 		a.CostNanos = 0
 		a.ErrorClass = "request_rejected"
@@ -309,6 +323,13 @@ func (g *studyGateway) Generate(ctx context.Context, req llm.Request) (response 
 		}
 	}
 	raw, e := io.ReadAll(io.LimitReader(r.Body, (8<<20)+1))
+	if e != nil && ctx.Err() == nil {
+		var timed net.Error
+		if errors.Is(e, context.DeadlineExceeded) || errors.As(e, &timed) && timed.Timeout() {
+			a.ErrorClass = "transport_timeout"
+			return response, studyGatewayTimeout{}
+		}
+	}
 	if e != nil || len(raw) > 8<<20 {
 		a.ErrorClass = "response_unreadable"
 		return response, errStudyGateway

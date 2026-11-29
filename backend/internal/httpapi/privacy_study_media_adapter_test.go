@@ -18,9 +18,11 @@ import (
 	"time"
 
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/apikey"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential/enforce"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/domain"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/engine"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/extract"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/llm"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/media"
 )
 
@@ -92,6 +94,11 @@ func nativeStudyPreparation(t *testing.T, row studySupplemental) ([]byte, media.
 
 func runStudyMediaSupplement(t *testing.T, row studySupplemental, mode string, repeat int, raw *studyGateway) (studySupplementalResult, error) {
 	t.Helper()
+	return runStudyMediaSupplementWith(t, row, mode, repeat, raw, nil)
+}
+
+func runStudyMediaSupplementWith(t *testing.T, row studySupplemental, mode string, repeat int, raw *studyGateway, profile *studyRuntimeProfile) (studySupplementalResult, error) {
+	t.Helper()
 	result := studySupplementalResult{ID: row.ID, Route: row.Route, Mode: mode, Outcome: "error", API: map[string]any{}}
 	original, info, prepared, err := nativeStudyPreparation(t, row)
 	if err != nil {
@@ -128,23 +135,35 @@ func runStudyMediaSupplement(t *testing.T, row studySupplemental, mode string, r
 	if strings.TrimSpace(sourceMediaFacts(prepared)) != facts {
 		return result, errStudyWorkflow
 	}
-	model := studyCellModel{inner: raw, cell: row.ID + "/" + mode + "/" + strconv.Itoa(repeat)}
+	cell := row.ID + "/" + mode + "/" + strconv.Itoa(repeat)
+	factory := studySupplementalFactory(raw, profile, "native-study-recording")
+	if err := factory.begin(cell, row.Route); err != nil {
+		return result, err
+	}
 	index, err := studyProductionIndex("general")
 	if err != nil {
 		return result, err
 	}
-	options := engine.Options{Model: raw.cfg.Model, K: 5, MaxOutputTokens: 512}
+	settings := factory.settings()
+	options := settings.Engine
+	build := func(rt *enforce.Runtime, role string, engineRole bool) llm.Model {
+		m, e := factory.model(rt, cell, role, engineRole)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return m
+	}
 	const date = "2026-11-28"
 	if mode == "original" {
 		// All modes consume this exact bound native text, never original pixels.
-		draft, err := extract.New(model, raw.cfg.Model).Extract(context.Background(), facts, "", nil)
+		draft, err := extract.New(build(nil, "extract", false), settings.ExtractModel).Extract(context.Background(), facts, "", nil)
 		if err != nil {
 			return result, errStudyWorkflow
 		}
 		result.API["draft"] = draft
 		result.Stages = append(result.Stages, "actual-extract-core")
 		day, _ := time.Parse(time.DateOnly, date)
-		prediction, err := engine.New(model, index, options).Predict(context.Background(), domain.Case{ID: row.ID, Date: day, Facts: facts})
+		prediction, err := engine.New(build(nil, "engine", true), index, options).Predict(context.Background(), domain.Case{ID: row.ID, Date: day, Facts: facts})
 		if err != nil {
 			return result, errStudyWorkflow
 		}
@@ -165,11 +184,10 @@ func runStudyMediaSupplement(t *testing.T, row studySupplemental, mode string, r
 	hs := newHarnessWith(t, RegimeGeneral, func(d *Deps) {
 		d.APIKeys = keys
 		d.Clarifier = nil
-		enableWorkflowPrivacy(t, d)
-		terminal := d.Privacy.GuardModel(model, "native-study-recording")
-		d.Engine = studyCapturePredictor{inner: engine.New(terminal, index, options), result: &observed}
-		d.Extractor = extract.New(terminal, raw.cfg.Model)
-		d.MediaExtractor = extract.New(terminal, raw.cfg.Model).WithPreparer(studyNativePreparer{sha: row.SourceSHA, prepared: prepared})
+		enableWorkflowPrivacyLease(t, d, factory.lease())
+		d.Engine = studyCapturePredictor{inner: engine.New(build(d.Privacy, "engine", true), index, options), result: &observed}
+		d.Extractor = extract.New(build(d.Privacy, "extract", false), settings.ExtractModel)
+		d.MediaExtractor = extract.New(build(d.Privacy, "extract", false), settings.ExtractModel).WithPreparer(studyNativePreparer{sha: row.SourceSHA, prepared: prepared})
 	})
 	headers := map[string]string{"X-API-Key": key}
 	body, contentType := mediaBody(t, []upload{{"uploaded-source" + filepath.Ext(row.SourcePath), info.MIMEType, original}}, nil)
