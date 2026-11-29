@@ -217,6 +217,11 @@ export function BusinessGun3D({ after }: { after: boolean }) {
         cam.aspect = w / h;
         cam.updateProjectionMatrix();
         setDist(need());
+        // setSize clears the canvas, and resize callbacks run after this
+        // frame's render: draw again now so the gun never blinks out while
+        // the side panel slides.
+        renderer.render(scene, cam);
+        place();
       };
       const ro = new ResizeObserver(resize);
       ro.observe(el);

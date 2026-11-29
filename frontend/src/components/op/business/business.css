@@ -34,7 +34,7 @@
 .biz :focus-visible { outline: 2px solid var(--ok); outline-offset: 2px; border-radius: 6px; }
 
 /* Shell: left panel is a fifth of the page */
-.biz-shell { flex: 1; min-height: 0; display: grid; grid-template-columns: 20% minmax(0, 1fr); transition: grid-template-columns 200ms var(--ease); }
+.biz-shell { flex: 1; min-height: 0; display: grid; grid-template-columns: 20% minmax(0, 1fr); transition: grid-template-columns 320ms cubic-bezier(0.65, 0, 0.35, 1); }
 .biz-side { box-sizing: border-box; padding: 24px; display: flex; flex-direction: column; border-right: 1px solid var(--hair); min-height: 0; }
 .biz-side-label { font-size: 13px; color: var(--dim); }
 .biz-chapters { display: flex; flex-direction: column; gap: 4px; }
@@ -416,3 +416,14 @@
 .biz-ch:not(.stack) > .biz-visual, .biz-ch:not(.stack) > .biz-split { grid-column: 2; }
 .biz-ch h2 { font-size: clamp(36px, 3vw, 46px); text-wrap: balance; }
 .biz-proof:not([open]) { gap: 0; }
+
+/* Side panel: slides open and shut; its text fades instead of flashing */
+.biz-side { overflow: hidden; }
+.biz-shell.side-closed .biz-side { overflow: visible; transition: overflow 0s linear 320ms; transition-behavior: allow-discrete; }
+.biz-side > :not(.biz-side-head):not(.biz-chapters), .biz-side-label, .biz-chapters a > span:not(.n) { transition: opacity 220ms ease, display 220ms allow-discrete; }
+.side-closed .biz-side > :not(.biz-side-head):not(.biz-chapters), .side-closed .biz-side-label { opacity: 0; }
+@starting-style {
+  .biz-shell:not(.side-closed) .biz-side > :not(.biz-side-head):not(.biz-chapters), .biz-shell:not(.side-closed) .biz-side-label { opacity: 0; }
+}
+.biz-side h1, .biz-side .for, .biz-chapters a { white-space: nowrap; }
+.biz-side .for, .biz-side h1 { white-space: normal; min-width: 240px; }
