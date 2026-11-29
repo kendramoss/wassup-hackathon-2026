@@ -534,3 +534,6 @@
 .biz-request dd { margin: 0; }
 .biz-request-sign { margin: 16px 0 14px; padding-top: 12px; border-top: 1px dashed var(--line); font-size: 11px; color: var(--dim); }
 .biz-request-sign span { color: var(--ink); }
+/* One Next for the whole story: pinned bottom right, outside the chapters */
+.biz-next-sticky { position: absolute; z-index: 4; right: 64px; bottom: 14px; height: 28px; padding: 0 10px; font-size: 12px; gap: 4px; }
+.biz-ch .biz-actions { right: 140px; }
