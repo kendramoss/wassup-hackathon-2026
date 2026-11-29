@@ -195,6 +195,10 @@ func ocrRoles(t string) []nspan {
 			roles = header
 			continue
 		}
+		if len(header) == 0 && knownColumnHeader(content, cells) {
+			roles = nil
+			continue
+		}
 		for col, field := range cells {
 			c, ok := roles[col]
 			if !ok {
@@ -208,4 +212,48 @@ func ocrRoles(t string) []nspan {
 		}
 	}
 	return out
+}
+
+// columnLabels is the closed vocabulary of ordinary BOM/spec column labels. A
+// row made ONLY of these starts a new non-party table. Short arbitrary words
+// are not enough (a supplier or part name is also a short word), so a row of
+// private data can never clear a party column by looking like a header.
+var columnLabels = map[string]bool{
+	"part": true, "part name": true, "part number": true, "part no": true, "item": true, "item no": true, "no": true, "number": true,
+	"name": true, "component": true, "component name": true, "description": true, "product": true, "line": true, "ref": true, "sku": true,
+	"material": true, "materials": true, "composition": true, "content": true, "fibre": true, "fiber": true,
+	"origin": true, "country": true, "country of origin": true, "coo": true, "made in": true, "source": true,
+	"qty": true, "quantity": true, "unit": true, "units": true, "uom": true, "unit of measure": true, "pcs": true,
+	"unit cost": true, "unit cost usd": true, "unit price": true, "cost": true, "price": true, "amount": true, "value": true, "currency": true, "total": true,
+	"hts": true, "hts code": true, "hs": true, "hs code": true, "tariff": true, "tariff code": true, "edition": true, "duty": true, "rate": true,
+	"plant": true, "process": true, "operation": true, "group": true, "type": true, "step": true, "weight": true, "kg": true, "notes": true, "remarks": true,
+}
+
+func columnLabelKey(s string) string {
+	var b strings.Builder
+	space := true
+	for _, r := range strings.ToLower(s) {
+		if r >= 'a' && r <= 'z' {
+			b.WriteRune(r)
+			space = false
+		} else if !space {
+			b.WriteByte(' ')
+			space = true
+		}
+	}
+	return strings.TrimSpace(b.String())
+}
+
+// knownColumnHeader reports whether every cell of a row is an ordinary column
+// label (and there are at least two).
+func knownColumnHeader(content string, cells []atomSpan) bool {
+	if len(cells) < 2 {
+		return false
+	}
+	for _, c := range cells {
+		if !columnLabels[columnLabelKey(content[c.s:c.e])] {
+			return false
+		}
+	}
+	return true
 }

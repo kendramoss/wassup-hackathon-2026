@@ -102,3 +102,66 @@ func TestOCRDialectInventoryOutranksDescriptorShape(t *testing.T) {
 		t.Fatalf("a genuine material was redacted without an inventory: %q", out)
 	}
 }
+
+func ocrLines(ls ...string) string { return strings.Join(ls, "\n") }
+
+func lineOf(out, prefix string) string {
+	for _, l := range strings.Split(out, "\n") {
+		if strings.HasPrefix(l, prefix) {
+			return l
+		}
+	}
+	return ""
+}
+
+func TestOCRDialectAdjacentNonPartyTableResetsRoles(t *testing.T) {
+	text := ocrLines("=== FILE 1 PAGE 1 ===", "L1: Part | Supplier", "L2: Motor | Jordan Steel", "L3: Part | Material", "L4: Cord | Vietnam Cotton")
+	out, _ := fix4Output(t, text, nil)
+	if strings.Contains(lineOf(out, "L2:"), "Jordan Steel") {
+		t.Fatalf("the supplier row is no longer protected: %q", out)
+	}
+	if lineOf(out, "L3:") != "L3: Part | Material" || lineOf(out, "L4:") != "L4: Cord | Vietnam Cotton" {
+		t.Fatalf("the following Material table was masked as a supplier column: %q", out)
+	}
+}
+
+func TestOCRDialectCredibleHeadersResetWithoutSeparatorOrSameColumnCount(t *testing.T) {
+	for name, header := range map[string]string{
+		"material": "L3: Part | Material", "origin and qty": "L3: Part | Origin | Qty", "hts": "L3: HTS | Country of origin",
+		"quantity": "L3: Item | Quantity", "different count": "L3: Part | Qty | Unit cost USD | Material",
+	} {
+		t.Run(name, func(t *testing.T) {
+			cells := strings.Count(header, "|") + 1
+			row := "L4: Cord" + strings.Repeat(" | Vietnam Cotton", cells-1)
+			out, _ := fix4Output(t, ocrLines("=== FILE 1 PAGE 1 ===", "L1: Part | Supplier", "L2: Motor | Jordan Steel", header, row), nil)
+			if strings.Contains(lineOf(out, "L2:"), "Jordan Steel") || lineOf(out, "L3:") != header || lineOf(out, "L4:") != row {
+				t.Fatalf("boundary not honoured: %q", out)
+			}
+		})
+	}
+}
+
+func TestOCRDialectArbitraryRowsNeverResetTheSupplierColumn(t *testing.T) {
+	text := ocrLines("=== FILE 1 PAGE 1 ===", "L1: Part | Supplier",
+		"L2: Motor | Jordan Steel", "L3: Cord | Vietnam Cotton", "L4: Gear | Wool Mill", "L5: Fan | Quartz Ridge", "L6: Plug | Origin Works")
+	out, _ := fix4Output(t, text, nil)
+	for _, l := range []string{"L2:", "L3:", "L4:", "L5:", "L6:"} {
+		row := lineOf(out, l)
+		if strings.Contains(row, "Jordan Steel") || strings.Contains(row, "Vietnam Cotton") || strings.Contains(row, "Wool Mill") || strings.Contains(row, "Quartz Ridge") || strings.Contains(row, "Origin Works") {
+			t.Errorf("a private supplier row escaped: %q", row)
+		}
+	}
+}
+
+func TestOCRDialectRepeatedPartyHeaderReactivatesAfterAReset(t *testing.T) {
+	text := ocrLines("=== FILE 1 PAGE 1 ===", "L1: Part | Supplier", "L2: Motor | Jordan Steel", "L3: Part | Material", "L4: Cord | Vietnam Cotton",
+		"L5: Part | Customer", "L6: Fan | Jordan Steel", "L7: Plug | Vietnam Cotton",
+		"=== FILE 1 PAGE 2 ===", "L1: Part | Origin", "L2: Fan | Vietnam", "=== FILE 2 PAGE 1 ===", "L1: Part | Consignee", "L2: Fan | Jordan Steel")
+	out, _ := fix4Output(t, text, nil)
+	if lineOf(out, "L4:") != "L4: Cord | Vietnam Cotton" || strings.Contains(lineOf(out, "L6:"), "Jordan Steel") || strings.Contains(lineOf(out, "L7:"), "Vietnam Cotton") {
+		t.Fatalf("roles not reactivated correctly: %q", out)
+	}
+	if !strings.Contains(out, "L2: Fan | Vietnam\n") || strings.Contains(out[strings.Index(out, "=== FILE 2"):], "Jordan Steel") {
+		t.Fatalf("page/file handling: %q", out)
+	}
+}

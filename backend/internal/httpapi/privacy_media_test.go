@@ -169,3 +169,32 @@ func TestPrivacyMediaOCRPartyColumnNeverReachesTheRawRequest(t *testing.T) {
 		t.Errorf("a known party was not tokenised consistently across pages: %q", content)
 	}
 }
+
+func TestPrivacyMediaAdjacentTablesKeepMaterialFactsAtTheRawRequest(t *testing.T) {
+	text := "=== FILE 1 PAGE 1 ===\nL1: Part | Supplier\nL2: Motor | Jordan Steel\nL3: Cord | Thailand Wool\nL4: Part | Material\nL5: Cord | Vietnam Cotton\nL6: Part | Supplier\nL7: Fan | Jordan Steel"
+	hs, raw := privacyMediaHarness(t, &simulatedOCR{text: text})
+	body, ct := mediaBody(t, []upload{{"a.png", "image/png", testPNG(t, 64, 48)}}, nil)
+	if code, out := postMedia(t, hs, body, ct); code != 200 {
+		t.Fatalf("status %d %v", code, out)
+	}
+	calls := raw.Calls()
+	if len(calls) != 1 {
+		t.Fatalf("%d raw calls", len(calls))
+	}
+	var content string
+	for _, m := range calls[0].Messages {
+		if len(m.Parts) != 0 {
+			t.Fatal("original media parts were sent")
+		}
+		content += m.Content
+	}
+	if strings.Contains(content, "Jordan Steel") {
+		t.Fatalf("a supplier value reached the raw request: %q", content)
+	}
+	if !strings.Contains(content, "L4: Part | Material\nL5: Cord | Vietnam Cotton\n") {
+		t.Fatalf("the Material table was masked at the raw request: %q", content)
+	}
+	if strings.Contains(strings.SplitN(strings.SplitN(content, "L3:", 2)[1], "L4:", 2)[0], "Thailand Wool") {
+		t.Fatalf("the second supplier row (a country+material-shaped name) escaped: %q", content)
+	}
+}
