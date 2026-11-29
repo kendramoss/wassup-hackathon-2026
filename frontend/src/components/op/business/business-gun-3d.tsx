@@ -206,21 +206,69 @@ export function BusinessGun3D({ after, showLabels = true, compact = false, alive
         renderer.domElement.style.transform = `translate(-50%, -50%) translate(${gx}px, ${gy}px) scale(${gs})`;
         if (p >= 1) { glide = null; gx = gy = bl = br = 0; gs = 1; renderer.domElement.style.transform = ""; }
       };
+      // Each label floats next to its part, as before, and follows it as the
+      // gun turns. Every frame the labels are pushed apart so no two touch
+      // and no label sits on another part's line. They keep last frame's
+      // spot as the start, so they glide instead of jumping.
+      const at: Record<string, [number, number]> = {};
+      const size: Record<string, [number, number]> = {};
       const place = () => {
         const w = el.clientWidth, h = el.clientHeight;
         // Anchor the labels to where the gun is drawn right now (the canvas may
         // be mid-glide, moved and scaled); the labels themselves never scale.
         const vw = cw * gs, vh = ch * gs, ox = (w - vw) / 2 + gx, oy = (h - vh) / 2 + gy;
-        for (const t of tags) {
+        const L = tags.map((t) => {
           vec.set(...t.p.anchor).add(groups[t.p.k].position).project(cam);
           const sx = ox + ((vec.x + 1) / 2) * vw, sy = oy + ((1 - vec.y) / 2) * vh;
           const left = t.p.offset[0] < 0;
-          const lx = Math.max((left ? 175 : 8) + bl, Math.min(sx + t.p.offset[0], w - (left ? 8 : 175) + br));
-          const ly = Math.max(30, Math.min(sy + t.p.offset[1], h - 30));
-          t.line.setAttribute("x1", `${sx}`); t.line.setAttribute("y1", `${sy}`);
-          t.line.setAttribute("x2", `${lx}`); t.line.setAttribute("y2", `${ly}`);
-          t.dot.setAttribute("cx", `${sx}`); t.dot.setAttribute("cy", `${sy}`);
-          t.box.style.transform = `translate(${lx}px, ${ly}px) ${left ? "translate(-100%, -50%)" : "translate(0, -50%)"}`;
+          const sz = size[t.p.k] ?? (size[t.p.k] = [t.box.offsetWidth || 150, t.box.offsetHeight || 46]);
+          const want: [number, number] = [sx + t.p.offset[0], sy + t.p.offset[1]];
+          const cur = at[t.p.k];
+          const k = !cur || glide ? 1 : 0.25;
+          const pos: [number, number] = cur ? [cur[0] + (want[0] - cur[0]) * k, cur[1] + (want[1] - cur[1]) * k] : want;
+          return { t, sx, sy, left, w: sz[0], h: sz[1], pos };
+        });
+        // The box of a label: x is its inner edge (right edge when it hangs left).
+        const box = (q: (typeof L)[number], m: number) => {
+          const x0 = q.left ? q.pos[0] - q.w : q.pos[0];
+          return [x0 - m, q.pos[1] - q.h / 2 - m, x0 + q.w + m, q.pos[1] + q.h / 2 + m];
+        };
+        const clamp = (q: (typeof L)[number]) => {
+          const lo = (q.left ? q.w + 8 : 8) + bl, hi = w - (q.left ? 8 : q.w + 8) + br;
+          q.pos[0] = Math.max(lo, Math.min(q.pos[0], hi));
+          q.pos[1] = Math.max(q.h / 2 + 8, Math.min(q.pos[1], h - q.h / 2 - 8));
+        };
+        // Push every pair of labels that touch apart, along the shorter overlap.
+        const apart = () => {
+          let any = false;
+          for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) {
+            const a = box(L[i], 5), b = box(L[j], 5);
+            const ox2 = Math.min(a[2], b[2]) - Math.max(a[0], b[0]), oy2 = Math.min(a[3], b[3]) - Math.max(a[1], b[1]);
+            if (ox2 <= 0 || oy2 <= 0) continue;
+            any = true;
+            // Push apart along the shorter overlap, half each.
+            if (oy2 <= ox2) { const d = (oy2 / 2 + 0.5) * (L[i].pos[1] < L[j].pos[1] ? -1 : 1); L[i].pos[1] += d; L[j].pos[1] -= d; }
+            else { const d = (ox2 / 2 + 0.5) * (box(L[i], 0)[0] < box(L[j], 0)[0] ? -1 : 1); L[i].pos[0] += d; L[j].pos[0] -= d; }
+          }
+          return any;
+        };
+        // Each label picks one of eight spots around its part: the first that
+        // touches no label or line placed before it, keeping its current spot
+        // while that stays clear, so labels don't hop about.
+        // The gun only sways, so each part stays on its side and its label
+        // keeps its own spot next to it, following it smoothly.
+        for (const q of L) { q.pos = [q.sx + q.t.p.offset[0], q.sy + q.t.p.offset[1]]; clamp(q); }
+        // Labels never touching is the hard rule: finish with only that.
+        for (let it = 0; it < 40 && apart(); it++) for (const q of L) clamp(q);
+        for (const q of L) {
+          at[q.t.p.k] = [q.left ? q.pos[0] - q.w / 2 : q.pos[0] + q.w / 2, q.pos[1]];
+          const [lx, ly] = q.pos;
+          q.t.line.setAttribute("x1", `${q.sx}`); q.t.line.setAttribute("y1", `${q.sy}`);
+          q.t.line.setAttribute("x2", `${lx}`); q.t.line.setAttribute("y2", `${ly}`);
+          q.t.dot.setAttribute("cx", `${q.sx}`); q.t.dot.setAttribute("cy", `${q.sy}`);
+          q.t.box.style.opacity = "";
+          q.t.line.style.opacity = "";
+          q.t.box.style.transform = `translate(${lx}px, ${ly}px) ${q.left ? "translate(-100%, -50%)" : "translate(0, -50%)"}`;
         }
       };
       // Fit the camera so the whole gun stays inside the box from any angle:
@@ -248,9 +296,8 @@ export function BusinessGun3D({ after, showLabels = true, compact = false, alive
       // Chapter 1 ("alive"): the main parts come out of the housing and go
       // back, on a loop. Each moves straight out from the middle of the gun.
       const EX: Record<string, InstanceType<typeof THREE.Vector3>> = {};
-      for (const q of PARTS) EX[q.k] = q.k === "housing" ? new THREE.Vector3() : new THREE.Vector3(...q.anchor).sub(mid).setZ(0.6).normalize().multiplyScalar(0.75);
-      // Fit the frame to the parts both in place and taken apart, so the
-      // camera never pumps in and out with the loop.
+      for (const q of PARTS) EX[q.k] = q.k === "housing" ? new THREE.Vector3() : new THREE.Vector3(...q.anchor).sub(mid).setZ(0.6).normalize().multiplyScalar(0.4);
+      // Frame the gun so it also fits taken apart: no part leaves the box.
       if (alive) { const n0 = pts.length; for (let i = 0; i < n0; i++) if (ptKey[i] !== "housing") pts.push(pts[i].clone().add(EX[ptKey[i]])); }
       const sphere = new THREE.Sphere(mid, Math.max(...pts.map((q) => q.distanceTo(mid))));
       sphere.radius *= 1.02;
@@ -325,8 +372,12 @@ export function BusinessGun3D({ after, showLabels = true, compact = false, alive
       ro.observe(el);
       resize();
       const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      ctl.autoRotate = alive && !still;
-      ctl.autoRotateSpeed = 2.4; // one turn about every 25 s
+      // Chapter 1 sways about 35 degrees each way instead of turning all the
+      // way round, so parts never swap sides and their labels stay put. A
+      // drag hands the gun to the visitor and the sway stops.
+      let sway = alive && !still;
+      const base = new THREE.Vector3();
+      el.addEventListener("pointerdown", () => { sway = false; }, { once: true });
       const LOOP = 9000;
       const ease = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
       const t0 = performance.now();
@@ -336,6 +387,12 @@ export function BusinessGun3D({ after, showLabels = true, compact = false, alive
           const t = ((performance.now() - t0) % LOOP) / LOOP;
           const e = t < 0.6 ? ease((t - 0.3) / 0.15) : 1 - ease((t - 0.75) / 0.15);
           for (const q of PARTS) groups[q.k].position.copy(EX[q.k]).multiplyScalar(e);
+        }
+        if (sway) {
+          if (!base.lengthSq()) base.copy(cam.position).sub(ctl.target);
+          const a = THREE.MathUtils.degToRad(35) * Math.sin(((performance.now() - t0) / 12000) * Math.PI * 2);
+          const len = cam.position.distanceTo(ctl.target);
+          cam.position.copy(base).applyAxisAngle(cam.up, a).setLength(len).add(ctl.target);
         }
         ctl.update();
         const now = cam.position.distanceTo(ctl.target), want = need();

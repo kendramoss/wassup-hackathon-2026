@@ -7,7 +7,7 @@
 // p50 4.6 s. The money row is the illustrative fixture ($500k / $180k).
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { BusinessBar } from "./business-bar";
 import { BusinessGun3D } from "./business-gun-3d";
 import { useDemoLinks } from "../demo-links";
@@ -20,8 +20,6 @@ const chapters = ["The problem", "The main parts", "The change", "The savings", 
 export function BusinessStory() {
   const story = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(0);
-  const [sideOpen, setSideOpen] = useState(true);
-  const [sideMoved, setSideMoved] = useState(false);
 
   // When the panel opens or closes, the right-side visuals land in new
   // places that are not just the chapter's own slide (a centred card moves
@@ -78,23 +76,7 @@ export function BusinessStory() {
     return () => { window.removeEventListener("biz-before-layout", onBefore); window.removeEventListener("biz-after-layout", onAfter); };
   }, []);
 
-  // Tell the glides the new layout is in, before the browser paints it.
-  useLayoutEffect(() => { window.dispatchEvent(new Event("biz-after-layout")); }, [sideOpen]);
 
-  // "[" opens and closes the side panel (not while typing in a field).
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "[" || e.ctrlKey || e.metaKey || e.altKey) return;
-      const t = e.target as HTMLElement | null;
-      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
-      e.preventDefault();
-      window.dispatchEvent(new Event("biz-before-layout"));
-      setSideMoved(true);
-      setSideOpen((o) => !o);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
   // Both "Open the heat gun example" links go straight to the pinned case's
   // plan tour, as on the landing (#892).
   const { tour } = useDemoLinks();
@@ -116,60 +98,16 @@ export function BusinessStory() {
     <div className="biz">
       <BusinessBar />
 
-      <div className={`biz-shell${sideOpen ? "" : " side-closed"}${sideMoved ? " anim" : ""}`}>
-        <button
-          type="button"
-          className="biz-side-toggle"
-          aria-expanded={sideOpen}
-          aria-controls="biz-side"
-          aria-label={sideOpen ? "Hide the side panel" : "Show the side panel"}
-          aria-keyshortcuts="["
-          title={sideOpen ? "Hide the side panel  [" : "Show the side panel  ["}
-          onClick={() => {
-            window.dispatchEvent(new Event("biz-before-layout"));
-            setSideMoved(true);
-            setSideOpen((o) => !o);
-          }}
-        >
-          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6"><path d={sideOpen ? "M10 3 5 8l5 5" : "M6 3l5 5-5 5"} /></svg>
-        </button>
-        <nav aria-label="Chapters" className="biz-rail" aria-hidden={sideOpen}>
+      {/* No side panel: the chapter numbers on the left are the only chapter list. */}
+      <div className="biz-shell side-closed">
+        <nav aria-label="Chapters" className="biz-rail">
           {chapters.map((t, i) => (
-            <a key={t} href={`#ch${i + 1}`} tabIndex={sideOpen ? -1 : undefined} aria-current={active === i ? "step" : undefined}>
+            <a key={t} href={`#ch${i + 1}`} aria-current={active === i ? "step" : undefined}>
               <span className="mono">0{i + 1}</span>
               <span className="biz-rail-tip">{t}</span>
             </a>
           ))}
         </nav>
-        <aside id="biz-side" aria-label="About UndeLabs" className="biz-side" inert={!sideOpen}>
-          <div className="biz-side-head">
-            <span className="biz-side-label">How it works</span>
-          </div>
-          <nav aria-label="Chapters" className="biz-chapters">
-            {chapters.map((t, i) => (
-              <a key={t} href={`#ch${i + 1}`} aria-current={active === i ? "step" : undefined}>
-                <span className="n mono">0{i + 1}</span>
-                <span>{t}</span>
-              </a>
-            ))}
-          </nav>
-          <h1>Find ways to pay less import tax</h1>
-          <p className="for">Where your parts are made decides the tax. UndeLabs shows which parts to move.</p>
-          <details className="biz-proof">
-            <summary>
-              <span className="biz-proof-k">Accuracy</span>
-              <b className="biz-proof-pct mono">96%</b>
-              <svg className="biz-proof-chev" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M6 3l5 5-5 5" /></svg>
-            </summary>
-            <span className="biz-proof-t">of its confident answers were right</span>
-            <svg width="240" height="28" viewBox="0 0 240 28" role="img" aria-label="100 bars: 96 right, 4 wrong">
-              {Array.from({ length: 100 }, (_, i) => (
-                <rect key={i} x={i * 2.4} y="0" width="1.6" height="28" fill={i < 96 ? "var(--ok)" : "var(--fail)"} />
-              ))}
-            </svg>
-            <span className="biz-proof-fine">Tested on 377 past official decisions</span>
-          </details>
-        </aside>
 
         <main ref={story} className="biz-story" id="main">
           <Chapter i={0}>
