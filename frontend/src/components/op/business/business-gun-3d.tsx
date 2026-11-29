@@ -17,10 +17,13 @@ const PARTS: Part[] = [
   { k: "housing", label: "Housing", anchor: [0.7, 0.55, 0.1], offset: [60, -90] },
 ];
 
-export function BusinessGun3D({ after }: { after: boolean }) {
+export function BusinessGun3D({ after, showLabels = true }: { after: boolean; showLabels?: boolean }) {
   const stage = useRef<HTMLDivElement>(null);
   const lines = useRef<SVGSVGElement>(null);
   const labels = useRef<HTMLDivElement>(null);
+  // The country can change without rebuilding the scene (chapter 3's switch).
+  const afterRef = useRef(after);
+  const applyRef = useRef<(a: boolean) => void>(() => {});
 
   useEffect(() => {
     const el = stage.current, svg = lines.current, lab = labels.current;
@@ -37,7 +40,8 @@ export function BusinessGun3D({ after }: { after: boolean }) {
       const v = (n: string) => css.getPropertyValue(n).trim();
       const dim = v("--dim") || "#47566f", fail = v("--fail") || "#a3201f", ok = v("--ok") || "#1d4fc4";
       const font = css.fontFamily;
-      const partCol = after ? 0x4f7fe0 : 0xcf4a43, partCol2 = after ? 0x2f5fc8 : 0xa8322c;
+      let isAfter = afterRef.current;
+      const partCol = isAfter ? 0x4f7fe0 : 0xcf4a43, partCol2 = isAfter ? 0x2f5fc8 : 0xa8322c;
 
       const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
       renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -99,11 +103,11 @@ export function BusinessGun3D({ after }: { after: boolean }) {
       const x = cv.getContext("2d");
       const drawPlate = () => {
         if (!x) return;
-        const plate = after ? ok : fail;
+        const plate = isAfter ? ok : fail;
         x.fillStyle = "#ffffff"; x.fillRect(0, 0, 1024, 368);
         x.strokeStyle = plate; x.lineWidth = 12; x.strokeRect(6, 6, 1012, 356);
         x.fillStyle = dim; x.font = `500 52px ${font}`; x.fillText("HEAT GUN · 12.5 A · 120 V", 48, 96);
-        x.fillStyle = plate; x.font = `600 ${after ? 92 : 110}px ${font}`; x.fillText(after ? "MADE IN THAILAND" : "MADE IN CHINA", 44, 236);
+        x.fillStyle = plate; x.font = `600 ${isAfter ? 92 : 110}px ${font}`; x.fillText(isAfter ? "MADE IN THAILAND" : "MADE IN CHINA", 44, 236);
         x.fillStyle = dim; x.font = `400 42px ${font}`; x.fillText("PUT TOGETHER IN THAILAND", 48, 318);
       };
       drawPlate();
@@ -130,27 +134,40 @@ export function BusinessGun3D({ after }: { after: boolean }) {
 
       // Labels: built once, moved every frame.
       const NS = "http://www.w3.org/2000/svg";
-      const tags = PARTS.map((p) => {
-        const th = after || p.k === "housing";
-        const col = th ? ok : fail;
+      const tags = (showLabels ? PARTS : []).map((p) => {
         const line = document.createElementNS(NS, "line");
-        line.setAttribute("stroke", col);
         line.setAttribute("stroke-width", "1");
         const dot = document.createElementNS(NS, "circle");
         dot.setAttribute("r", "3.5");
-        dot.setAttribute("fill", col);
         svg.append(line, dot);
         const box = document.createElement("div");
         box.className = "biz-gun3d-label";
         const name = document.createElement("b");
         name.textContent = p.label;
         const tag = document.createElement("span");
-        tag.className = `biz-tag ${th ? "th" : "cn"}`;
-        tag.textContent = th ? "TH" : "CN";
-        box.append(name, tag, document.createTextNode(th ? "Made in Thailand" : "Made in China"));
+        const where = document.createTextNode("");
+        box.append(name, tag, where);
         lab.append(box);
-        return { p, line, dot, box };
+        return { p, line, dot, box, tag, where };
       });
+      const apply = (a: boolean) => {
+        isAfter = a;
+        part.color.setHex(a ? 0x4f7fe0 : 0xcf4a43);
+        part2.color.setHex(a ? 0x2f5fc8 : 0xa8322c);
+        drawPlate();
+        tex.needsUpdate = true;
+        for (const t of tags) {
+          const th = a || t.p.k === "housing";
+          const col = th ? ok : fail;
+          t.line.setAttribute("stroke", col);
+          t.dot.setAttribute("fill", col);
+          t.tag.className = `biz-tag ${th ? "th" : "cn"}`;
+          t.tag.textContent = th ? "TH" : "CN";
+          t.where.textContent = th ? "Made in Thailand" : "Made in China";
+        }
+      };
+      apply(isAfter);
+      applyRef.current = apply;
 
       const vec = new THREE.Vector3();
       let cw = 0, ch = 0;
@@ -269,6 +286,11 @@ export function BusinessGun3D({ after }: { after: boolean }) {
       stop = true;
       cleanup();
     };
+  }, [showLabels]);
+
+  useEffect(() => {
+    afterRef.current = after;
+    applyRef.current(after);
   }, [after]);
 
   return (
