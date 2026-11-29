@@ -50,6 +50,7 @@ export function BusinessStory() {
           aria-controls="biz-side"
           aria-label={sideOpen ? "Hide the side panel" : "Show the side panel"}
           onClick={() => {
+            window.dispatchEvent(new Event("biz-before-layout"));
             setSideMoved(true);
             setSideOpen((o) => !o);
           }}
