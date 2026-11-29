@@ -177,6 +177,7 @@
 .biz-check .biz-btn.soft { height: 40px; border: 1px solid rgba(19, 33, 58, 0.2); background: #fff; color: var(--ink); }
 .biz-check .biz-btn.soft:hover { border-color: rgba(19, 33, 58, 0.4); }
 .biz-check .biz-link.plain { border: 0; padding: 0; background: none; font: inherit; font-size: 15px; font-weight: 500; cursor: pointer; }
+.biz-proof summary { min-height: 28px; }
 .biz-check .biz-tools { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
 .biz-check .biz-problem { margin: 0; padding: 12px 14px; border-radius: 8px; background: #fdf0ee; color: #8a2a1c; font-size: 14px; line-height: 20px; }
 .biz-check .biz-ptable { width: 100%; border-collapse: collapse; table-layout: fixed; }
@@ -319,11 +320,11 @@
 .biz-tax .mono { font-size: 56px; line-height: 1; color: var(--fail); }
 .biz-tax span:last-child { font-size: 14px; color: var(--dim); }
 #ch1 { position: relative; }
-.biz-ch1-acts { position: absolute; left: 64px; right: 104px; bottom: 40px; display: flex; justify-content: space-between; align-items: center; }
+.biz-ch1-acts { position: absolute; z-index: 3; left: 64px; right: 120px; bottom: 14px; display: flex; justify-content: space-between; align-items: center; }
 .biz-ch1-acts .biz-btn { height: 28px; padding: 0 10px; font-size: 12px; }
-.biz-btn.outline { background: var(--sheet); color: var(--ok); box-shadow: inset 0 0 0 1px var(--ok); }
+.biz-btn.outline { background: var(--sheet); color: var(--ok); font-weight: 400; box-shadow: inset 0 0 0 1px var(--edge); }
 .biz-btn.outline:hover { background: var(--ok-wash); }
-.biz-proof { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--hair); display: flex; flex-direction: column; gap: 8px; }
+.biz-proof { margin-top: 24px; padding-top: 8px; border-top: 1px solid var(--hair); display: flex; flex-direction: column; gap: 8px; }
 .biz-proof-k { font-size: 12px; color: var(--dim); }
 .biz-proof-t { font-size: 13px; color: var(--dim); }
 .biz-proof-fine { font-size: 11px; color: var(--dim); }
@@ -332,8 +333,11 @@
 #ch1 { grid-template-columns: minmax(0, 3fr) minmax(0, 7fr); }
 #ch1 .biz-text { grid-column: 1; }
 #ch1 .biz-visual { grid-column: 2; }
-#ch1 .biz-gun3d { aspect-ratio: auto; height: min(78vh, calc(100vh - 67px - 128px)); }
-#ch1 .biz-visual { align-self: center; }
+/* As placed on the free-layout canvas: the model box spans most of the
+   chapter and sits behind the text and the buttons. */
+#ch1 .biz-text { position: relative; z-index: 2; }
+#ch1 .biz-visual { position: absolute; z-index: 1; left: 24.7%; top: 6.2%; width: 69.1%; height: 81.6%; }
+#ch1 .biz-gun3d { aspect-ratio: auto; width: 100%; height: 100%; max-height: none; }
 
 /* Side panel accuracy: an accordion, "Accuracy 96% >"; the % grows when open */
 .biz-proof summary { list-style: none; display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; }
@@ -367,3 +371,7 @@
 .biz-proof[open] .biz-proof-pct { order: 3; flex-basis: 100%; margin-left: 0; line-height: 1.1; }
 .biz-proof[open] .biz-proof-chev { margin-left: auto; }
 .biz-proof[open] .biz-proof-t { margin-top: -8px; }
+/* Closed panel: the numbers sit in the vertical middle, spaced out */
+.side-closed .biz-chapters { margin: auto 0; gap: 12px; }
+.side-closed .biz-chapters a { height: 44px; width: 44px; margin: 0 auto; border-radius: 10px; }
+.side-closed .biz-chapters .n { font-size: 15px; }
