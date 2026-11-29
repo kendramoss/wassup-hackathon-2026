@@ -293,3 +293,37 @@ func headerWrong(text string) int {
 	}
 	return n
 }
+
+// WebP goes through the engine's own decoder (Leptonica); Go cannot decode
+// WebP here, so the rotation retry does not apply to it. These tests record
+// what the installed toolchain actually does; a refusal is a valid, safe
+// outcome and is logged, never counted as support.
+func TestRealWebPUprightAndRotated(t *testing.T) {
+	o, _ := realOCR(t)
+	for name, file := range map[string]string{"upright": "testdata/bom150.webp", "rotated 90": "testdata/bom150-rot90.webp"} {
+		t.Run(name, func(t *testing.T) {
+			b, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			start := time.Now()
+			p, err := o.Prepare(context.Background(), []media.Input{input(t, b)})
+			var pe *media.PrepareError
+			if errors.As(err, &pe) {
+				t.Logf("%s webp: REFUSED %s after %v (safe; not supported by this toolchain)", name, pe.Code, time.Since(start).Round(time.Millisecond))
+				if name == "upright" {
+					t.Errorf("an upright WebP of the same table is not readable here: %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := scoreText(p.Text)
+			t.Logf("%s webp: exact=%d/%d flagged=%d spacing=%d wrong=%d in %v", name, r.hit, r.total, r.unclear, r.spacing, r.wrong, time.Since(start).Round(time.Millisecond))
+			if r.wrong > 0 {
+				t.Errorf("silent misread:\n%s", p.Text)
+			}
+		})
+	}
+}

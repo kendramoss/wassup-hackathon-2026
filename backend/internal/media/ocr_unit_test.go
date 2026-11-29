@@ -258,3 +258,84 @@ func TestToolDisappearingAtRuntimeIsUnavailableNotUnreadable(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func punctPage(tok string, conf int, width int) func(runSpec) ([]byte, error) {
+	return func(runSpec) ([]byte, error) {
+		return tsv(
+			[]any{1, 10, 10, 60, 96, "Credit"}, []any{1, 80, 10, 60, 96, "amount"}, []any{1, 150, 10, 60, 96, "USD"},
+			[]any{1, 220, 10, width, conf, tok}, []any{1, 230 + width, 10, 60, 96, "5.00"},
+		), nil
+	}
+}
+
+// Value-bearing punctuation that OCR is unsure of must surface as uncertain
+// text and a coverage entry, never disappear into a confident value.
+func TestLowConfidenceValuePunctuationIsMarkedNotDropped(t *testing.T) {
+	for _, tok := range []string{"-", "—", "–", "+", ".", ",", "%", "/", ":", "(", ")", "±", "$", "~"} {
+		t.Run(tok, func(t *testing.T) {
+			p, err := newTest(t, &scripted{tsv: punctPage(tok, 60, 20)}).Prepare(context.Background(), []Input{png1()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(p.Text, "USD 5.00") || !strings.Contains(p.Text, "USD [unclear] 5.00") {
+				t.Fatalf("%q vanished into a confident value:\n%s", tok, p.Text)
+			}
+			if len(p.Unreadable) != 1 || !strings.Contains(p.Unreadable[0].What, "row 1") {
+				t.Fatalf("no coverage entry for the uncertain row: %+v", p.Unreadable)
+			}
+		})
+	}
+}
+
+func TestConfidentValuePunctuationIsKeptExactly(t *testing.T) {
+	for _, tok := range []string{"-", "—", "+", "%", "/", "±"} {
+		p, err := newTest(t, &scripted{tsv: punctPage(tok, 92, 20)}).Prepare(context.Background(), []Input{png1()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(p.Text, "USD "+tok+" 5.00") || len(p.Unreadable) != 0 {
+			t.Errorf("%q altered:\n%s %+v", tok, p.Text, p.Unreadable)
+		}
+	}
+}
+
+func TestSplitDecimalAndRangeSeparatorsAreNotInvented(t *testing.T) {
+	s := &scripted{tsv: func(runSpec) ([]byte, error) {
+		return tsv(
+			[]any{1, 10, 10, 60, 96, "Rate"}, []any{1, 80, 10, 60, 96, "of"}, []any{1, 150, 10, 60, 96, "duty"},
+			[]any{1, 220, 10, 30, 96, "5"}, []any{1, 260, 10, 10, 55, "."}, []any{1, 280, 10, 30, 96, "00"},
+			[]any{2, 10, 40, 60, 96, "Range"}, []any{2, 80, 40, 40, 96, "10"}, []any{2, 130, 40, 20, 50, "-"}, []any{2, 160, 40, 40, 96, "20"},
+		), nil
+	}}
+	p, err := newTest(t, s).Prepare(context.Background(), []Input{png1()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(p.Text, "5 00") && !strings.Contains(p.Text, "5 [unclear] 00") || strings.Contains(p.Text, "10 20") {
+		t.Fatalf("a separator was removed:\n%s", p.Text)
+	}
+	if !strings.Contains(p.Text, "5 [unclear] 00") || !strings.Contains(p.Text, "10 [unclear] 20") || len(p.Unreadable) != 2 {
+		t.Fatalf("uncertain separators not marked:\n%s %+v", p.Text, p.Unreadable)
+	}
+}
+
+// Grid and border artefacts are still dropped: they carry no value.
+func TestTableRuleArtefactsAreStillDropped(t *testing.T) {
+	for name, tok := range map[string]struct {
+		text  string
+		width int
+	}{
+		"vertical bar": {"|", 20}, "underscores": {"_____", 100}, "dash run": {"-----", 100}, "wide thin dash": {"—", 160},
+		"equals rule": {"=====", 100}, "broken bar": {"¦", 20},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p, err := newTest(t, &scripted{tsv: punctPage(tok.text, 35, tok.width)}).Prepare(context.Background(), []Input{png1()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(p.Text, "[unclear]") || tok.text != "|" && strings.Contains(p.Text, tok.text) || len(p.Unreadable) != 0 {
+				t.Fatalf("a rule artefact was kept or flagged:\n%s %+v", p.Text, p.Unreadable)
+			}
+		})
+	}
+}

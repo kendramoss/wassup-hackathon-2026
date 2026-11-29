@@ -71,6 +71,39 @@ func cleanWord(s string) string {
 	return t
 }
 
+// gridArtefact reports whether a low-confidence punctuation-only token is a
+// table border or rule rather than a sign, separator or unit mark. A lone
+// "-", "+", ".", "%", "/" or similar next to a value can change that value,
+// so it is NEVER dropped: it stays as a word and becomes "[unclear]" when its
+// confidence is low. Only vertical-bar/underscore/box glyphs, runs of two or
+// more rule characters, and a dash far wider than the text are artefacts.
+func gridArtefact(w word, lineHeight float64) bool {
+	if !punctOnly(w.text) || w.conf >= 80 {
+		return false
+	}
+	runes := []rune(w.text)
+	const ruleGlyphs = "|¦_=~‖│┃─━"
+	const dashes = "-—–‒"
+	allRule, allDash := true, true
+	for _, r := range runes {
+		if !strings.ContainsRune(ruleGlyphs, r) {
+			allRule = false
+		}
+		if !strings.ContainsRune(dashes, r) {
+			allDash = false
+		}
+	}
+	switch {
+	case allRule && (len(runes) > 1 || strings.ContainsRune("|¦_‖│┃─━", runes[0])):
+		return true
+	case allDash && len(runes) > 1:
+		return true
+	case allDash && lineHeight > 0 && float64(w.w) > 3*lineHeight:
+		return true // a single dash stretched across a column is a rule
+	}
+	return false
+}
+
 func punctOnly(s string) bool {
 	for _, r := range s {
 		if unicode.IsLetter(r) || unicode.IsDigit(r) {
@@ -93,12 +126,14 @@ func hasDigit(s string) bool {
 // the page is readable.
 func (o *OCR) judge(ws []word) (kept []word, st PageStats) {
 	var sum float64
+	hs := make([]int, len(ws))
+	for i, w := range ws {
+		hs[i] = w.h
+	}
+	lineH := median(hs)
 	for _, w := range ws {
-		if punctOnly(w.text) && w.conf < 80 && w.text != "-" && w.text != "—" {
-			continue // a table rule, border or speck, not content
-		}
-		if punctOnly(w.text) && w.conf < 80 {
-			continue
+		if gridArtefact(w, lineH) {
+			continue // a table rule or border: no value
 		}
 		need := o.cfg.MinWordConfidence
 		if hasDigit(w.text) {
@@ -115,11 +150,11 @@ func (o *OCR) judge(ws []word) (kept []word, st PageStats) {
 	if st.Words > 0 {
 		st.MeanConfidence = sum / float64(st.Words)
 	}
-	hs := make([]int, len(kept))
+	kh := make([]int, len(kept))
 	for i, w := range kept {
-		hs[i] = w.h
+		kh[i] = w.h
 	}
-	st.TextHeight = int(median(hs))
+	st.TextHeight = int(median(kh))
 	clear := st.Words - st.Unclear
 	st.Readable = clear >= 3 && st.TextHeight >= minTextHeight && st.MeanConfidence >= o.cfg.MinPageConfidence &&
 		float64(st.Unclear) <= o.cfg.MaxUnclearFraction*float64(st.Words)

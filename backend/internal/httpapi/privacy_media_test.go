@@ -130,3 +130,42 @@ func TestPrivacyMediaImportWithRealOCR(t *testing.T) {
 		}
 	}
 }
+
+// A labelled simulated OCR output in the exact layout dialect media.OCR emits.
+// It tests the representation/enforcement seam only, not recognition accuracy.
+func TestPrivacyMediaOCRPartyColumnNeverReachesTheRawRequest(t *testing.T) {
+	text := "=== FILE 1 PAGE 1 ===\nL1: Cordless drill parts list\nL2: Part | Supplier | Material | Country\nL3: Motor | Jordan Steel | Vietnam Cotton | China\nL4: Fan | (blank) | Thailand Wool | [unclear]\n=== FILE 1 PAGE 2 ===\nL1: Part | Material\nL2: Cord | Jordan Steel"
+	hs, raw := privacyMediaHarness(t, &simulatedOCR{text: text})
+	body, ct := mediaBody(t, []upload{{"a.png", "image/png", testPNG(t, 64, 48)}}, nil)
+	if code, out := postMedia(t, hs, body, ct); code != 200 {
+		t.Fatalf("status %d %v", code, out)
+	}
+	calls := raw.Calls()
+	if len(calls) != 1 {
+		t.Fatalf("%d raw calls", len(calls))
+	}
+	var content string
+	for _, m := range calls[0].Messages {
+		if len(m.Parts) != 0 {
+			t.Fatal("original media parts were sent")
+		}
+		content += m.Content
+	}
+	supplier := ""
+	for _, l := range strings.Split(content, "\n") {
+		if strings.HasPrefix(l, "L3: Motor") {
+			supplier = l
+		}
+	}
+	if supplier == "" || strings.Contains(supplier, "Jordan Steel") {
+		t.Fatalf("the supplier column value reached the raw request: %q", supplier)
+	}
+	for _, keep := range []string{"Vietnam Cotton", "Thailand Wool", "| China", "L4: Fan | (blank)", "[unclear]"} {
+		if !strings.Contains(content, keep) {
+			t.Errorf("fact %q lost before the model: %q", keep, content)
+		}
+	}
+	if strings.Contains(content, "Jordan Steel") || strings.Count(content, "[COMPANY_") != 2 {
+		t.Errorf("a known party was not tokenised consistently across pages: %q", content)
+	}
+}

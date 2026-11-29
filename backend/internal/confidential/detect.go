@@ -283,6 +283,7 @@ func (d *Detector) Detect(ctx context.Context, text string, inv *Inventory) (Det
 	found = append(found, labelledRoles(t)...)
 	found = append(found, csvRoles(t)...)
 	found = append(found, htmlRoles(t)...)
+	found = append(found, ocrRoles(t)...)
 	for _, m := range reTitled.FindAllStringIndex(t, -1) {
 		add(m[0], m[1], ClassPerson)
 	}
@@ -555,9 +556,7 @@ func csvRoles(t string) []nspan {
 		for col, field := range tableCells(body, sep) {
 			if c, ok := roles[col]; ok {
 				raw := body[field.s:field.e]
-				v := strings.Trim(strings.TrimSpace(raw), `"'`)
-				_, isCountry := domain.KnownCountry(v)
-				if v != "" && !isCountry && hasLetter(v) && (c == ClassCompany || digitCount(v) == 0) {
+				if v, ok := roleCellValue(raw, c); ok {
 					off := pos + field.s + strings.Index(raw, v)
 					out = append(out, nspan{s: off, e: off + len(v), class: c, strong: true})
 				}
@@ -566,6 +565,20 @@ func csvRoles(t string) []nspan {
 		pos += len(line)
 	}
 	return out
+}
+
+// roleCellValue returns the value of a cell in a person/company column, or
+// false for an empty cell, a country, an OCR missing-value marker or text that
+// cannot be a name.
+func roleCellValue(raw string, c Class) (string, bool) {
+	v := strings.Trim(strings.TrimSpace(raw), `"'`)
+	if v == "" || v == "(blank)" || v == "[unclear]" || !hasLetter(v) {
+		return "", false
+	}
+	if _, isCountry := domain.KnownCountry(v); isCountry {
+		return "", false
+	}
+	return v, c == ClassCompany || digitCount(v) == 0
 }
 
 func hasLetter(s string) bool {

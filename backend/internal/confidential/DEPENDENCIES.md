@@ -30,7 +30,7 @@ Images and scanned PDFs are never sent to a model. They are rendered and read lo
 
 What is read from a file: only the VISIBLE rendered pixels of each page. PDF metadata, XMP, embedded files, annotations' hidden payloads, off-by-default layers, invisible and white text, JavaScript, forms data, EXIF/ICC/text chunks of images, QR payloads and signature or logo images are never extracted or passed on. A page whose text cannot be read with enough confidence is reported as lost coverage; if no page is readable the request is refused. There is no raw-media fallback.
 
-Measured behavior, supported scope and limits are in `.superpowers/sdd/2026-11-29-default-on-product-privacy/task-5-report.md`. Supported: printed English text in the Latin script. Not supported (refused or flagged, never trusted): handwriting, other scripts, very small or very noisy scans, text over photographs.
+Measured behavior, supported scope and limits are in `.superpowers/sdd/2026-11-29-default-on-product-privacy/task-5-report.md`. Tested: printed English (Latin script) text in PNG, JPEG and PDF, upright or rotated by 90/180/270 degrees (not for WebP, where only upright was read), from one synthetic table layout. Not tested: handwriting, other scripts or languages, photographs of curved or skewed pages, stamps over text, merged table cells. Confidence scores and the size heuristics do not detect script or handwriting, so such inputs can be read as wrong text with high confidence; they are not guaranteed to be refused or flagged. Punctuation that may carry a value (a sign, decimal, percent, slash or range mark) is kept or marked `[unclear]`, never dropped; only table border and rule glyphs are discarded.
 
 ## Recognizer behaviour and measured limits
 

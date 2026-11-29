@@ -142,3 +142,70 @@ func htmlRoles(t string) []nspan {
 	}
 	return out
 }
+
+var (
+	reOCRWrapper = regexp.MustCompile(`^=== FILE \d{1,3} PAGE \d{1,4} ===$`)
+	reOCRLine    = regexp.MustCompile(`^L\d{1,4}: `)
+)
+
+// ocrRoles reads the layout text media.OCR produces: "=== FILE n PAGE m ==="
+// page markers, "L<k>: " row prefixes and " | " between cells. A row whose
+// cells are all column labels and at least one is a party role is a header
+// for the rows below it; a page marker or any line outside the dialect ends
+// the table. Rows before a header, or under a header with no party role, get
+// no column role, and an unknown wrapper never becomes an exemption: it only
+// stops role inheritance.
+func ocrRoles(t string) []nspan {
+	if !reOCRLine.MatchString(t) && !strings.Contains(t, "\nL") {
+		return nil
+	}
+	var out []nspan
+	var roles map[int]Class
+	pos := 0
+	for _, line := range strings.SplitAfter(t, "\n") {
+		start := pos
+		pos += len(line)
+		body := strings.TrimRight(line, "\r\n")
+		if reOCRWrapper.MatchString(body) {
+			roles = nil
+			continue
+		}
+		prefix := reOCRLine.FindString(body)
+		if prefix == "" {
+			roles = nil
+			continue
+		}
+		content := body[len(prefix):]
+		cells := tableCells(content, '|')
+		if len(cells) < 2 {
+			roles = nil
+			continue
+		}
+		header, allLabels := map[int]Class{}, true
+		for i, c := range cells {
+			label := content[c.s:c.e]
+			if cl, ok := partyRole(label); ok {
+				header[i] = cl
+			}
+			if !headerCell(label) {
+				allLabels = false
+			}
+		}
+		if len(header) > 0 && allLabels {
+			roles = header
+			continue
+		}
+		for col, field := range cells {
+			c, ok := roles[col]
+			if !ok {
+				continue
+			}
+			raw := content[field.s:field.e]
+			if v, ok := roleCellValue(raw, c); ok {
+				off := start + len(prefix) + field.s + strings.Index(raw, v)
+				out = append(out, nspan{s: off, e: off + len(v), class: c, strong: true})
+			}
+		}
+	}
+	return out
+}

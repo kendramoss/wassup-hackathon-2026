@@ -154,12 +154,16 @@ func TestBuiltBackendImageReadsPrintedDocuments(t *testing.T) {
 	})
 
 	t.Run("scanned image and a rotated scan", func(t *testing.T) {
-		g, _, err := image.Decode(bytes.NewReader(render(t, mediatest.BOMPDF(mediatest.Options{}), "150", "png")))
+		pngBytes, err := os.ReadFile("testdata/bom150.png")
 		if err != nil {
-			t.Skipf("no local pdftoppm to make a scan: %v", err)
+			t.Fatal(err)
+		}
+		g, _, err := image.Decode(bytes.NewReader(pngBytes))
+		if err != nil {
+			t.Fatal(err)
 		}
 		grey := mediatest.Grey(g)
-		for name, doc := range map[string][]byte{"png": mediatest.PNG(grey), "rotated 90": mediatest.PNG(mediatest.Rotate(grey, 90)), "image-only pdf": mediatest.ImagePDF(grey)} {
+		for name, doc := range map[string][]byte{"png": pngBytes, "rotated 90": mediatest.PNG(mediatest.Rotate(grey, 90)), "image-only pdf": mediatest.ImagePDF(grey)} {
 			res, code := run(t, doc)
 			if code != 0 || !res.OK {
 				t.Errorf("%s: exit %d: %s %s", name, code, res.Code, res.Error)
@@ -168,6 +172,31 @@ func TestBuiltBackendImageReadsPrintedDocuments(t *testing.T) {
 			t.Logf("%s: prepare=%dms", name, res.PrepareMS)
 			if !strings.Contains(res.Text, "3 | Battery pack | 1 | (blank) | P3 | 9.80") {
 				t.Errorf("%s lost the blank-country row:\n%s", name, res.Text)
+			}
+		}
+	})
+
+	// WebP is decoded by the image's own Leptonica. Either outcome is safe,
+	// so the only requirement is: a read must keep the blank-country row and
+	// a refusal must be the typed unreadable code. The result is logged as a
+	// measurement, not asserted as support.
+	t.Run("webp upright and rotated", func(t *testing.T) {
+		for name, file := range map[string]string{"upright": "testdata/bom150.webp", "rotated 90": "testdata/bom150-rot90.webp"} {
+			doc, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			res, code := run(t, doc)
+			switch {
+			case code == 0 && res.OK:
+				t.Logf("webp %s: read in %dms", name, res.PrepareMS)
+				if !strings.Contains(res.Text, "3 | Battery pack | 1 | (blank) | P3 | 9.80") {
+					t.Errorf("webp %s read but lost the blank-country row:\n%s", name, res.Text)
+				}
+			case code == 4 && res.Code == string(media.CodeUnreadable):
+				t.Logf("webp %s: refused unreadable_media in %dms (safe)", name, res.PrepareMS)
+			default:
+				t.Errorf("webp %s: exit %d %s %s", name, code, res.Code, res.Error)
 			}
 		}
 	})
