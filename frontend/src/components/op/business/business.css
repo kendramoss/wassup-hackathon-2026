@@ -542,3 +542,5 @@
 .biz-after { top: 110px; width: clamp(600px, calc(100% - var(--pad-l) - 521px - 96px), 900px); }
 .biz-after .biz-gun3d { width: 100%; height: auto; aspect-ratio: 600 / 410; max-height: calc(100vh - 67px - 110px - 116px); }
 .biz-after figcaption { position: static; width: auto; margin: 16px 0 0 13px; }
+/* Chapter 5: keep the two cards centred in their column at any width */
+.biz-decisions { justify-self: center; width: 470px; }
