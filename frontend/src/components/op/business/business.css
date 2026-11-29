@@ -347,12 +347,20 @@
 
 /* Side panel: collapsible from the button beside "How it works" */
 .biz-side-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
-.biz-side-toggle { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 8px; color: var(--dim); flex-shrink: 0; }
-.biz-side-toggle:hover { background: var(--sheet); color: var(--ink); }
+.biz-side { position: relative; z-index: 2; }
+.biz-side-toggle { position: absolute; top: 18px; right: -16px; z-index: 3; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; background: var(--sheet); color: var(--dim); box-shadow: 0 1px 2px var(--hair-soft), inset 0 0 0 1px var(--line); }
+.biz-side-toggle:hover { color: var(--ink); background: #ffffff; }
 .biz-side-toggle:focus-visible { outline: 2px solid var(--ok); outline-offset: 2px; }
 .biz-shell.side-closed { grid-template-columns: 64px minmax(0, 1fr); }
-.side-closed .biz-side { padding: 24px 16px; overflow: hidden; }
-.side-closed .biz-side > :not(.biz-side-head), .side-closed .biz-side-label { display: none; }
+.side-closed .biz-side { padding: 24px 8px; }
+.side-closed .biz-side > :not(.biz-side-head):not(.biz-chapters), .side-closed .biz-side-label { display: none; }
+/* Closed: the chapter numbers stay, each with its name as a tooltip */
+.side-closed .biz-side-head { min-height: 8px; }
+.side-closed .biz-chapters a { position: relative; justify-content: center; padding: 0; gap: 0; }
+.side-closed .biz-chapters .n { width: auto; }
+.side-closed .biz-chapters a > span:not(.n) { position: absolute; left: calc(100% + 12px); top: 50%; transform: translateY(-50%); white-space: nowrap; padding: 4px 8px; border-radius: 6px; background: var(--ink); color: var(--sheet); font-size: 12px; font-weight: 400; opacity: 0; pointer-events: none; transition: opacity 120ms var(--ease); }
+.side-closed .biz-chapters a > span:not(.n)::before { content: ""; position: absolute; right: 100%; top: 50%; transform: translateY(-50%); border: 5px solid transparent; border-right-color: var(--ink); }
+.side-closed .biz-chapters a:hover > span:not(.n), .side-closed .biz-chapters a:focus-visible > span:not(.n) { opacity: 1; }
 /* Accuracy, open: the big number with its line right under it */
 .biz-proof summary { flex-wrap: wrap; }
 .biz-proof[open] summary { row-gap: 0; }
