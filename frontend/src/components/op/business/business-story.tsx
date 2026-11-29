@@ -180,7 +180,7 @@ export function BusinessStory() {
               </div>
             </Text>
             <figure className="biz-visual" style={{ margin: 0 }}>
-              <BusinessGun3D after={false} />
+              <BusinessGun3D after={false} alive />
             </figure>
             <div className="biz-ch1-acts">
               <Link href={tour} className="biz-btn outline">Open example</Link>
