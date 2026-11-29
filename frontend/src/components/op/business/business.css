@@ -426,7 +426,6 @@
    widens and the chapter numbers fade in at the left middle. Opening: the
    numbers fade out, the story narrows, the panel slides in. */
 .biz-shell { position: relative; --side-w: 20vw; --slide: 600ms cubic-bezier(0.65, 0, 0.35, 1); transition: grid-template-columns 0s; }
-.biz-shell.side-closed { grid-template-columns: 0 minmax(0, 1fr); }
 .biz-side { position: relative; z-index: 3; width: var(--side-w); background: var(--paper); transform: translateX(0); transition: transform var(--slide), visibility 0s; }
 .side-closed .biz-side { transform: translateX(-100%); visibility: hidden; transition: transform var(--slide), visibility 0s linear 600ms; box-shadow: 8px 0 24px rgba(19, 33, 58, 0.06); }
 .biz-side-toggle { position: absolute; z-index: 5; top: 18px; left: 0; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; background: var(--sheet); color: var(--dim); box-shadow: 0 1px 2px var(--hair-soft), inset 0 0 0 1px var(--line); transform: translateX(calc(var(--side-w) - 16px)); transition: transform var(--slide); }
@@ -444,7 +443,7 @@
 @media (prefers-reduced-motion: reduce) { .biz-side, .biz-side-toggle, .biz-rail { transition: none; } }
 
 /* Content inset: further from the left edge when the side panel is closed */
-.biz-story { --pad-l: 64px; }
+.biz-story { --pad-l: calc(var(--side-w, 20vw) + 64px); }
 .side-closed .biz-story { --pad-l: 136px; }
 .biz-story .biz-ch { padding-left: var(--pad-l); }
 .biz-ch1-acts { left: var(--pad-l); }
@@ -507,3 +506,15 @@
 /* Closed accuracy row sits level with chapter 1's Open example (bottom 14 px, 28 px tall) */
 .biz-shell .biz-side { padding-bottom: 14px; }
 .biz-proof summary { min-height: 28px; }
+
+/* The story always spans the full width; the side panel slides over it.
+   Only the content inset changes, so nothing is clipped by a moving edge. */
+.biz-shell { grid-template-columns: minmax(0, 1fr); }
+.biz-shell > .biz-side { grid-area: 1 / 1; justify-self: start; align-self: stretch; }
+.biz-shell > .biz-story { grid-area: 1 / 1; overflow-x: hidden; }
+/* Things pinned to the right edge stay still while the chapter glides */
+@keyframes biz-hold-close { from { transform: translateX(calc(72px - var(--side-w))); } to { transform: none; } }
+@keyframes biz-hold-open { from { transform: translateX(calc(var(--side-w) - 72px)); } to { transform: none; } }
+.biz-shell.anim.side-closed .biz-ch .biz-actions, .biz-shell.anim.side-closed .biz-ch1-acts > button { animation: biz-hold-close var(--slide) both; }
+.biz-shell.anim:not(.side-closed) .biz-ch .biz-actions, .biz-shell.anim:not(.side-closed) .biz-ch1-acts > button { animation: biz-hold-open var(--slide) both; }
+@media (prefers-reduced-motion: reduce) { .biz-shell.anim .biz-ch .biz-actions, .biz-shell.anim .biz-ch1-acts > button { animation: none; } }
