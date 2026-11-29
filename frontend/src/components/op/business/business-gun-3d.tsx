@@ -13,7 +13,7 @@ const PARTS: Part[] = [
   { k: "motor", label: "Motor and fan", anchor: [-1.0, 0.34, 0], offset: [-30, -120] },
   { k: "pcb", label: "Circuit board", anchor: [-0.74, -0.7, 0.17], offset: [-50, 120] },
   { k: "switch", label: "Switch", anchor: [-0.28, -0.6, 0.1], offset: [150, 30] },
-  { k: "cord", label: "Power cord", anchor: [0.6, -2.45, 1.17], offset: [150, -20] },
+  { k: "cord", label: "Power cord", anchor: [-0.5, -2.45, 0.95], offset: [170, 10] },
   { k: "housing", label: "Housing", anchor: [0.7, 0.55, 0.1], offset: [60, -90] },
 ];
 
@@ -123,10 +123,10 @@ export function BusinessGun3D({ after }: { after: boolean }) {
       add("pcb", new THREE.BoxGeometry(0.05, 0.78, 0.34).rotateZ(-0.17).translate(-0.76, -0.78, 0), part);
       for (const [y, h] of [[-0.5, 0.14], [-0.75, 0.22], [-1.02, 0.12]]) add("pcb", new THREE.BoxGeometry(0.09, h, 0.16).rotateZ(-0.17).translate(-0.7 + (y + 0.78) * 0.17, y, 0), part2);
       add("switch", new RoundedBoxGeometry(0.17, 0.36, 0.2, 3, 0.05).rotateZ(-0.17).translate(-0.33, -0.62, 0), part);
-      const cord = new THREE.CatmullRomCurve3(([[-1.45, -1.93, 0], [-1.75, -2.05, 0], [-1.85, -2.43, 0.35], [-1.0, -2.45, 1.05], [0.4, -2.45, 1.2], [1.5, -2.45, 0.9]] as const).map((p) => new THREE.Vector3(...p)));
+      const cord = new THREE.CatmullRomCurve3(([[-1.45, -1.93, 0], [-1.75, -2.05, 0], [-1.8, -2.4, 0.35], [-1.1, -2.45, 0.85], [-0.2, -2.45, 0.9], [0.3, -2.43, 0.62]] as const).map((p) => new THREE.Vector3(...p)));
       add("cord", new THREE.TubeGeometry(cord, 200, 0.045, 12), part);
       add("cord", new THREE.CylinderGeometry(0.07, 0.1, 0.28, 24).rotateZ(Math.PI / 2).translate(-1.55, -1.93, 0), part2);
-      add("cord", new RoundedBoxGeometry(0.32, 0.18, 0.24, 3, 0.04).translate(1.62, -2.41, 0.86), part2);
+      add("cord", new RoundedBoxGeometry(0.32, 0.18, 0.24, 3, 0.04).translate(0.42, -2.41, 0.56), part2);
 
       // Labels: built once, moved every frame.
       const NS = "http://www.w3.org/2000/svg";
@@ -180,10 +180,10 @@ export function BusinessGun3D({ after }: { after: boolean }) {
           pts.push(p);
         }
       });
-      // Centre on the body (the housing), not on the cord trailing below it,
-      // so the gun itself sits in the middle; the radius still covers all.
-      const body = new THREE.Box3().setFromObject(groups.housing).getCenter(new THREE.Vector3());
-      const sphere = new THREE.Sphere(body, Math.max(...pts.map((q) => q.distanceTo(body))));
+      // Centre on the middle of the whole gun (cord included) so it sits in
+      // the middle of the box; the radius covers every point.
+      const mid = new THREE.Box3().setFromPoints(pts).getCenter(new THREE.Vector3());
+      const sphere = new THREE.Sphere(mid, Math.max(...pts.map((q) => q.distanceTo(mid))));
       sphere.radius *= 1.02;
       ctl.target.copy(sphere.center);
       const resize = () => {
