@@ -82,6 +82,11 @@ const maxProjectionPasses = 4
 
 // prepare is the single gate every raw send passes through.
 func (rt *Runtime) prepare(ctx context.Context, req llm.Request) (prepared, error) {
+	owned, err := snapshotRequest(req)
+	if err != nil {
+		return prepared{}, err
+	}
+	req = owned
 	if rt.isProbe(ctx, req) {
 		return prepared{req: req}, nil
 	}
@@ -142,7 +147,11 @@ func (rt *Runtime) prepareCustomer(ctx context.Context, op *Operation, req llm.R
 	if fr, ok := op.frozen[d]; ok {
 		ns := scopeNamespace(op.ref.Scope)
 		op.mu.Unlock()
-		return prepared{req: fr.req, view: fr.view, op: op, ns: ns}, nil
+		out, err := snapshotRequest(fr.req)
+		if err != nil {
+			return prepared{}, err
+		}
+		return prepared{req: out, view: fr.view, op: op, ns: ns}, nil
 	}
 	sc, principal, purpose := op.ref.Scope, op.principal, op.purpose
 	op.mu.Unlock()
@@ -186,6 +195,10 @@ func (rt *Runtime) prepareCustomer(ctx context.Context, op *Operation, req llm.R
 	}); err != nil {
 		return prepared{}, err
 	}
+	retained, err := snapshotRequest(out)
+	if err != nil {
+		return prepared{}, err
+	}
 	op.setRef(prep.Context)
 	op.mu.Lock()
 	if op.frozen != nil {
@@ -193,7 +206,7 @@ func (rt *Runtime) prepareCustomer(ctx context.Context, op *Operation, req llm.R
 			delete(op.frozen, op.order[0])
 			op.order = op.order[1:]
 		}
-		op.frozen[d] = frozenRequest{req: out, view: prep.View}
+		op.frozen[d] = frozenRequest{req: retained, view: prep.View}
 		op.order = append(op.order, d)
 	}
 	op.mu.Unlock()

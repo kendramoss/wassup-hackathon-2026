@@ -192,7 +192,8 @@ func (w *rewriter) toolCall(c llm.ToolCall) (llm.ToolCall, error) {
 			return llm.ToolCall{}, err
 		}
 	}
-	out := c // ID, Name and Signature stay byte-exact
+	out := c // ID, Name and Signature stay byte-exact.
+	out.Signature = append([]byte(nil), c.Signature...)
 	if len(c.Args) > 0 {
 		args, err := w.rawJSON(c.Args)
 		if err != nil {
@@ -226,8 +227,7 @@ func encodeJSON(v any) ([]byte, error) {
 	return bytes.TrimRight(b.Bytes(), "\n"), nil
 }
 
-// rawJSON projects every string (and key) of a JSON document. If nothing
-// changes the original bytes are returned untouched.
+// rawJSON projects every string (and key) while preserving unchanged JSON bytes.
 func (w *rewriter) rawJSON(raw json.RawMessage) (json.RawMessage, error) {
 	v, err := decodeJSON(raw)
 	if err != nil {
@@ -238,7 +238,7 @@ func (w *rewriter) rawJSON(raw json.RawMessage) (json.RawMessage, error) {
 		return nil, err
 	}
 	if !changed {
-		return raw, nil
+		return append(json.RawMessage(nil), raw...), nil
 	}
 	b, err := encodeJSON(nv)
 	if err != nil {
@@ -297,23 +297,18 @@ func (w *rewriter) data(v any) (any, bool, error) {
 	return v, false, nil
 }
 
-// schemaMap projects a JSON schema given as a Go map and returns the original
-// map when nothing changed (its Go types are preserved exactly).
+// schemaMap projects a detached schema view without converting numeric types.
 func (w *rewriter) schemaMap(m map[string]any) (map[string]any, error) {
-	b, err := json.Marshal(m)
+	v, err := snapshotMap(m, true, &snapshotBudget{})
 	if err != nil {
-		return nil, errProtocol
-	}
-	v, err := decodeJSON(b)
-	if err != nil {
-		return nil, errProtocol
+		return nil, err
 	}
 	nv, changed, err := w.schema(v, "")
 	if err != nil {
 		return nil, err
 	}
 	if !changed {
-		return m, nil
+		return snapshotMap(m, false, &snapshotBudget{})
 	}
 	out, ok := nv.(map[string]any)
 	if !ok {
