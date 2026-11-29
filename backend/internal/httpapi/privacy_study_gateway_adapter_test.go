@@ -20,7 +20,6 @@ import (
 	"time"
 
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/llm"
-	readinessbudget "github.com/kendramoss/wassup-hackathon-2026/backend/internal/readiness/budget"
 	readinessgateway "github.com/kendramoss/wassup-hackathon-2026/backend/internal/readiness/gateway"
 )
 
@@ -45,21 +44,24 @@ type studyProgrammeCoordinator interface {
 	Incident(context.Context, studyReservation, int64, string) error
 }
 type studyWireAttempt struct {
-	ID                     string `json:"id"`
-	CellID                 string `json:"cell_id"`
-	ProgrammeReservationID string `json:"programme_reservation_id,omitempty"`
-	Status                 string `json:"status"`
-	ErrorClass             string `json:"error_class,omitempty"`
-	RequestBody            string `json:"request_body"`
-	ResponseBody           string `json:"response_body,omitempty"`
-	HTTPStatus             int    `json:"http_status,omitempty"`
-	InputTokens            int    `json:"input_tokens"`
-	OutputTokens           int    `json:"output_tokens"`
-	ReservedNanos          int64  `json:"reserved_nanos"`
-	CostNanos              int64  `json:"cost_nanos"`
-	ReportedCostNanos      *int64 `json:"reported_cost_nanos,omitempty"`
-	LatencyMS              int64  `json:"latency_ms"`
-	Sent                   bool   `json:"sent"`
+	ID                              string `json:"id"`
+	CellID                          string `json:"cell_id"`
+	ProgrammeReservationID          string `json:"programme_reservation_id,omitempty"`
+	Status                          string `json:"status"`
+	ErrorClass                      string `json:"error_class,omitempty"`
+	RequestBody                     string `json:"request_body"`
+	ResponseBody                    string `json:"response_body,omitempty"`
+	HTTPStatus                      int    `json:"http_status,omitempty"`
+	InputTokens                     int    `json:"input_tokens"`
+	OutputTokens                    int    `json:"output_tokens"`
+	ReservedNanos                   int64  `json:"reserved_nanos"`
+	ReservedInputTokens             int64  `json:"reserved_input_tokens"`
+	ReservedOutputAndThinkingTokens int64  `json:"reserved_output_and_thinking_tokens"`
+	RequestedOutputTokens           int    `json:"requested_output_tokens"`
+	CostNanos                       int64  `json:"cost_nanos"`
+	ReportedCostNanos               *int64 `json:"reported_cost_nanos,omitempty"`
+	LatencyMS                       int64  `json:"latency_ms"`
+	Sent                            bool   `json:"sent"`
 }
 type studyGatewayConfig struct {
 	BaseURL, Key, Model                              string
@@ -67,6 +69,7 @@ type studyGatewayConfig struct {
 	Coordinator                                      studyProgrammeCoordinator
 	AllowLoopback                                    bool
 	MaxInputTokens, MaxOutputTokens, MaxCellAttempts int
+	BillingMaxInputTokens, BillingMaxOutputTokens    int
 	InputNanosPerMillion, OutputNanosPerMillion      int64
 	Capture                                          func(studyWireAttempt) error
 }
@@ -102,9 +105,13 @@ func newStudyGateway(c studyGatewayConfig) (*studyGateway, error) {
 	if !c.AllowLoopback || !loop || u.Scheme != "http" {
 		return nil, errStudyCoordinatorUnavailable
 	}
-	if c.Key == "" || strings.ContainsAny(c.Key, "\r\n\x00 ") || c.Model == "" || c.Capture == nil || len(c.AllowedResolved) == 0 || c.MaxInputTokens <= 0 || c.MaxInputTokens > 1_000_000 || c.MaxOutputTokens <= 0 || c.MaxOutputTokens > 32768 || c.MaxCellAttempts <= 0 || c.MaxCellAttempts > 64 || c.InputNanosPerMillion <= 0 || c.OutputNanosPerMillion <= 0 || c.InputNanosPerMillion > 1_000_000_000_000 || c.OutputNanosPerMillion > 1_000_000_000_000 {
+	if c.Key == "" || strings.ContainsAny(c.Key, "\r\n\x00 ") || c.Model == "" || c.Capture == nil || len(c.AllowedResolved) == 0 || c.MaxInputTokens <= 0 || c.MaxInputTokens > 1_048_576 || c.MaxOutputTokens <= 0 || c.MaxOutputTokens > 32768 || c.MaxCellAttempts <= 0 || c.MaxCellAttempts > 64 || c.InputNanosPerMillion <= 0 || c.OutputNanosPerMillion <= 0 || c.InputNanosPerMillion > 1_000_000_000_000 || c.OutputNanosPerMillion > 1_000_000_000_000 {
 		return nil, errStudyGateway
 	}
+	if (c.BillingMaxInputTokens != 0 || c.BillingMaxOutputTokens != 0) && (c.BillingMaxInputTokens < c.MaxInputTokens || c.BillingMaxOutputTokens < c.MaxOutputTokens || c.BillingMaxInputTokens > 1_048_576 || c.BillingMaxOutputTokens > 1_048_576) {
+		return nil, errStudyGateway
+	}
+	c.AllowedResolved = append([]string(nil), c.AllowedResolved...)
 	tr := &http.Transport{Proxy: nil, DisableKeepAlives: true, ForceAttemptHTTP2: false, TLSNextProto: map[string]func(string, *tls.Conn) http.RoundTripper{}, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}}
 	return &studyGateway{cfg: c, endpoint: strings.TrimRight(c.BaseURL, "/") + "/v1/chat/completions", host: u.Hostname(), attempts: map[string]int{}, client: &http.Client{Transport: tr, Timeout: 120 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
 }
@@ -160,6 +167,13 @@ func studyUsageCost(input, output, inputPrice, outputPrice int64) (int64, bool) 
 	}
 	return total.Int64(), total.IsInt64() && total.Sign() >= 0
 }
+
+type studyGatewayTimeout struct{}
+
+func (studyGatewayTimeout) Error() string   { return errStudyGateway.Error() }
+func (studyGatewayTimeout) Timeout() bool   { return true }
+func (studyGatewayTimeout) Temporary() bool { return true }
+
 func (g *studyGateway) latch() { g.mu.Lock(); g.halted = true; g.mu.Unlock() }
 func (g *studyGateway) Generate(ctx context.Context, req llm.Request) (response llm.Response, retErr error) {
 	cell, _ := ctx.Value(studyCellKey{}).(string)
@@ -204,8 +218,13 @@ func (g *studyGateway) Generate(ctx context.Context, req llm.Request) (response 
 	cost := func(in, out int64) int64 {
 		return (in*g.cfg.InputNanosPerMillion+999999)/1_000_000 + (out*g.cfg.OutputNanosPerMillion+999999)/1_000_000
 	}
-	worst := cost(upper, int64(req.MaxOutputTokens)) + 1_000_000
-	reservation, e := g.cfg.Coordinator.Reserve(ctx, studyReserveRequest{ID: id, CellID: cell, WorstNanos: worst, InputUpper: upper, MaxOutput: int64(req.MaxOutputTokens)})
+	billedInput, billedOutput := upper, int64(req.MaxOutputTokens)
+	if g.cfg.BillingMaxInputTokens > 0 {
+		billedInput = int64(g.cfg.BillingMaxInputTokens)
+		billedOutput = int64(g.cfg.BillingMaxOutputTokens)
+	}
+	worst := cost(billedInput, billedOutput) + 1_000_000
+	reservation, e := g.cfg.Coordinator.Reserve(ctx, studyReserveRequest{ID: id, CellID: cell, WorstNanos: worst, InputUpper: billedInput, MaxOutput: billedOutput})
 	if e != nil {
 		return response, errStudyGateway
 	}
@@ -213,7 +232,7 @@ func (g *studyGateway) Generate(ctx context.Context, req llm.Request) (response 
 		g.latch()
 		return response, errStudyGateway
 	}
-	a := studyWireAttempt{ID: id, CellID: cell, ProgrammeReservationID: reservation.LedgerID, Status: "error", RequestBody: g.scrub(string(body)), ReservedNanos: worst, CostNanos: worst}
+	a := studyWireAttempt{ID: id, CellID: cell, ProgrammeReservationID: reservation.LedgerID, Status: "error", RequestBody: g.scrub(string(body)), ReservedNanos: worst, CostNanos: worst, ReservedInputTokens: billedInput, ReservedOutputAndThinkingTokens: billedOutput, RequestedOutputTokens: req.MaxOutputTokens}
 	started := time.Now()
 	incidentReason := ""
 	defer func() {
@@ -263,12 +282,17 @@ func (g *studyGateway) Generate(ctx context.Context, req llm.Request) (response 
 	r, e := g.client.Do(hr)
 	if e != nil {
 		a.ErrorClass = "transport_unknown"
+		var timed net.Error
+		if ctx.Err() == nil && errors.As(e, &timed) && timed.Timeout() {
+			a.ErrorClass = "transport_timeout"
+			return response, studyGatewayTimeout{}
+		}
 		return response, errStudyGateway
 	}
 	defer r.Body.Close()
 	a.HTTPStatus = r.StatusCode
 	if reported := r.Header.Get("X-Litellm-Response-Cost"); reported != "" {
-		value, err := readinessbudget.ParseDecimalNanos(reported, 9)
+		value, err := studyReportedCostNanos(reported)
 		if err != nil || value < 0 {
 			a.ErrorClass = "billing_metadata_invalid"
 			incidentReason = a.ErrorClass
@@ -291,7 +315,7 @@ func (g *studyGateway) Generate(ctx context.Context, req llm.Request) (response 
 	}
 	if r.StatusCode/100 != 2 {
 		a.ErrorClass = "provider_http_error"
-		return response, errStudyGateway
+		return response, &llm.APIError{Provider: "litellm-study", StatusCode: r.StatusCode}
 	}
 	var out struct {
 		Model   string `json:"model"`
@@ -353,7 +377,7 @@ func (g *studyGateway) Generate(ctx context.Context, req llm.Request) (response 
 	if a.ReportedCostNanos != nil && *a.ReportedCostNanos > actual {
 		actual = *a.ReportedCostNanos
 	}
-	if !costOK || int64(a.InputTokens) > upper || a.OutputTokens > req.MaxOutputTokens {
+	if !costOK || int64(a.InputTokens) > billedInput || int64(a.OutputTokens) > billedOutput {
 		a.ErrorClass = "token_bound_exceeded"
 		incidentReason = a.ErrorClass
 		if costOK && actual > worst {

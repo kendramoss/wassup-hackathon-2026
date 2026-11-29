@@ -3,6 +3,7 @@
 import datetime
 import decimal
 import hashlib
+import importlib.util
 import json
 import pathlib
 import re
@@ -46,7 +47,7 @@ def _source_path(path):
     if path.startswith('backend/'):
         return True
     return path.startswith('eval/privacy/') and (p.suffix=='.py' or path in (
-        'eval/privacy/protocol.json','eval/privacy/sources.json','eval/privacy/FREEZE.sha256','eval/privacy/supplement-execution.json',
+        'eval/privacy/protocol.json','eval/privacy/sources.json','eval/privacy/FREEZE.sha256','eval/privacy/supplement-execution.json','eval/privacy/live-profile.json',
         'eval/privacy/supplemental-v1/FREEZE.sha256','eval/privacy/supplemental-v1/cases.jsonl','eval/privacy/supplemental-v1/manifest.json'))
 
 
@@ -139,6 +140,11 @@ def _timestamp(value):
 
 
 def plan_cost_bound(proof,*,now,ends_by,max_raw_attempts,input_upper,max_output):
+    if isinstance(proof,dict) and proof.get('schema_version')==2:
+        spec=importlib.util.spec_from_file_location('absolute_pricing',pathlib.Path(__file__).resolve().parent/'absolute_pricing.py')
+        module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+        return module.absolute_plan_cost_bound(proof,now=now,ends_by=ends_by,max_raw_attempts=max_raw_attempts,
+                                               input_upper=input_upper,max_output=max_output,timestamp=_timestamp)
     if not isinstance(proof,dict) or set(proof)!=_PRICE_KEYS or proof.get('schema_version')!=1:
         raise ValueError('complete closed pricing proof required')
     if not isinstance(proof.get('model'),str) or not re.fullmatch(r'[A-Za-z0-9_./-]{1,160}',proof['model']):
