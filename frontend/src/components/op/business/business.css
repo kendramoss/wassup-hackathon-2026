@@ -308,7 +308,7 @@
 
 /* Chapters 1 and 3: the 3D heat gun (business-gun-3d.tsx) */
 .biz-gun3d { position: relative; width: 100%; aspect-ratio: 5 / 4; max-height: 62vh; }
-.biz-gun3d-canvas { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%) translate(var(--gx, 0px), var(--gy, 0px)) scale(var(--gs, 1)); display: block; outline: none; }
+.biz-gun3d-canvas { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: block; outline: none; }
 .biz-gun3d-canvas { cursor: grab; } .biz-gun3d-canvas:active { cursor: grabbing; }
 .biz-gun3d-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
 .biz-gun3d-label { position: absolute; left: 0; top: 0; pointer-events: none; background: var(--sheet); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px 7px; font-size: 12px; color: var(--dim); white-space: nowrap; box-shadow: 0 1px 2px var(--hair-soft); }
@@ -489,7 +489,6 @@
 
 /* The gun scooches and resizes with the side panel (same 600 ms curve) */
 .biz-gun3d-labs { position: absolute; inset: 0; pointer-events: none; }
-.biz-gun3d.gliding .biz-gun3d-canvas { transition: transform 600ms cubic-bezier(0.65, 0, 0.35, 1); }
 @media (prefers-reduced-motion: reduce) { .biz-gun3d.gliding .biz-gun3d-canvas { transition: none; } }
 /* Chapter 5 (canvas 5C): two official decisions, one in front of the other */
 .biz-decisions { position: relative; height: 470px; }
