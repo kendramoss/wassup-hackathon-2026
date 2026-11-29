@@ -8,15 +8,11 @@
 # About 30 engine and 30 router calls, roughly $0.30 a run.
 name: Eval slice
 
+# Manual only (#994). It used to run on every push to main under engine,
+# router, clarify or verifier, which spent Vertex calls outside the
+# gateway-only experiment policy. Run it by hand when a live check is needed.
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - 'backend/internal/engine/**'
-      - 'backend/internal/router/**'
-      - 'backend/internal/clarify/**'
-      - 'backend/internal/verifier/**'
 
 # One run at a time; a newer push supersedes a queued one.
 concurrency:
