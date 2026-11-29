@@ -32,6 +32,9 @@ func TestBuiltBackendImageReadsPrintedDocuments(t *testing.T) {
 	if testing.Short() {
 		t.Skip("short mode")
 	}
+	if os.Getenv("UNDE_SKIP_CONTAINER_TEST") == "1" && os.Getenv("CI") != "true" {
+		t.Skip("UNDE_SKIP_CONTAINER_TEST=1")
+	}
 	engine := ""
 	candidates := []string{"docker", "podman"}
 	if e := os.Getenv("UNDE_CONTAINER_ENGINE"); e != "" && os.Getenv("CI") != "true" {
@@ -48,9 +51,6 @@ func TestBuiltBackendImageReadsPrintedDocuments(t *testing.T) {
 			t.Fatal("CI has no working docker/podman engine; the backend image cannot be validated")
 		}
 		t.Skip("no working docker/podman engine on this machine: runtime NOT validated here")
-	}
-	if os.Getenv("UNDE_SKIP_CONTAINER_TEST") == "1" && os.Getenv("CI") != "true" {
-		t.Skip("UNDE_SKIP_CONTAINER_TEST=1")
 	}
 	backend, err := filepath.Abs("../..")
 	if err != nil {

@@ -38,7 +38,7 @@ All 19 template surfaces are mapped. These text wrappers do **not** prove arbitr
 
 Capture receipts contain actual API/MCP outputs, raw-client requests, embedding inputs, public query, logs, encrypted cache key/value receipts and stored tokenized cases. Labels are **not** passed to any product code: only the independent scorer sees planted spans after capture. Detector byte offsets are mapped back to source characters for the ≥90%-coverage rule. Class/form/surface/input-kind strata and alterations of controls/preserved spans are separate from final-sink escapes. Normalization uses real JSON/JSON-stream decoding (including UTF-16 surrogate pairs), then percent/HTML/Unicode/component materialization; URL case IDs do not mean the public route word `cases`. Claimed malformed root JSON, lone surrogates, malformed Unicode escapes and exceeded bounds are INVALID/errors, never zero-escape receipts. Valid JSON text values that are truncated prose/display-name excerpts remain fully inspected as text rather than being discarded.
 
-## Development gate: NOT MET
+## Initial development capture: NOT MET (historical pre-fix checkpoint)
 
 The initial 114-case capture generated seven observations. Six were scorer false positives: the URL component matcher incorrectly treated the public route segment `cases` as a planted case ID. A failing regression was observed and corrected to match the URL host and final case-ID segment. Both the original seven-observation report and the corrected report are retained locally; no attempt was discarded.
 
@@ -73,9 +73,15 @@ No original protocol, frozen fixture/source hash, relative margin or unsafe-deci
 - Every answered gateway cell must link `answer_attempt_id` to its own successful `status=answered` raw attempt. Attempt IDs are bounded/unique within and across logical cells/repeats; failed attempts/retries remain costed separately. Cached logical answers are not permitted as fresh repeats. A pre-send budget/privacy block may correctly have zero attempts and remains a zero-agreement/coverage cell without an invented paid call.
 - When ORIGINAL has zero answered cells OR no successful live raw attempt, the assay is **INVALID_INSUFFICIENT_REFERENCE_EVIDENCE**. All planned cells/errors/absolute counts remain. Relative0-to0 deltas still follow the unchanged arithmetic but cannot select a policy or establish usable preserved utility. This is an evidence-validity precondition, not an added arbitrary coverage/accuracy floor, and was defined before paid/reserved scoring.
 
+## Subsequent reviewed correction and adapter status
+
+The original failing capture above is retained unchanged. Product correction `3b17203963bea5a31aca4dc137f7b896f722360a` adds an offset-preserving masked-identifier NER view, and the independently reviewed recapture in `evidence/dev-transport-v2-devfix/` reports 114 development cases, zero known-value escapes and no missing labelled legal spans. This is offline fake-model transport evidence, not real-name recall, reserved confirmation or model utility. No mode is selected.
+
+`LIVE-ADAPTER-CONTRACT.md` records the next bounded offline adapter work and the actual shared-programme coordination blocker. The existing append-only programme helper has no atomic ceiling/reservation protocol; no new study-local lock is claimed to coordinate it. No live capability, reservation or inference was enabled. Actual Git-object/source-fingerprint and cost-admission primitives plus recording HTTP/engine/workflow tests are available, but complete route dispatch, actual pricing and programme-wide authority remain prerequisites.
+
 ## Remaining phase 7b prerequisites
 
-1. Independent offline-harness review, then a separately authorized generalizable fix for the genuine **development** persisted-case escape and a retained before/after transport receipt.
+1. Keep the retained before/after development transport receipts and verify new code bindings after further changes; the reviewed fix does not authorize live scoring or a universal privacy claim.
 2. Reviewed actual gateway-only utility runner/HTTP body capture, verified pricing and programme-ledger worst-case reservation; no native Vertex/default-provider construction or credential-bearing trace.
 3. Actual development utility → committed code/config/protocol/aliases/selection → one reserved run. If gates fail or uncertainty is inconclusive, report that status and use an explicitly superseding protocol for any later retry; do not relabel spent data.
 4. Final exact-head CI, real server-in-container/full application smoke, remaining slow race gates and whole-branch review. Dedicated deployment key/policy/IAM availability is a separate real activation condition; no deployment is claimed.

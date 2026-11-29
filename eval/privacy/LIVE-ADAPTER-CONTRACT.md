@@ -1,0 +1,52 @@
+# Privacy study adapter: blocked live authority, tested offline boundary
+
+**No inference is authorized by this adapter.** `study_driver.py live` still refuses, and `study_admission.authorize_live` refuses even if a caller supplies boolean approval or a copied balance. The Go recording factory accepts only explicitly enabled HTTP loopback and a supplied coordinator interface; a non-loopback configuration refuses. No gateway credential loader or real programme coordinator is implemented here.
+
+## Actual programme coordination blocker
+
+The existing programme helper supports `total` (sum existing JSONL entries) and `add` (append a USD row). Inspection found no lock, ceiling check, reservation or settlement protocol. Its current reported spend was **394.5105 USD** when this implementation started. That reading is not a reservation or future allowance.
+
+A new study-local lock cannot coordinate other writers that continue using that helper. This implementation neither modifies the helper/ledger nor claims exclusive programme ownership. Before a live adapter can be admitted, the coordinator must establish an authorized programme-wide writer protocol that covers legacy writers, including atomic worst-case reservation, ownership, concurrent processes, interrupted/uncertain attempts, settlement/release and the cumulative 1,000 USD cap. The parent has been notified; no funds, credentials, provider settings or billing configuration were changed.
+
+`studyProgrammeCoordinator` is only an injection interface. `recordingProgramme` is explicitly a mutex-protected unit-test fake, **not** evidence that real programme writers coordinate. No recorded boolean, claimed commit hash or `calls_authorized` field creates that authority.
+
+## Implemented offline adapter boundaries
+
+- `privacy_study_gateway_adapter_test.go` is test-only and not linked into `/server`. It uses the actual `llm.LiteLLM.RequestBody` serializer with gateway cache bypass, fixed temperature/seed, no original media or unproven signatures, bounded input/output and raw attempts.
+- One reservation precedes one HTTP attempt. Requests have no replay body, no redirects, no environment proxy and no HTTP/2 retry. The recording client only accepts literal loopback/test endpoints; all actual model requests remain unavailable.
+- Receipts contain body data, status, usage including hidden reasoning, latency, reservation and charge/linkage. They never include auth headers or operational endpoint configuration. Fixed errors and credential/endpoint scrubbing prevent backend failure text from becoming a receipt. Missing/invalid responses and ambiguous timeout/transport outcomes retain worst-case charges. Invalid/over-reservation billing metadata, resolved-model/token bounds, receipt or settlement failures halt the adapter. No cached response is counted as a fresh repeat.
+- `privacy_study_utility_adapter_test.go` calls the actual general origin engine using identical supplied legal options across original/automatic/stronger conditions. The protected conditions use authenticated HTTP, current workflow/compiler/raw guard, persisted case and both actual MCP channels. The original condition is a test-only public/synthetic direct-engine reference, not a product exemption. The driver is responsible for applying its existing label-independent `mode_input` before this helper.
+- Recording tests enforce preceding-date and own-ruling exclusion, protected-party minimization, useful country/precedent retention, nine fresh recording HTTP cells, actual Go triage and independent paired scorer integration. The resulting receipts are always `offline_fake_not_model_accuracy`, so they cannot select a policy. No expected-origin label is passed to the engine.
+
+The engine recording helper is not yet an executable 540/2,160-cell live utility runner. It uses synthetic fixture options, not a claim that a real alias/pricing/configuration was verified. Router/specialist parity, full corpus construction and supplemental route dispatch still require explicit runner integration and review before those routes may be scored.
+
+## Git and cost admission primitives
+
+`study_admission.py` verifies actual Git commit objects, ancestry, a clean checkout, relevant source-tree fingerprints and exact committed JSON selection blobs. A data-only descendant can retain a fixed source checkpoint. Changed source, dirty files, forged/tree objects, missing selection paths, path traversal, hash changes and self-referential selection commits refuse. The committed-selection reader authenticates bytes/history; it is **not by itself** proof that the selection's scientific claims or shared reservations are valid. The reviewed scorer/selection contract must also be applied to the actual bound development receipts.
+
+Pricing validation is a closed schema with alias/resolved model IDs, finite positive exact decimal worst-tier prices, output/reasoning enforcement, a verified interval covering the entire run and sanitized source hashes. It stores no operational gateway location. `plan_cost_bound` computes all 540 development + 2,160 reserved + 162 supplemental logical cells, multiplied by an explicit raw-attempt bound, conservatively rounding each token charge up to nano-USD plus a per-attempt reserve margin. Its result is always `UNRESERVED_NOT_AUTHORIZED`.
+
+The prices in unit tests are synthetic. No actual model price, affordable complete-study allowance or globally reserved funds are established. A later verified pricing proof and actual route-specific raw-call bound must support the whole plan; reducing cases/repeats silently is not permitted.
+
+## Supplemental dispatch contract: still not executed
+
+The immutable 18-row `supplemental-v1` freeze remains unchanged. Only public/synthetic source and contract metadata have been inspected; no reserved privacy data or model scoring occurred.
+
+| Route | Frozen endpoint/workflow | Required before live execution |
+|---|---|---|
+| Japan | `POST /v1/cases/predict`, dated facts + Japan input | Same actual Japan engine/caller/guard in every mode; preserve criteria and typed missingness |
+| Pharma | `POST /v1/cases/predict` | Actual pharma routing/prompt; report source origin/paragraph agreement separately |
+| Textile | `POST /v1/cases/predict` | Actual textile routing/prompt; preserve materials/process order |
+| Part 102 | `POST /v1/cases/predict` | Actual Part 102 rules/schema; preserve HTS/edition and report source rule |
+| Planner | saved case → plan | Bound source/independent leases and actual verifier/planner calls; every raw attempt included |
+| Chat | saved case → ask | Actual agent/tool turns and protected output; no invented expected answer |
+| MCP source | upload → predict → get → plan → ask | Authenticated source reference, both channels, no human capability |
+| Media | multipart source → extract → predict | Actual local OCR, explicit unreadable coverage and no original provider bytes |
+
+These adapters are not all implemented by the general-engine recording test. Unsupported/missing route dispatch must refuse, never fall through to a generic answered row. Three specialist examples and one printed media layout are compatibility checks, not a new independent legal-accuracy study.
+
+## Local test safety and remaining gates
+
+The local `UNDE_SKIP_CONTAINER_TEST=1` check now occurs before any engine discovery/probe. A subprocess test puts only fake engine executables on PATH and proves local skip invokes none; a separate subprocess proves `CI=true` cannot use the local skip. No real engine was invoked for those tests. Remaining Linux image/server validation uses existing CI only.
+
+Before inference: resolve real programme coordination, integrate/review the actual gateway and complete route runner, verify actual pricing/maximum calls, bind exact code/config/aliases/protocol and authorize the paid phase. Run development utility first, then commit the actual supported selection before opening/scoring any reserved input. Preserve every attempted/error/blocked cell and prior observation. Final exact-head CI, server-in-container/application smoke, remaining race gates, whole-branch review and real deployment-key/policy activation remain distinct requirements.
