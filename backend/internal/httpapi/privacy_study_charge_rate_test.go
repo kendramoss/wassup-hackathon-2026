@@ -207,3 +207,36 @@ func TestPrivacyGatewayAdmittedConstructionRequiresExplicitChargePair(t *testing
 		t.Fatalf("explicit pair refused: %v", err)
 	}
 }
+
+func TestPrivacyGatewaySettleFailureReceiptKeepsReserveAndEvidence(t *testing.T) {
+	m, b := splitRateGateway(t, "0.01", chargeUsageBody)
+	b.failSettle = true
+	if _, err := m.Generate(studyCellContext(context.Background(), "U-D-charge/original/0"), studyRequest()); err == nil {
+		t.Fatal("settlement failure accepted")
+	}
+	a, fields := receiptFields(t, m)
+	if a.Status != "error" || a.ErrorClass != "settlement_failed" || a.CostNanos != a.ReservedNanos || fields["charge_basis"] != "reserve_bound_uncertain" {
+		t.Fatalf("unsettled receipt claims a booked estimate/bill: %+v %v", a, fields)
+	}
+	if a.ReportedCostNanos == nil || *a.ReportedCostNanos != 10_000_000 || fields["estimated_usage_nanos"] != float64(7_575_000) || len(b.reserved) != 1 {
+		t.Fatalf("evidence lost or reservation released: %+v", a)
+	}
+	if _, err := m.Generate(studyCellContext(context.Background(), "U-D-charge/original/1"), studyRequest()); err == nil {
+		t.Fatal("latch not retained")
+	}
+}
+
+func TestPrivacyGatewayIncidentFailureReceiptKeepsKnownHigherCharge(t *testing.T) {
+	m, b := splitRateGateway(t, "0.5", chargeUsageBody)
+	b.failSettle = true
+	if _, err := m.Generate(studyCellContext(context.Background(), "U-D-charge/original/0"), studyRequest()); err == nil {
+		t.Fatal("incident failure accepted")
+	}
+	a, fields := receiptFields(t, m)
+	if a.Status != "error" || a.ErrorClass != "settlement_failed" || a.CostNanos != 500_000_000 || fields["charge_basis"] != "reserve_bound_uncertain" {
+		t.Fatalf("known higher charge lowered or ledger completion claimed: %+v %v", a, fields)
+	}
+	if a.ReportedCostNanos == nil || *a.ReportedCostNanos != 500_000_000 || len(b.reserved) != 1 {
+		t.Fatalf("evidence lost or reservation released: %+v", a)
+	}
+}

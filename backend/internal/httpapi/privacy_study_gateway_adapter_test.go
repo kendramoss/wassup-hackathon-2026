@@ -288,6 +288,10 @@ func (g *studyGateway) Generate(ctx context.Context, req llm.Request) (response 
 			g.latch()
 			a.Status = "error"
 			a.ErrorClass = "settlement_failed"
+			if a.CostNanos < worst {
+				a.CostNanos = worst
+			}
+			a.ChargeBasis = studyBasisReserveUncertain
 			retErr = errStudyGateway
 		}
 		g.captureMu.Lock()
