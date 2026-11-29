@@ -331,7 +331,8 @@
 #ch1 { grid-template-columns: minmax(0, 3fr) minmax(0, 7fr); }
 #ch1 .biz-text { grid-column: 1; }
 #ch1 .biz-visual { grid-column: 2; }
-#ch1 .biz-gun3d { aspect-ratio: 4 / 3; max-height: 76vh; }
+#ch1 .biz-gun3d { aspect-ratio: auto; height: min(78vh, calc(100vh - 67px - 128px)); }
+#ch1 .biz-visual { align-self: center; }
 
 /* Side panel accuracy: an accordion, "Accuracy 96% >"; the % grows when open */
 .biz-proof summary { list-style: none; display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; }

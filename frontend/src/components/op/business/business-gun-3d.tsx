@@ -180,7 +180,10 @@ export function BusinessGun3D({ after }: { after: boolean }) {
           pts.push(p);
         }
       });
-      const sphere = new THREE.Sphere().setFromPoints(pts);
+      // Centre on the body (the housing), not on the cord trailing below it,
+      // so the gun itself sits in the middle; the radius still covers all.
+      const body = new THREE.Box3().setFromObject(groups.housing).getCenter(new THREE.Vector3());
+      const sphere = new THREE.Sphere(body, Math.max(...pts.map((q) => q.distanceTo(body))));
       sphere.radius *= 1.02;
       ctl.target.copy(sphere.center);
       const resize = () => {
