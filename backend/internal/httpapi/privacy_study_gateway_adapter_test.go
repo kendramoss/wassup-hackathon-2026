@@ -24,8 +24,7 @@ import (
 	readinessgateway "github.com/kendramoss/wassup-hackathon-2026/backend/internal/readiness/gateway"
 )
 
-// This adapter is compiled only into tests. Real programme coordination is not
-// established by the legacy append-only spend helper; no live constructor is enabled.
+// Test-only recording adapter. No live constructor is enabled.
 var errStudyCoordinatorUnavailable = errors.New("privacy study: verified shared programme coordinator unavailable")
 var errStudyGateway = errors.New("privacy study: gateway attempt refused or failed")
 
@@ -77,6 +76,7 @@ type studyGateway struct {
 	host           string
 	client         *http.Client
 	mu             sync.Mutex
+	captureMu      sync.Mutex
 	attempts       map[string]int
 	halted         bool
 	captureForTest *[]studyWireAttempt
@@ -232,7 +232,10 @@ func (g *studyGateway) Generate(ctx context.Context, req llm.Request) (response 
 			a.ErrorClass = "settlement_failed"
 			retErr = errStudyGateway
 		}
-		if e := g.cfg.Capture(a); e != nil {
+		g.captureMu.Lock()
+		captureErr := g.cfg.Capture(a)
+		g.captureMu.Unlock()
+		if captureErr != nil {
 			g.latch()
 			retErr = errStudyGateway
 		}

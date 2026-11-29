@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "adapter_id": "supplement-compat-v2-semantic-core-baseline",
+  "evidence_scope": "supplemental_compatibility_not_main_utility_population",
+  "frozen_inventory": "supplemental-v1/FREEZE.sha256",
+  "logical_cells": 162,
+  "original": "same_semantic_core_public_synthetic_input_no_product_privacy_bypass",
+  "protected": "actual_authenticated_upload_opaque_source_http_mcp_compiler_guard",
+  "media_input": "same_sha_bound_actual_native_ocr_text_in_all_modes_never_original_pixels",
+  "mode_invariant": "same_inputs_dates_retrieval_models_legal_options_except_intended_minimization",
+  "latency": {
+    "raw_core": "sum_actual_recorded_model_attempt_latency_separately",
+    "protected_application": "full_workflow_wall_latency_separate_not_causally_paired_to_original"
+  },
+  "blocked_or_unreadable": "retained_error_zero_coverage_not_synthetic_answer",
+  "selection": "never_pool_with_main_utility_or_select_mode_from_supplement",
+  "run_binding": "exact_code_config_protocol_adapter_and_contract_sha256_before_paid_scoring",
+  "current_execution": "offline_recording_only_live_factory_disabled"
+}

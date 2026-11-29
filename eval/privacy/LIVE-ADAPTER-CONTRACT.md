@@ -18,7 +18,7 @@ Historically the helper supported only uncoordinated sum/append. Under the user'
 - `privacy_study_utility_adapter_test.go` calls the actual general origin engine using identical supplied legal options across original/automatic/stronger conditions. The protected conditions use authenticated HTTP, current workflow/compiler/raw guard, persisted case and both actual MCP channels. The original condition is a test-only public/synthetic direct-engine reference, not a product exemption. The driver is responsible for applying its existing label-independent `mode_input` before this helper.
 - Recording tests enforce preceding-date and own-ruling exclusion, protected-party minimization, useful country/precedent retention, nine fresh recording HTTP cells, actual Go triage and independent paired scorer integration. The resulting receipts are always `offline_fake_not_model_accuracy`, so they cannot select a policy. No expected-origin label is passed to the engine.
 
-The engine recording helper is not yet an executable 540/2,160-cell live utility runner. It uses synthetic fixture options, not a claim that a real alias/pricing/configuration was verified. Router/specialist parity, full corpus construction and supplemental route dispatch still require explicit runner integration and review before those routes may be scored.
+The engine recording helper is not yet an executable 540/2,160-cell live utility runner. It uses synthetic fixture options, not a claim that a real alias/pricing/configuration was verified. Supplemental dispatch now has actual public-corpus specialists and workflow/native-OCR recording implementations. Complete executable live-runner integration, a frozen real profile and independent review are still required before scoring. Known-regime routing in these compatibility recordings is not router accuracy.
 
 ## Git and cost admission primitives
 
@@ -28,7 +28,7 @@ Pricing validation is a closed schema with alias/resolved model IDs, finite posi
 
 The prices in unit tests are synthetic. No actual model price, affordable complete-study allowance or globally reserved funds are established. A later verified pricing proof and actual route-specific raw-call bound must support the whole plan; reducing cases/repeats silently is not permitted.
 
-## Supplemental dispatch contract: still not executed
+## Supplemental dispatch: actual offline boundaries, not model utility
 
 The immutable 18-row `supplemental-v1` freeze remains unchanged. Only public/synthetic source and contract metadata have been inspected; no reserved privacy data or model scoring occurred.
 
@@ -43,7 +43,9 @@ The immutable 18-row `supplemental-v1` freeze remains unchanged. Only public/syn
 | MCP source | upload → predict → get → plan → ask | Authenticated source reference, both channels, no human capability |
 | Media | multipart source → extract → predict | Actual local OCR, explicit unreadable coverage and no original provider bytes |
 
-These adapters are not all implemented by the general-engine recording test. Unsupported/missing route dispatch must refuse, never fall through to a generic answered row. Three specialist examples and one printed media layout are compatibility checks, not a new independent legal-accuracy study.
+All 18 frozen entries now dispatch through their real specialty or workflow: Japan/pharma/textile/Part102 public-corpus engines; actual planner/verifier and case-agent tool turns; authenticated upload→MCP predict/get/plan→REST ask; actual native OCR→source upload→extract→predict. Upright PNG/WebP are exercised; rotated WebP remains a typed unreadable zero-call coverage loss, not a successful synthetic substitute. Unsupported routes refuse, never fall through to a generic answered row. Concurrent raw-attempt captures are serialized independently of the parallel model calls.
+
+The pre-paid `supplement-execution.json` contract binds the controller-approved transport distinction: ORIGINAL is a public/synthetic semantic-core baseline using the same inputs/date/retrieval/model/legal options; protected modes use actual authenticated opaque-source HTTP/MCP paths. All media modes use the SAME hash-bound native OCR text; no original pixels/PDFs are sent as a baseline. Full protected application latency is separate from raw model/core attempt latency, not a clean paired total-latency effect. Supplemental cases are compatibility evidence, never pooled with the main utility population or used posthoc for mode selection. Their real profile/config/contract hashes must be frozen before actual paid scoring. Current recording settings and fake answers do not establish deployed model utility or a reviewed paid profile.
 
 ## Local test safety and remaining gates
 
