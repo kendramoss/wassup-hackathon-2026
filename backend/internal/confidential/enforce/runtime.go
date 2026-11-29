@@ -176,7 +176,7 @@ func (rt *Runtime) BindCompiled(ctx context.Context, p confidential.Principal, p
 }
 
 func (rt *Runtime) bind(ctx context.Context, p confidential.Principal, purpose confidential.Purpose, ref confidential.ContextRef, l confidential.Lease) (context.Context, *Operation) {
-	op := &Operation{rt: rt, principal: p, purpose: purpose, ref: ref, leaseID: l.ID, expires: l.Expires, checkedAt: rt.now(), frozen: map[[32]byte]frozenRequest{}}
+	op := &Operation{rt: rt, releaseContext: context.WithoutCancel(ctx), principal: p, purpose: purpose, ref: ref, leaseID: l.ID, expires: l.Expires, checkedAt: rt.now(), frozen: map[[32]byte]frozenRequest{}}
 	return context.WithValue(ctx, opKey{}, opCtx{op}), op
 }
 

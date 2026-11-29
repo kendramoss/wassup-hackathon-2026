@@ -469,7 +469,14 @@ func (s *Service) ReleaseLease(ctx context.Context, p Principal, leaseID string)
 	if l.Subject != p.Subject {
 		return ErrDenied
 	}
-	if err := s.authorize(ctx, p, l.Scope, l.Purpose); err != nil {
+	if releaser, ok := s.cfg.Authorizer.(LeaseReleaseAuthorizer); ok {
+		if err := releaser.AuthorizeLeaseRelease(ctx, p, l.Scope, l.Purpose); err != nil {
+			if errors.Is(err, ErrDenied) {
+				return ErrDenied
+			}
+			return ErrAuthorizerUnavailable
+		}
+	} else if err := s.authorize(ctx, p, l.Scope, l.Purpose); err != nil {
 		return err
 	}
 	return mapStore(s.cfg.Store.DeleteLease(ctx, leaseID))

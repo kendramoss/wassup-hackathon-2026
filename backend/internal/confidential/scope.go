@@ -158,6 +158,14 @@ type Authorizer interface {
 	Authorize(ctx context.Context, p Principal, s Scope, purpose Purpose) error
 }
 
+// LeaseReleaseAuthorizer authorizes only deletion of a subject-owned lease.
+// It may accept a stale source after an operation committed its own new input,
+// but must still verify principal, tenant, source membership and current access.
+// It grants neither a model send nor a view/restoration capability.
+type LeaseReleaseAuthorizer interface {
+	AuthorizeLeaseRelease(context.Context, Principal, Scope, Purpose) error
+}
+
 // Errors. None carries a value from the input.
 var (
 	ErrDenied            = errors.New("confidential: access denied")

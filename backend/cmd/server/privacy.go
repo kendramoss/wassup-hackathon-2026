@@ -60,8 +60,8 @@ func requiredGuards(cfg config.Config, getenv func(string) string) []string {
 
 // newPrivacy builds the runtime. In smoke mode only a constant-probe runtime
 // exists. Otherwise the key and a transactional store are required; a store is
-// Firestore when the cases are there, or a process-local one when running
-// locally with non-Firestore cases, never on Cloud Run.
+// Firestore when cases are there, durable local FileKV beside File cases, or
+// process-local KV for Memory cases. Cloud Run permits only Firestore.
 func newPrivacy(ctx context.Context, cfg config.Config, cases store.Cases, smoke bool, getenv func(string) string, logger *slog.Logger) (*enforce.Runtime, error) {
 	if smoke {
 		return enforce.NewConstantOnly(time.Now), nil
@@ -81,6 +81,11 @@ func newPrivacy(ctx context.Context, cfg config.Config, cases store.Cases, smoke
 	var kv txstore.KV
 	if fs, ok := cases.(*store.Firestore); ok {
 		kv = fs.PrivacyKV()
+	} else if file, ok := cases.(*store.File); ok {
+		kv, err = file.PrivacyKV()
+		if err != nil {
+			return nil, err
+		}
 	} else {
 		kv = txstore.NewMemKV()
 	}
@@ -134,6 +139,17 @@ func newPrivacyStore(cases store.Cases, getenv func(string) string) (confidentia
 	}
 	if getenv("K_SERVICE") != "" {
 		return nil, nil, "", errors.New("privacy: Cloud Run needs CASES_STORE=firestore for the shared privacy store; a process-local store loses every token map on restart")
+	}
+	if file, ok := cases.(*store.File); ok {
+		kv, err := file.PrivacyKV()
+		if err != nil {
+			return nil, nil, "", err
+		}
+		s, err := txstore.New(kv)
+		if err != nil {
+			return nil, nil, "", err
+		}
+		return s, s, config.CasesFile, nil
 	}
 	s, err := txstore.New(txstore.NewMemKV())
 	if err != nil {

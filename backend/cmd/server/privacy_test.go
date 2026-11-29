@@ -49,6 +49,33 @@ func TestStartupRefusesWithoutADedicatedPrivacyKey(t *testing.T) {
 	}
 }
 
+func TestFileStartupRefusesLostRequiredPrivacyState(t *testing.T) {
+	cs, err := store.NewFile(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = cs.Put(context.Background(), store.Case{ID: "old-tokenized", Facts: "[PERSON_aaaaaaaaaaaaaaaaaaaaaaaaaa]"}); err != nil {
+		t.Fatal(err)
+	}
+	_, err = newPrivacy(context.Background(), config.Config{LLMProvider: config.ProviderFake}, cs, false, getenvOf(map[string]string{"PRIVACY_KEY": goodKey()}), quiet())
+	if !errors.Is(err, store.ErrPrivacyStateMissing) {
+		t.Fatalf("lost identity state accepted at startup: %v", err)
+	}
+}
+
+func TestLocalFileCasesSelectDurablePrivacyStorage(t *testing.T) {
+	cs, err := store.NewFile(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, kind, err := newPrivacyStore(cs, getenvOf(nil)); err != nil || kind != config.CasesFile {
+		t.Fatalf("File cases selected %s: %v", kind, err)
+	}
+	if _, _, _, err := newPrivacyStore(cs, getenvOf(map[string]string{"K_SERVICE": "backend"})); err == nil {
+		t.Fatal("Cloud Run accepted local File privacy state")
+	}
+}
+
 func TestCloudRunNeverGetsAProcessLocalPrivacyStore(t *testing.T) {
 	env := map[string]string{"PRIVACY_KEY": goodKey(), "K_SERVICE": "backend"}
 	if _, err := newPrivacy(context.Background(), config.Config{LLMProvider: config.ProviderFake}, store.NewMemory(), false, getenvOf(env), quiet()); err == nil || !strings.Contains(err.Error(), "CASES_STORE=firestore") {

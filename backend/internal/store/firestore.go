@@ -73,14 +73,18 @@ func (f *Firestore) Close() error { return f.client.Close() }
 
 // Put implements Cases.
 func (f *Firestore) Put(ctx context.Context, c Case) error {
-	if err:=checkPrivacyWrite(ctx,c.ID);err!=nil{return err}
+	if err := checkPrivacyWrite(ctx, c.ID); err != nil {
+		return err
+	}
 	if !caseIDPattern.MatchString(c.ID) {
 		return fmt.Errorf("store: invalid case id %q", c.ID)
 	}
 	return f.client.RunTransaction(ctx, func(ctx context.Context, tx *firestore.Transaction) error {
 		old, err := tx.Get(f.col.Doc(c.ID))
 		if status.Code(err) == codes.NotFound {
-			if err:=comparePrivacyWrite(ctx,c.ID,0);err!=nil{return err}
+			if err := comparePrivacyWrite(ctx, c.ID, 0); err != nil {
+				return err
+			}
 			c.PrivacySourceVersion = 1
 		} else if err != nil {
 			return err
@@ -89,7 +93,9 @@ func (f *Firestore) Put(ctx context.Context, c Case) error {
 			if e != nil {
 				return e
 			}
-			if err:=comparePrivacyWrite(ctx,c.ID,previous.PrivacySourceVersion);err!=nil{return err}
+			if err := comparePrivacyWrite(ctx, c.ID, previous.PrivacySourceVersion); err != nil {
+				return err
+			}
 			c.PrivacySourceVersion = nextPrivacyVersion(previous, c)
 		}
 		b, err := gzipJSON(c)

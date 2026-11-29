@@ -183,7 +183,7 @@ func (a *Authority) BeginSource(ctx context.Context, p confidential.Principal, c
 				return e
 			}
 		}
-		return tx.Set(heads, id(caseID, source), txstore.Doc{"case": caseID, "source": source, "tenant": p.Tenant, "subject": p.Subject, "version": v, "base": int64(h.SourceVersion), "input": inputDigest, "pending": h.Pending, "expires": expires, "deleted": false})
+		return tx.Set(heads, id(caseID, source), txstore.Doc{"case": caseID, "source": source, "tenant": p.Tenant, "subject": p.Subject, "version": v, "base": int64(h.SourceVersion), "input": inputDigest, "pending": h.Pending, "expires": expires, "gc_after_ns": expires, "deleted": false})
 	})
 	sc := confidential.Scope{Tenant: p.Tenant, Case: caseID, Source: source, SourceVersion: uint64(v), Policy: confidential.PolicyRef{ID: a.policy.ID, Version: a.policy.Version}}
 	if err == nil {
@@ -191,7 +191,13 @@ func (a *Authority) BeginSource(ctx context.Context, p confidential.Principal, c
 	}
 	return sc, err
 }
+func (a *Authority) AuthorizeLeaseRelease(ctx context.Context, p confidential.Principal, s confidential.Scope, purpose confidential.Purpose) error {
+	return a.authorize(ctx, p, s, purpose, true)
+}
 func (a *Authority) Authorize(ctx context.Context, p confidential.Principal, s confidential.Scope, purpose confidential.Purpose) error {
+	return a.authorize(ctx, p, s, purpose, false)
+}
+func (a *Authority) authorize(ctx context.Context, p confidential.Principal, s confidential.Scope, purpose confidential.Purpose, release bool) error {
 	g, err := a.grant(ctx, p)
 	if err != nil {
 		return err
@@ -248,7 +254,7 @@ func (a *Authority) Authorize(ctx context.Context, p confidential.Principal, s c
 	if !valid || s.SourceVersion == 0 || s.SourceVersion > uint64(v) {
 		return confidential.ErrDenied
 	}
-	if purpose == confidential.PurposeHuman || purpose == confidential.PurposeMaintenance {
+	if purpose == confidential.PurposeHuman || purpose == confidential.PurposeMaintenance || release {
 		return nil
 	}
 	if err = a.Current(ctx); err != nil {

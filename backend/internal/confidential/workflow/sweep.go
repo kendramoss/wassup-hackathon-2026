@@ -43,7 +43,7 @@ func (a *Authority) SweepExpiredPending(ctx context.Context, limit int) (int, er
 	if limit < 1 || limit > 100 {
 		limit = 100
 	}
-	items, err := a.kv.FindLE(ctx, heads, "expires", a.now().UnixNano(), limit)
+	items, err := a.kv.FindLE(ctx, heads, "gc_after_ns", a.now().UnixNano(), limit)
 	if err != nil {
 		return 0, err
 	}
@@ -68,7 +68,10 @@ func (a *Authority) SweepExpiredPending(ctx context.Context, limit int) (int, er
 				if e != nil || !found {
 					return e
 				}
-				current["expires"] = int64(9223372036854775807)
+				if current["version"] != d["version"] || current["expires"] != d["expires"] {
+					return nil
+				}
+				current["gc_after_ns"] = int64(9223372036854775807)
 				return tx.Set(heads, item.ID, current)
 			}); err != nil {
 				return n, err
@@ -78,8 +81,12 @@ func (a *Authority) SweepExpiredPending(ctx context.Context, limit int) (int, er
 		if !errors.Is(err, store.ErrNotFound) {
 			return n, err
 		}
-		if err = a.Tombstone(ctx, caseID); err != nil {
-			return n, err
+		claimed, e := a.claimExpiredPending(ctx, item.ID, d)
+		if e != nil {
+			return n, e
+		}
+		if !claimed {
+			continue
 		}
 		if err = a.cleanup(ctx, tenant, caseID); err != nil {
 			return n, err

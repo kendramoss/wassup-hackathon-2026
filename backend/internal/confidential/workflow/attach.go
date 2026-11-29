@@ -56,6 +56,7 @@ func (a *Authority) Attach(ctx context.Context, p confidential.Principal, s conf
 		d["pending"] = false
 		d["base"] = int64(h.SourceVersion)
 		d["expires"] = int64(9223372036854775807)
+		d["gc_after_ns"] = int64(9223372036854775807)
 		return tx.Set(heads, id(s.Case, s.Source), d)
 	})
 }

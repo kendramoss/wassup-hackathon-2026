@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"time"
 )
 
 // PrivacyHeader contains authority metadata only, never source text or a map.
@@ -30,12 +31,20 @@ func PrivacySourceDigest(c Case) string {
 	for i, t := range c.Chat {
 		questions[i] = t.Question
 	}
+	suppliers := append([]SupplierRequest(nil), c.SupplierRequests...)
+	for i := range suppliers {
+		suppliers[i].FirstViewedAt = nil
+		suppliers[i].CreatedAt = time.Time{}
+		suppliers[i].CreatedBy = ""
+		suppliers[i].TokenHash = ""
+	}
 	b, _ := json.Marshal(struct {
 		Facts, OriginalFacts, Family, Date string
 		Inputs                             any
 		Questions                          []string
+		Suppliers                          []SupplierRequest
 	}{
-		c.Facts, c.OriginalFacts, c.Family, c.Date, struct{ Product, Exclude, Japan, Jurisdiction, Answers, OriginFacts, FamilyFacts, Economics, Origin any }{c.Product, c.Exclude, c.Japan, c.Jurisdiction, c.Answers, c.OriginFacts, c.FamilyFacts, c.Economics, c.CurrentOrigin}, questions})
+		c.Facts, c.OriginalFacts, c.Family, c.Date, struct{ Product, Exclude, Japan, Jurisdiction, Answers, OriginFacts, FamilyFacts, Economics, Origin any }{c.Product, c.Exclude, c.Japan, c.Jurisdiction, c.Answers, c.OriginFacts, c.FamilyFacts, c.Economics, c.CurrentOrigin}, questions, suppliers})
 	h := sha256.Sum256(b)
 	return hex.EncodeToString(h[:])
 }

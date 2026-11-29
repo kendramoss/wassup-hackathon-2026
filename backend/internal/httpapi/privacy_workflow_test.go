@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-func enableWorkflowPrivacy(t *testing.T, d *Deps) {
+func enableWorkflowPrivacy(t *testing.T, d *Deps) *txstore.MemKV {
 	t.Helper()
 	kv := txstore.NewMemKV()
 	pol, _ := confidential.NewPolicy("product", 1, "processor-test", time.Minute)
@@ -37,6 +37,7 @@ func enableWorkflowPrivacy(t *testing.T, d *Deps) {
 	d.Privacy = rt
 	d.PrivacyAuthority = auth
 	d.FlightKey = rt.FlightKey
+	return kv
 }
 func TestPrivacyPrincipalIsIndependentOfEncryptionKeys(t *testing.T) {
 	first := privacyPrincipal("ws_opaque", "u_opaque")

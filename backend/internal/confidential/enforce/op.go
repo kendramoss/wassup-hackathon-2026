@@ -43,11 +43,12 @@ const frozenMax = 64
 // variants, retries, fallback), so they share one vocabulary and one frozen
 // preparation of each request.
 type Operation struct {
-	rt        *Runtime
-	principal confidential.Principal
-	purpose   confidential.Purpose
-	leaseID   string    // the actual stored lease that bounds the operation
-	expires   time.Time // that lease's expiry, checked locally on every use
+	rt             *Runtime
+	principal      confidential.Principal
+	purpose        confidential.Purpose
+	releaseContext context.Context
+	leaseID        string    // the actual stored lease that bounds the operation
+	expires        time.Time // that lease's expiry, checked locally on every use
 
 	mu        sync.Mutex
 	ref       confidential.ContextRef
@@ -97,7 +98,11 @@ func (o *Operation) End() {
 	if was || id == "" || o.rt == nil || o.rt.svc == nil {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	base := o.releaseContext
+	if base == nil {
+		base = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(base, 5*time.Second)
 	defer cancel()
 	_ = o.rt.svc.ReleaseLease(ctx, o.principal, id)
 }
