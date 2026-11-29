@@ -60,8 +60,6 @@ export function BusinessGun3D({ after }: { after: boolean }) {
       ctl.maxPolarAngle = Math.acos(2.1 / Math.hypot(3.5, 2.1, 11.2)) + 0.15;
       ctl.minAzimuthAngle = -0.6 + Math.atan2(3.5, 11.2);
       ctl.maxAzimuthAngle = 0.6 + Math.atan2(3.5, 11.2);
-      ctl.enabled = window.matchMedia("(pointer: fine)").matches;
-      if (!ctl.enabled) renderer.domElement.style.touchAction = "auto";
 
       scene.add(new THREE.HemisphereLight(0xffffff, 0xc9d6ea, 1.5));
       const key = new THREE.DirectionalLight(0xffffff, 2.4);

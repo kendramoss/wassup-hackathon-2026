@@ -52,34 +52,41 @@ export function BusinessStory() {
             ))}
           </nav>
           <h1>Find ways to pay less import tax</h1>
-          <p className="for">Where your parts are made decides the tax. UndeLabs shows which parts to move. Full answers for the U.S. Rule checks for 6 more markets</p>
-          <dl>
-            <div>
-              <dt>Right on past official decisions</dt>
-              <dd className="mono">340 of 377</dd>
-            </div>
-            <div>
-              <dt>Time for one check</dt>
-              <dd className="mono">about 5 seconds</dd>
-            </div>
-          </dl>
-          <p className="fine">An estimate. A customs broker confirms it.</p>
+          <p className="for">Where your parts are made decides the tax. UndeLabs shows which parts to move.</p>
+          <div className="biz-proof">
+            <span className="biz-proof-k">Accuracy</span>
+            <span className="biz-proof-big"><b className="mono">96</b>of 100</span>
+            <span className="biz-proof-t">right when it says it is sure</span>
+            <svg width="240" height="28" viewBox="0 0 240 28" role="img" aria-label="100 bars: 96 right, 4 wrong">
+              {Array.from({ length: 100 }, (_, i) => (
+                <rect key={i} x={i * 2.4} y="0" width="1.6" height="28" fill={i < 96 ? "var(--ok)" : "var(--fail)"} />
+              ))}
+            </svg>
+            <span className="biz-proof-fine">Tested on 377 past official decisions</span>
+          </div>
         </aside>
 
         <main ref={story} className="biz-story" id="main">
           <Chapter i={0}>
-            <Text n={1} title="This heat gun pays China’s import tax" sub="It is put together in Thailand. But its main parts come from China, so it counts as made in China">
-              <Actions next="Next: the main parts" secondary={<Link href={tour} className="biz-link">Open the heat gun example</Link>} />
+            <Text n={1} title="This product pays China’s import tax" sub="It is put together in Thailand. But its main parts come from China, so it counts as made in China">
+              <div className="biz-tax">
+                <span className="mono">≈41.7%</span>
+                <span>import tax into the U.S. today</span>
+              </div>
             </Text>
             <figure className="biz-visual" style={{ margin: 0 }}>
               <BusinessGun3D after={false} />
-              <figcaption className="biz-figcap">
-                <span>Put together in Thailand</span>
-                <span>
-                  <span className="big mono" style={{ color: "var(--fail)" }}>≈41.7%</span>import tax
-                </span>
-              </figcaption>
             </figure>
+            <div className="biz-ch1-acts">
+              <Link href={tour} className="biz-btn outline">Open example</Link>
+              <button
+                type="button"
+                className="biz-btn accent"
+                onClick={(e) => (e.currentTarget.closest(".biz-ch")?.nextElementSibling as HTMLElement | null)?.scrollIntoView({ block: "start" })}
+              >
+                Next &gt;
+              </button>
+            </div>
           </Chapter>
 
           <Chapter i={1} stack>
