@@ -314,6 +314,13 @@ func (d *Detector) Detect(ctx context.Context, text string, inv *Inventory) (Det
 		if err != nil {
 			return Detection{}, err
 		}
+		if view, changed := maskIdentifiers(t, found); changed {
+			more, _, err := d.ner.find(ctx, view)
+			if err != nil {
+				return Detection{}, err
+			}
+			sp = append(sp, more...)
+		}
 		stats.NERSuppressed = sup
 		for _, x := range sp {
 			s0, e0 := trimLeadingStop(t, x.Start, x.End)
@@ -380,6 +387,37 @@ func (d *Detector) Detect(ctx context.Context, text string, inv *Inventory) (Det
 		stats.ByClass[s.Class]++
 	}
 	return Detection{Spans: out, Stats: stats}, nil
+}
+
+// maskIdentifiers returns t with every span already found by the pattern,
+// role and inventory detectors replaced by a same-length neutral bracketed
+// placeholder. A raw identifier (an e-mail address, an ID) beside a name changes
+// how the statistical recognizer tokenizes the name and can hide it, while the
+// same name beside an already-projected placeholder is recognised. Running the
+// recognizer on this view as well makes the verdict independent of whether the
+// neighbouring identifier has been projected yet. Offsets are preserved, so
+// spans found in the view apply to t unchanged.
+func maskIdentifiers(t string, found []nspan) (string, bool) {
+	b := []byte(t)
+	changed := false
+	for _, f := range found {
+		if f.s < 0 || f.e > len(b) || f.s >= f.e {
+			continue
+		}
+		for i := f.s; i < f.e; i++ {
+			c := byte('e')
+			if i == f.s && f.e-f.s >= 3 {
+				c = '['
+			} else if i == f.e-1 && f.e-f.s >= 3 {
+				c = ']'
+			}
+			if b[i] != c {
+				b[i] = c
+				changed = true
+			}
+		}
+	}
+	return string(b), changed
 }
 
 // Merge unions overlapping spans; the more specific class wins.
