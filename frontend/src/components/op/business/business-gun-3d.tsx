@@ -183,12 +183,34 @@ export function BusinessGun3D({ after, showLabels = true, compact = false, onTog
 
       const vec = new THREE.Vector3();
       let cw = 0, ch = 0;
+      // The panel glide, run here (not in CSS) so the canvas and its labels
+      // move in the same frame: same 600 ms curve as the panel.
+      let glide: { dx: number; dy: number; s: number; t0: number } | null = null;
+      let gx = 0, gy = 0, gs = 1;
+      const bez = (t: number) => {
+        // cubic-bezier(0.65, 0, 0.35, 1)
+        let u = t;
+        for (let i = 0; i < 6; i++) {
+          const x = 3 * (1 - u) * (1 - u) * u * 0.65 + 3 * (1 - u) * u * u * 0.35 + u * u * u;
+          const dxu = 3 * (1 - u) * (1 - u) * 0.65 + 6 * (1 - u) * u * (0.35 - 0.65) + 3 * u * u * (1 - 0.35);
+          if (Math.abs(dxu) < 1e-6) break;
+          u -= (x - t) / dxu;
+          u = Math.min(1, Math.max(0, u));
+        }
+        return 3 * (1 - u) * u * u + u * u * u;
+      };
+      const stepGlide = (p: number) => {
+        if (!glide) return;
+        const e = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 1 : bez(Math.min(1, p));
+        gx = glide.dx * (1 - e); gy = glide.dy * (1 - e); gs = glide.s + (1 - glide.s) * e;
+        renderer.domElement.style.transform = `translate(-50%, -50%) translate(${gx}px, ${gy}px) scale(${gs})`;
+        if (p >= 1) { glide = null; gx = gy = 0; gs = 1; renderer.domElement.style.transform = ""; }
+      };
       const place = () => {
         const w = el.clientWidth, h = el.clientHeight;
         // Anchor the labels to where the gun is drawn right now (the canvas may
         // be mid-glide, moved and scaled); the labels themselves never scale.
-        const cr = renderer.domElement.getBoundingClientRect(), sr = el.getBoundingClientRect();
-        const ox = cr.left - sr.left, oy = cr.top - sr.top, vw = cr.width || cw, vh = cr.height || ch;
+        const vw = cw * gs, vh = ch * gs, ox = (w - vw) / 2 + gx, oy = (h - vh) / 2 + gy;
         for (const t of tags) {
           vec.set(...t.p.anchor).project(cam);
           const sx = ox + ((vec.x + 1) / 2) * vw, sy = oy + ((1 - vec.y) / 2) * vh;
@@ -270,17 +292,8 @@ export function BusinessGun3D({ after, showLabels = true, compact = false, onTog
           const startX = shell ? (shell.classList.contains("side-closed") ? sideW - 72 : 72 - sideW) : 0;
           const dx = snap.cx - (n.cx - nowX + startX), dy = snap.cy - n.cy;
           snap = null;
-          el.classList.remove("gliding");
-          el.style.setProperty("--gx", `${dx}px`);
-          el.style.setProperty("--gy", `${dy}px`);
-          el.style.setProperty("--gs", `${sc}`);
-          void el.offsetWidth;
-          el.classList.add("gliding");
-          requestAnimationFrame(() => {
-            el.style.setProperty("--gx", "0px");
-            el.style.setProperty("--gy", "0px");
-            el.style.setProperty("--gs", "1");
-          });
+          glide = { dx, dy, s: sc, t0: performance.now() };
+          stepGlide(0);
         }
       };
       let snap: { cx: number; cy: number; ppu: number } | null = null;
@@ -297,6 +310,7 @@ export function BusinessGun3D({ after, showLabels = true, compact = false, onTog
         // Zoom out at once when the gun needs room; ease in only when there is spare room.
         if (want > now) setDist(want);
         else if (now - want > 1e-3) setDist(now + (want - now) * 0.2);
+        if (glide) stepGlide((performance.now() - glide.t0) / 600);
         renderer.render(scene, cam);
         place();
         raf = requestAnimationFrame(tick);
