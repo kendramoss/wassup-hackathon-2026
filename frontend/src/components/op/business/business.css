@@ -613,3 +613,12 @@
 
 /* No side panel (30 Nov): the chapter numbers show from the start. */
 .side-closed .biz-rail { transition: none; }
+
+/* Loading skeleton for the story ((home)/loading.tsx): chapter 1's layout
+   in grey blocks, so the page shows at once and nothing slides in. */
+.biz-skel-page { box-sizing: border-box; height: 100%; display: grid; grid-template-columns: minmax(0, 470px) minmax(0, 1fr); column-gap: 32px; align-items: center; padding: 64px 64px 64px 136px; }
+.biz-skel-page .sk { display: block; border-radius: 8px; background: #e3eaf4; animation: biz-skel-pulse 1.2s ease-in-out infinite alternate; }
+.biz-skel-page .sk-text { display: flex; flex-direction: column; gap: 10px; }
+.biz-skel-page .sk-visual { height: min(520px, 70vh); border-radius: 16px; }
+@keyframes biz-skel-pulse { from { opacity: 1; } to { opacity: 0.55; } }
+@media (prefers-reduced-motion: reduce) { .biz-skel-page .sk { animation: none; } }
