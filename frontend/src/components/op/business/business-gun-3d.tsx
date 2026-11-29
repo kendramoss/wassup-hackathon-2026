@@ -56,14 +56,12 @@ export function BusinessGun3D({ after }: { after: boolean }) {
       ctl.enableZoom = false;
       ctl.enablePan = false;
       ctl.enableDamping = true;
-      ctl.minPolarAngle = Math.acos(2.1 / Math.hypot(3.5, 2.1, 11.2)) - 0.15;
-      ctl.maxPolarAngle = Math.acos(2.1 / Math.hypot(3.5, 2.1, 11.2)) + 0.15;
-      ctl.minAzimuthAngle = -0.6 + Math.atan2(3.5, 11.2);
-      ctl.maxAzimuthAngle = 0.6 + Math.atan2(3.5, 11.2);
+      ctl.minPolarAngle = 0;
+      ctl.maxPolarAngle = Math.PI;
 
       scene.add(new THREE.HemisphereLight(0xffffff, 0xc9d6ea, 1.5));
       const key = new THREE.DirectionalLight(0xffffff, 2.4);
-      key.position.set(3, 7, 5);
+      key.position.set(1.2, 9, 2);
       key.castShadow = true;
       key.shadow.mapSize.set(2048, 2048);
       Object.assign(key.shadow.camera, { left: -5, right: 5, top: 5, bottom: -5 });
@@ -184,35 +182,35 @@ export function BusinessGun3D({ after }: { after: boolean }) {
       };
       // Fit the camera so the whole gun and its shadow stay inside the box
       // from any angle: a sphere around the gun plus where its shadow falls.
-      const box = new THREE.Box3().setFromObject(gun);
       const dir = key.position.clone().normalize();
       const pts: InstanceType<typeof THREE.Vector3>[] = [];
-      for (const xx of [box.min.x, box.max.x]) for (const yy of [box.min.y, box.max.y]) for (const zz of [box.min.z, box.max.z]) {
-        const p = new THREE.Vector3(xx, yy, zz);
-        pts.push(p);
-        const t = (p.y - ground.position.y) / dir.y;
-        pts.push(new THREE.Vector3(p.x - dir.x * t, ground.position.y, p.z - dir.z * t));
-      }
+      gun.updateMatrixWorld(true);
+      gun.traverse((o) => {
+        const pos = (o as unknown as { geometry?: { attributes?: { position?: { count: number; getX(i: number): number; getY(i: number): number; getZ(i: number): number } } } }).geometry?.attributes?.position;
+        if (!pos) return;
+        const step = Math.max(1, Math.floor(pos.count / 400));
+        for (let i = 0; i < pos.count; i += step) {
+          const p = new THREE.Vector3(pos.getX(i), pos.getY(i), pos.getZ(i)).applyMatrix4(o.matrixWorld);
+          pts.push(p);
+          const t = (p.y - ground.position.y) / dir.y;
+          pts.push(new THREE.Vector3(p.x - dir.x * t, ground.position.y, p.z - dir.z * t));
+        }
+      });
       const sphere = new THREE.Sphere().setFromPoints(pts);
-      sphere.radius *= 1.04;
+      sphere.radius *= 1.02;
       ctl.target.copy(sphere.center);
       const resize = () => {
         const w = el.clientWidth, h = el.clientHeight;
         if (!w || !h) return;
         renderer.setSize(w, h, false);
         cam.aspect = w / h;
-        // Closest distance at which every point (gun and shadow) stays inside
-        // the frame, checked at the default view and both turn limits.
-        const dir0 = cam.position.clone().sub(ctl.target).normalize();
-        const fits = (d: number) => [-0.6, 0, 0.6].every((az) => {
-          cam.position.copy(ctl.target).add(dir0.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), az).multiplyScalar(d));
-          cam.lookAt(ctl.target); cam.updateMatrixWorld(); cam.updateProjectionMatrix();
-          return pts.every((q) => { const n = q.clone().project(cam); return Math.abs(n.x) < 0.94 && Math.abs(n.y) < 0.94; });
-        });
-        let lo = sphere.radius, hi = sphere.radius * 8;
-        for (let i = 0; i < 24; i++) { const mid = (lo + hi) / 2; if (fits(mid)) hi = mid; else lo = mid; }
-        const dist = hi;
-        cam.position.copy(ctl.target).add(dir0.multiplyScalar(dist));
+        // Turns freely in every direction, so fit the sphere around the gun
+        // and its shadow: nothing leaves the frame from any angle.
+        const vFov = THREE.MathUtils.degToRad(cam.fov) / 2;
+        const hFov = Math.atan(Math.tan(vFov) * cam.aspect);
+        const dist = sphere.radius / Math.sin(Math.min(vFov, hFov));
+        const now = cam.position.clone().sub(ctl.target);
+        cam.position.copy(ctl.target).add(now.normalize().multiplyScalar(dist));
         cam.near = Math.max(0.1, dist - sphere.radius * 2);
         cam.far = dist + sphere.radius * 2;
         cam.updateProjectionMatrix();

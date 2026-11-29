@@ -327,3 +327,9 @@
 .biz-proof-big { font-size: 15px; } .biz-proof-big b { font-size: 34px; font-weight: 500; color: var(--ok); margin-right: 6px; }
 .biz-proof-t { font-size: 13px; color: var(--dim); }
 .biz-proof-fine { font-size: 11px; color: var(--dim); }
+
+/* Chapter 1: the 3D gun takes 70% of the panel */
+#ch1 { grid-template-columns: minmax(0, 3fr) minmax(0, 7fr); }
+#ch1 .biz-text { grid-column: 1; }
+#ch1 .biz-visual { grid-column: 2; }
+#ch1 .biz-gun3d { aspect-ratio: 4 / 3; max-height: 76vh; }
