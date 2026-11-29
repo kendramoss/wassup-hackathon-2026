@@ -140,9 +140,8 @@ export function BusinessStory() {
           </Chapter>
 
           <Chapter i={2}>
-            <Text n={3} title="Make 4 parts in Thailand" sub="Then it likely counts as made in Thailand. A past official decision on a similar product says so">
-              <Actions next="Next: the savings" />
-            </Text>
+            <Text n={3} title="Make 4 parts in Thailand" sub="Then it likely counts as made in Thailand. A past official decision on a similar product says so" />
+            <Actions next="Next: the savings" />
             <div className="biz-move">
               <span className="biz-move-h">Today · from China</span>
               <span className="biz-move-h" style={{ gridColumn: 3 }}>After · made in Thailand</span>
@@ -367,14 +366,13 @@ const parts3d = [
 // China parts again, so the difference is plain.
 function AfterGun() {
   const [after, setAfter] = useState(true);
+  const flip = () => setAfter((a) => !a);
   return (
     <figure className="biz-after">
-      <div className="biz-seg" role="group" aria-label="Show the heat gun">
-        <button type="button" aria-pressed={!after} onClick={() => setAfter(false)}>With China parts</button>
-        <button type="button" aria-pressed={after} onClick={() => setAfter(true)}>After the change</button>
-      </div>
-      <BusinessGun3D after={after} />
-      <figcaption>
+      <BusinessGun3D after={after} compact onToggle={flip} />
+      <button type="button" className="sr-only" onClick={flip}>{after ? "Show it with its China parts" : "Show it after the change"}</button>
+      <p className="biz-after-hint">{after ? "Click the gun to see it with its China parts" : "Click the gun to see it after the change"} · drag to turn it</p>
+      <figcaption aria-live="polite">
         <span className={`biz-stamp-th${after ? "" : " cn"}`}>{after ? "LIKELY MADE IN THAILAND" : "MADE IN CHINA"}</span>
         <span className="biz-after-tax">import tax <span className={`mono${after ? "" : " cn"}`}>{after ? "≈16.7%" : "≈41.7%"}</span></span>
         {after && <span className="biz-after-note"><span className="biz-tag th">TH</span>Housing was already in Thailand</span>}
