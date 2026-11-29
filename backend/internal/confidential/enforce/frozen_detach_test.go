@@ -3,6 +3,7 @@ package enforce_test
 import (
 	"encoding/json"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/llm"
@@ -129,6 +130,71 @@ func TestProjectedSchemaPreservesExactNumericTypes(t *testing.T) {
 	}
 	if v, ok := got["const"].(json.Number); !ok || v.String() != "12345678901234567890.10" {
 		t.Fatal("numeric lexeme changed")
+	}
+}
+
+var pointerSerializerCalls atomic.Int64
+
+type pointerJSONSchema string
+
+func (*pointerJSONSchema) MarshalJSON() ([]byte, error) {
+	pointerSerializerCalls.Add(1)
+	return json.Marshal(secretEmail)
+}
+
+type pointerTextSchema string
+
+func (*pointerTextSchema) MarshalText() ([]byte, error) {
+	pointerSerializerCalls.Add(1)
+	return []byte(secretEmail), nil
+}
+
+type plainNamedSchema string
+
+func TestNestedPointerReceiverSchemaSerializersRefuseBeforeMaterialization(t *testing.T) {
+	for name, value := range map[string]any{
+		"json-slice": []pointerJSONSchema{"Output"}, "json-array": [1]pointerJSONSchema{"Output"},
+		"json-nested": map[string]any{"nested": []pointerJSONSchema{"Output"}}, "json-value": pointerJSONSchema("Output"),
+		"text-slice": []pointerTextSchema{"Output"}, "text-array": [1]pointerTextSchema{"Output"},
+		"text-nested": []any{map[string]any{"nested": []pointerTextSchema{"Output"}}}, "text-value": pointerTextSchema("Output"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			pointerSerializerCalls.Store(0)
+			f := newFixture(t)
+			ctx, _ := f.bind(t, "tenant-a", "case-pointer-receiver")
+			req := detachedRequestFixture()
+			fixtureProperty(req.JSONSchema, "result")["default"] = value
+			_, err := f.model.Generate(ctx, req)
+			if err == nil {
+				captured := wire(f.lastCall(t))
+				if strings.Contains(captured, secretEmail) {
+					t.Fatal("pointer-receiver schema serializer emitted unprojected identity at provider")
+				}
+				t.Fatal("unsupported pointer-receiver serializer was accepted")
+			}
+			if len(f.raw.Calls()) != 0 || pointerSerializerCalls.Load() != 0 {
+				t.Fatal("unsafe serializer executed before refusal")
+			}
+		})
+	}
+}
+
+func TestKnownSafeSchemaNumericAndNamedControlsRemainSupported(t *testing.T) {
+	f := newFixture(t)
+	ctx, _ := f.bind(t, "tenant-a", "case-safe-named")
+	req := detachedRequestFixture()
+	fixtureProperty(req.JSONSchema, "result")["default"] = []plainNamedSchema{"Output"}
+	fixtureProperty(req.JSONSchema, "result")["const"] = json.Number("12345678901234567890.10")
+	fixtureProperty(req.Tools[0].Parameters, "note")["default"] = json.RawMessage(`{"value":12345678901234567890.10}`)
+	if _, err := f.model.Generate(ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	got := fixtureProperty(f.lastCall(t).JSONSchema, "result")
+	if _, ok := got["default"].([]plainNamedSchema); !ok {
+		t.Fatal("plain named scalar container type changed")
+	}
+	if got["const"].(json.Number).String() != "12345678901234567890.10" {
+		t.Fatal("known-safe numeric leaf changed")
 	}
 }
 

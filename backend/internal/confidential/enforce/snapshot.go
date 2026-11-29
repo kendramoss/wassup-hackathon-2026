@@ -16,6 +16,11 @@ var textMarshalerType = reflect.TypeOf((*encoding.TextMarshaler)(nil)).Elem()
 var rawMessageType = reflect.TypeOf(json.RawMessage(nil))
 var jsonNumberType = reflect.TypeOf(json.Number(""))
 
+func hasSchemaSerializer(t reflect.Type) bool {
+	pointer := reflect.PointerTo(t)
+	return t.Implements(jsonMarshalerType) || t.Implements(textMarshalerType) || pointer.Implements(jsonMarshalerType) || pointer.Implements(textMarshalerType)
+}
+
 func (b *snapshotBudget) json(v reflect.Value, canonical bool, depth int) (reflect.Value, error) {
 	b.nodes++
 	if depth > 64 || b.nodes > 100000 || b.bytes > maxRequestBytes {
@@ -52,7 +57,7 @@ func (b *snapshotBudget) json(v reflect.Value, canonical bool, depth int) (refle
 		}
 		return v, nil
 	}
-	if v.Type().Implements(jsonMarshalerType) || v.Type().Implements(textMarshalerType) {
+	if hasSchemaSerializer(v.Type()) {
 		return reflect.Value{}, errProtocol
 	}
 	switch v.Kind() {
@@ -73,7 +78,7 @@ func (b *snapshotBudget) json(v reflect.Value, canonical bool, depth int) (refle
 		}
 		return v, nil
 	case reflect.Map:
-		if v.Type().Key().Kind() != reflect.String || v.Type().Key().Implements(textMarshalerType) {
+		if v.Type().Key().Kind() != reflect.String || hasSchemaSerializer(v.Type().Key()) {
 			return reflect.Value{}, errProtocol
 		}
 		if v.IsNil() {
