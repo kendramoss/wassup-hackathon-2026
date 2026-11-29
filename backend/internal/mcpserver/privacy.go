@@ -1,6 +1,7 @@
 package mcpserver
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -23,8 +24,8 @@ func (p *protectedCall) record(v any) {
 	if err != nil || len(raw) > 1<<20 {
 		return
 	}
-	var stable any
-	if json.Unmarshal(raw, &stable) != nil {
+	stable, ok := canonical(raw)
+	if !ok {
 		return
 	}
 	p.mu.Lock()
@@ -55,14 +56,28 @@ func (p *protectedCall) record(v any) {
 	p.snapshot = append(p.snapshot[:0], raw...)
 	p.verified.Store(true)
 }
-func (p *protectedCall) derived(v any) bool {
+
+// canonical decodes one serialization exactly (numbers keep their literal text).
+func canonical(raw []byte) (any, bool) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var v any
+	if dec.Decode(&v) != nil || dec.More() {
+		return nil, false
+	}
+	return v, true
+}
+
+// derived serializes v exactly once, validates that detached canonical value
+// and returns it; callers must publish only the returned value.
+func (p *protectedCall) derived(v any) (any, bool) {
 	raw, err := json.Marshal(v)
 	if err != nil || len(raw) > 1<<20 {
-		return false
+		return nil, false
 	}
-	var stable any
-	if json.Unmarshal(raw, &stable) != nil {
-		return false
+	stable, ok := canonical(raw)
+	if !ok {
+		return nil, false
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -88,7 +103,7 @@ func (p *protectedCall) derived(v any) bool {
 			return p.leaves["v:"+string(scalar)]
 		}
 	}
-	return walk(stable)
+	return stable, walk(stable)
 }
 func privateRefusal() *mcp.CallToolResult {
 	return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: "Privacy protection could not safely prepare this result."}}, StructuredContent: map[string]any{"error": map[string]any{"code": "privacy_blocked", "message": "Privacy protection could not safely prepare this result."}}}
@@ -120,14 +135,18 @@ func protectMethods(next mcp.MethodHandler) mcp.MethodHandler {
 		}
 		if method == "tools/call" {
 			tool, ok := result.(*mcp.CallToolResult)
-			if !ok || tool.IsError || !proof.derived(tool.StructuredContent) {
+			if !ok || tool.IsError {
+				return refuse()
+			}
+			snapshot, ok := proof.derived(tool.StructuredContent)
+			if !ok {
 				return refuse()
 			}
 			call, ok := req.(*mcp.CallToolRequest)
 			if !ok || call == nil || call.Params == nil {
 				return refuse()
 			}
-			rebuilt, ok := renderProtectedTool(call.Params.Name, tool.StructuredContent)
+			rebuilt, ok := renderProtectedTool(call.Params.Name, snapshot)
 			if !ok {
 				return refuse()
 			}

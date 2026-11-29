@@ -16,14 +16,12 @@ func renderProtectedTool(name string, value any) (*mcp.CallToolResult, bool) {
 	default:
 		return nil, false
 	}
+	// value is the detached canonical snapshot already validated by the gate.
 	raw, err := json.Marshal(value)
 	if err != nil || len(raw) > 1<<20 {
 		return nil, false
 	}
-	var projected any
-	if json.Unmarshal(raw, &projected) != nil {
-		return nil, false
-	}
+	projected := value
 	object, _ := projected.(map[string]any)
 	summary := "Prepared result."
 	switch name {
