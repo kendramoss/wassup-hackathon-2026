@@ -198,3 +198,27 @@ func TestPrivacyMediaAdjacentTablesKeepMaterialFactsAtTheRawRequest(t *testing.T
 		t.Fatalf("the second supplier row (a country+material-shaped name) escaped: %q", content)
 	}
 }
+
+func TestPrivacyMediaNumberedSupplierDataDoesNotEndTheSupplierColumn(t *testing.T) {
+	text := "=== FILE 1 PAGE 1 ===\nL1: Part | Supplier\nL2: Motor | Quartz Ridge\nL3: Item 7 | Source 19\nL4: Cord | Jordan Steel"
+	hs, raw := privacyMediaHarness(t, &simulatedOCR{text: text})
+	body, ct := mediaBody(t, []upload{{"a.png", "image/png", testPNG(t, 64, 48)}}, nil)
+	if code, out := postMedia(t, hs, body, ct); code != 200 {
+		t.Fatalf("status %d %v", code, out)
+	}
+	calls := raw.Calls()
+	if len(calls) != 1 {
+		t.Fatalf("%d raw calls", len(calls))
+	}
+	payload, _ := json.Marshal(calls[0])
+	for _, m := range calls[0].Messages {
+		if len(m.Parts) != 0 {
+			t.Fatal("original media parts were sent")
+		}
+	}
+	for _, leak := range []string{"Jordan Steel", "Quartz Ridge"} {
+		if strings.Contains(string(payload), leak) {
+			t.Fatalf("%q escaped the raw-model boundary: %s", leak, payload)
+		}
+	}
+}

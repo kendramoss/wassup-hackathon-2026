@@ -165,3 +165,33 @@ func TestOCRDialectRepeatedPartyHeaderReactivatesAfterAReset(t *testing.T) {
 		t.Fatalf("page/file handling: %q", out)
 	}
 }
+
+// Data-bearing characters must never be normalised away to authorise ending a
+// party column: only case, spacing and a few format marks are ignored.
+func TestOCRDialectDataRowsNeverBecomeResetHeaders(t *testing.T) {
+	rows := []string{
+		"Item 7 | Source 19", "Item7 | Source19", "Part 2 | Origin 3", "Item ™ | Source", "Mäterial | Origin", "Item ① | Source",
+		"Part* | Material", "Item # | Source", "Item 7 | Source", "Item | Source 19", "Qty 5 | Unit 2", "Part | Material 2", "Item é | Source",
+	}
+	for _, row := range rows {
+		t.Run(row, func(t *testing.T) {
+			text := ocrLines("=== FILE 1 PAGE 1 ===", "L1: Part | Supplier", "L2: Motor | Quartz Ridge", "L3: "+row, "L4: Cord | Jordan Steel", "L5: Fan | Thailand Wool")
+			out, _ := fix4Output(t, text, nil)
+			for _, l := range []string{"L2:", "L4:", "L5:"} {
+				got := lineOf(out, l)
+				if strings.Contains(got, "Quartz Ridge") || strings.Contains(got, "Jordan Steel") || strings.Contains(got, "Thailand Wool") {
+					t.Fatalf("a data row ended the supplier column: %q", out)
+				}
+			}
+		})
+	}
+}
+
+func TestOCRDialectHeaderGrammarAcceptsOnlyFormatPunctuation(t *testing.T) {
+	for _, header := range []string{"Part | Material", "PART | MATERIAL", "part_name | country-of-origin", "Part Name: | Qty.", "Unit cost (USD) | Qty", "Item / Description | Origin", "  Part  |  Material  "} {
+		out, _ := fix4Output(t, ocrLines("=== FILE 1 PAGE 1 ===", "L1: Part | Supplier", "L2: Motor | Quartz Ridge", "L3: "+header, "L4: Cord | Vietnam Cotton"), nil)
+		if lineOf(out, "L4:") != "L4: Cord | Vietnam Cotton" || strings.Contains(lineOf(out, "L2:"), "Quartz Ridge") {
+			t.Errorf("header %q not honoured: %q", header, out)
+		}
+	}
+}

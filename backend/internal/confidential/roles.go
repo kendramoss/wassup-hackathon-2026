@@ -229,19 +229,44 @@ var columnLabels = map[string]bool{
 	"plant": true, "process": true, "operation": true, "group": true, "type": true, "step": true, "weight": true, "kg": true, "notes": true, "remarks": true,
 }
 
-func columnLabelKey(s string) string {
+// columnLabelKey canonicalises one column label: case is ignored and spaces,
+// "_", "-", "." ":" and parentheses are format marks that become single
+// spaces. Anything else (a digit, a non-ASCII letter, a symbol, "/", "#") is
+// content, not format, and rejects the label: it is never dropped to make the
+// text look like a known label.
+func columnLabelKey(s string) (string, bool) {
 	var b strings.Builder
 	space := true
-	for _, r := range strings.ToLower(s) {
-		if r >= 'a' && r <= 'z' {
+	for _, r := range s {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z':
+			if r < 'a' {
+				r += 'a' - 'A'
+			}
 			b.WriteRune(r)
 			space = false
-		} else if !space {
-			b.WriteByte(' ')
-			space = true
+		case r == ' ' || r == '\t' || r == '_' || r == '-' || r == '.' || r == ':' || r == '(' || r == ')':
+			if !space {
+				b.WriteByte(' ')
+				space = true
+			}
+		default:
+			return "", false
 		}
 	}
-	return strings.TrimSpace(b.String())
+	return strings.TrimSpace(b.String()), true
+}
+
+// columnLabel reports whether a cell is one known label, or labels joined by
+// "/" ("Item / Description").
+func columnLabel(cell string) bool {
+	for _, part := range strings.Split(cell, "/") {
+		k, ok := columnLabelKey(part)
+		if !ok || !columnLabels[k] {
+			return false
+		}
+	}
+	return true
 }
 
 // knownColumnHeader reports whether every cell of a row is an ordinary column
@@ -251,7 +276,7 @@ func knownColumnHeader(content string, cells []atomSpan) bool {
 		return false
 	}
 	for _, c := range cells {
-		if !columnLabels[columnLabelKey(content[c.s:c.e])] {
+		if !columnLabel(content[c.s:c.e]) {
 			return false
 		}
 	}
