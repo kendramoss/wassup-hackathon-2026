@@ -16,6 +16,10 @@ The default-on privacy release candidate is implemented locally; final release/a
 3. Give the assistant only `source_id`. `extract_product_from_media` takes that reference, not base64/image/resource blocks. `predict_origin` accepts the resulting reference; one source may create independent cases for multiple markets.
 4. MCP/API-key results stay minimized in both text and structured channels. Original display and human-only review links remain in the verified application. Source references expire after 30 minutes; saved derived cases retain their own encrypted context.
 
+A source-only prediction can inherit the source snapshot. Supplying `product` means replacement semantics: omitted narrative, current-origin holding and economics are not revived from the old source; explicitly supplied new values are retained. This matches the editor dropping carried baseline facts after material edits.
+
+Upload-reference expiry never clears an edited form. The application checks `expires_at` before transport and offers an explicit refresh from the CURRENT edited draft as a NEW authenticated upload. It does not reopen or extend the expired source. If that draft still contains opaque old tokens or authentication is unavailable, re-upload the original; the current form stays intact until you explicitly replace it. No manual redaction is required.
+
 IDs are references, not authorization. Every lookup checks current source, case, workspace, role and policy state. Necessary manufacturing facts still go to the configured processor. English OCR and identifier detection have measured limits; neither guarantees anonymity or accurate recognition of every cell. Raw content already pasted into another AI chat cannot be retroactively protected. No local connector installation or manual redaction step is required.
 
 ## Set it up
@@ -79,11 +83,7 @@ With an API key:
 claude mcp add --transport http unde https://undelabs.dev/mcp --header "Authorization: Bearer op_..."
 ```
 
-Anonymous (per-address limits, see below):
-
-```bash
-claude mcp add --transport http unde https://undelabs.dev/mcp
-```
+Protected mode requires the API-key header above. Historical anonymous transcripts do not describe the current connection contract.
 
 Check it with `claude mcp get unde`, or `/mcp` inside Claude Code.
 
@@ -109,7 +109,7 @@ The relay is published as [`@undelabs/mcp`](https://www.npmjs.com/package/@undel
 
 Or, for Claude Code: `claude mcp add --env UNDE_API_KEY=op_... --transport stdio unde -- npx -y @undelabs/mcp`.
 
-Environment: `UNDE_API_KEY` (optional, `op_...`, sent as a bearer token) and `UNDE_BASE_URL` (default `https://undelabs.dev`; the relay calls `<base>/mcp`). The relay forwards each JSON-RPC message to the hosted endpoint and writes the answers back. It holds no logic of its own, so it always lists the hosted tools.
+Environment: `UNDE_API_KEY` (required in protected mode, `op_...`, sent as a bearer token) and `UNDE_BASE_URL` (default `https://undelabs.dev`; the relay calls `<base>/mcp`). The relay forwards each JSON-RPC message to the hosted endpoint and writes the answers back. It holds no logic of its own, so it always lists the hosted tools.
 
 ## API keys
 
@@ -188,7 +188,7 @@ When the answer is `undetermined`, `structuredContent.guidance` says what would 
 
 `get_case` carries `family_intake` on a case of a family with questions (batteries and power supplies; motors, pumps and machines; furniture; medical devices; displays, cameras and lenses; D810; off-road, lifting and mobile machinery; optical and measuring instruments; D824, D828). `status` is `missing_information` (questions open, each with the document that settles it and the template's rulings that turn on it), `complete`, or `not_modelled` with a reason (no family, a family without questions, a product the family guard refuses, or no question fits): do not ask anything for a `not_modelled` intake.
 
-`plan_production_moves` lists each shown plan as `- plan_id <id> (plan_index <n>): ...`. The `plan_id` is the plan's move key (each moved group and its plant, `group@plant`, joined by `+`), returned on every plan and stable across reads; pass it to `export_ruling_request_draft` or `create_broker_review_link`. `plan_index` still works and counts from 0: 0 is the first shown plan. There is no 1-based numbering (D470: an agent drafted "plan 1" as `plan_index` 1 when the list was numbered from 1). When the search shows no plan, the text says "No move is supported by an earlier ruling; do not claim a move changes origin." Call `export_ruling_request_draft` with no `plan_id`, `plan_index` or `move_key` to draft the current setup.
+`plan_production_moves` returns protected plan JSON in both channels, with each shown `plan_id` and zero-based `plan_index`. The `plan_id` is the plan's move key (each moved group and its plant, `group@plant`, joined by `+`), returned on every plan and stable across reads; pass it to `export_ruling_request_draft`. Human review links remain in the application. `plan_index` still works and counts from 0: 0 is the first shown plan. There is no 1-based numbering (D470: an agent drafted "plan 1" as `plan_index` 1 when the list was numbered from 1). When the search shows no plan, the text says "No move is supported by an earlier ruling; do not claim a move changes origin." Call `export_ruling_request_draft` with no `plan_id`, `plan_index` or `move_key` to draft the current setup.
 
 `suggest_part_hts` marks a code whose chapter looks wrong for the product with a `check` note ending "check this code" (D471): a chapter far from the product's family (food, clothing, footwear, jewellery and the like for a part of a machine, appliance, vehicle or device), or a chapter of another material than the part's name states. The code stays in the list; nothing is removed. A deterministic check, not a classification: on the held-out Part 102 suggestion rows it marked 5 of 424 codes, all in one ruling ("nuts" as confectionery and fruit, a temperature transmitter as a food preparation), none on a part with a gold code (EVALUATION.md §12).
 
@@ -196,13 +196,13 @@ When the answer is `undetermined`, `structuredContent.guidance` says what would 
 
 No tool deletes anything (`destructiveHint: false` on all). Inputs have closed JSON schemas: capped string lengths (facts up to 12,000 characters, as the API), patterns for dates, ruling numbers and case ids, an enum of the product families the server has templates for, 2 to 4 distinct target countries. A malformed call is refused before any API call. No input schema has `anyOf`, `oneOf`, `allOf` or `not` at its root, because an OpenAI-compatible gateway to Gemini refused the whole tool list over one (D390); `predict_origin`'s "facts or product" rule is checked by the tool instead, still before any API call. Countries are free text with a length and character check, because the API has no country enum.
 
-Results carry a short text summary (with the disclaimer) and `structuredContent`: the API's JSON answer, without bulky internals (verifier search trails, model traces, cost stats, case history and chat; `GET /v1/cases/{id}` over REST has them). An API error becomes a tool error with the status, code and message, and the retry time for a rate limit.
+Protected results carry a server-owned concise summary, compact protected JSON for text-only clients, the disclaimer, and `structuredContent` derived from the same projected API values. Independently formatted callback text/metadata is not forwarded. Bulky internals are trimmed. Unknown tool serializers and unproven fields fail closed; errors return fixed safe messages rather than unprojected exception text.
 
-`create_broker_review_link` returns `review_path` (`/review#<token>` on the Unde web app: the token is the URL fragment, which browsers never send to a server) and the token once: Unde keeps only a hash. Whoever holds the link can read that one draft until it expires or is revoked, so share it with the broker only. The broker answers on the web page; `get_broker_review_status` reads the status and comments and never returns a token. Revoking is on the web app or `DELETE /v1/cases/{id}/reviews/{review}`; there is no MCP tool for it.
+Human review and supplier-declaration invitations are created only in the verified signed-in application. Protected model/API-key requests are denied before a credential is minted; token fields and credential-bearing paths/URLs are excluded from model views. `get_broker_review_status` remains a minimized read-only tool. The historical `create_broker_review_link` tool is not listed in protected mode.
 
-Resources: `unde://demos` (the demo products) and `unde://demos/{id}` (one demo with ready request bodies). Prompt: `plan_production_move` (product text and a target country; walks extract, predict, plan, draft).
+Protected resources are `unde://demos` and `unde://demos/{id}`; their text is rendered from an immutable protected API snapshot. The old `plan_production_move` prompt is not advertised in protected mode because arbitrary prompt arguments must not become an unprojected text channel.
 
-## Anonymous use and the case access key
+## Authenticated case and source references
 
 The hosted MCP transport is stateless. A verified API key supplies authority on every request; case/source IDs alone grant none. Protected responses never return a `case_access_key`, raw export credential or human review link. Browser uploads shared with an MCP connection require the same workspace and a permitted workspace key. Creating a human review link is an application-only action; the protected MCP tool list omits it. Revocation, source changes and expiry invalidate new operations rather than selecting an unprotected fallback.
 
@@ -216,7 +216,7 @@ What you send through a tool is what the REST API receives: product facts, parts
 
 ## How it is built
 
-- `backend/internal/mcpserver`: the MCP server (official Go SDK `github.com/modelcontextprotocol/go-sdk`, Streamable HTTP, stateless). Tools build one REST request each and dispatch it to the API's own handler chain in-process (`httpapi.(*api).mcp`), with only the caller's API key, client address and access key. The admin and user tokens never reach the API from there: the MCP guard drops their headers before the handler, and the API's `withUser` middleware also skips `/mcp`, so a signed-in identity cannot reach a tool call through the request context either. An MCP caller is an API key or anonymous, even if it sends a valid `X-User-Token` (#385). As defence in depth, each tool call's `/v1` request is also built on a context that keeps the MCP request's cancellation but none of its values, so no identity, key or audit state the API's middleware put on `POST /mcp` can reach a tool call (D280). A broker review token sent to `/mcp` is dropped.
+- `backend/internal/mcpserver`: the MCP server (official Go SDK `github.com/modelcontextprotocol/go-sdk`, Streamable HTTP, stateless). Tools build one REST request each and dispatch it to the API's own handler chain in-process (`httpapi.(*api).mcp`), with only the caller's API key and client address, plus an in-process model-audience marker that grants no authority. The admin and user tokens never reach the API from there: the MCP guard drops their headers before the handler, and the API's `withUser` middleware also skips `/mcp`, so a signed-in identity cannot reach a tool call through the request context either. Protected MCP requires an API key and never inherits a valid `X-User-Token` from the outer request (#385). As defence in depth, each tool call's `/v1` request is also built on a context that keeps the MCP request's cancellation but none of its values, so no identity, key or audit state the API's middleware put on `POST /mcp` can reach a tool call (D280). A broker review token sent to `/mcp` is dropped.
 - `POST /mcp` on the backend (registered in `httpapi/server.go`).
 - `frontend/src/app/mcp/route.ts` and `frontend/src/lib/mcp-proxy.ts`: the public route. The backend is private on Cloud Run, so the frontend proxies `/mcp` as it proxies `/api/v1`. It forwards the MCP headers, maps `Authorization: Bearer op_...` to `X-API-Key`, sets `X-Client-IP`, refuses the admin token, and streams the response through (an MCP answer can be a `text/event-stream`).
 - `mcp/stdio/index.js`: the stdio relay.

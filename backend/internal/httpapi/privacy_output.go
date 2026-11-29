@@ -245,7 +245,7 @@ func withoutCapabilities(v any) any {
 		for k, y := range x {
 			key := strings.ToLower(k)
 			switch key {
-			case "case_access_key", "access_key", "token", "secret", "review_url", "review_path", "review_link", "download_url", "original_url", "document_url", "authorization", "cookie":
+			case "case_access_key", "access_key", "token", "secret", "review_url", "review_path", "review_link", "declaration_path", "declaration_url", "declaration_link", "download_url", "original_url", "document_url", "authorization", "cookie":
 				continue
 			}
 			out[k] = withoutCapabilities(y)

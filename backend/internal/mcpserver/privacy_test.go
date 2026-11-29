@@ -50,10 +50,10 @@ func TestNewToolWithoutProtectedAPICallCannotReturnRawChannels(t *testing.T) {
 		t.Fatal("both refusal channels required")
 	}
 }
-func TestProtectedValueOverlapDoesNotManufacturePrivateURLFragments(t *testing.T) {
-	p := &protectedCall{values: []string{"N350001", "https://rulings.cbp.gov/ruling/N350001"}}
-	if strings.TrimSpace(p.untrusted("https://rulings.cbp.gov/ruling/N350001")) != "" {
-		t.Fatal("short protected atom masked a longer protected value")
+func TestTrustedRendererKeepsWholePublicCitationValues(t *testing.T) {
+	result, ok := renderProtectedTool("get_ruling", map[string]any{"id": "N350001", "url": "https://rulings.cbp.gov/ruling/N350001"})
+	if !ok || !strings.Contains(result.Content[0].(*mcp.TextContent).Text, "https://rulings.cbp.gov/ruling/N350001") {
+		t.Fatal("protected citation was fragmented")
 	}
 }
 func TestProtectedAPICallDoesNotAuthorizeNewRawStructuredFields(t *testing.T) {
@@ -80,10 +80,10 @@ func TestUnsafeResourceReturnsProtocolErrorNotAToolResult(t *testing.T) {
 		t.Fatal("unsafe resource returned non-resource success")
 	}
 }
-func TestFinalPrivacyDetectorAllowsFixedToolDisclaimer(t *testing.T) {
-	d, e := finalDetector().Detect(context.Background(), Disclaimer, confidential.NewInventory())
-	if e != nil || len(d.Spans) > 0 {
-		t.Fatalf("fixed disclaimer flagged: %+v %v", d, e)
+func TestTrustedToolRendererRetainsFixedDisclaimer(t *testing.T) {
+	result, ok := renderProtectedTool("predict_origin", map[string]any{"id": "case_opaque", "prediction": map[string]any{"origin_country": "Thailand"}})
+	if !ok || !strings.Contains(result.Content[0].(*mcp.TextContent).Text, Disclaimer) {
+		t.Fatal("fixed disclaimer absent")
 	}
 }
 func TestPrivateMediaSchemaAcceptsOnlyUploadReference(t *testing.T) {

@@ -158,7 +158,13 @@ func (a *api) sourceBody(r *http.Request, body any, ctx context.Context, p confi
 		return nil, nil, confidential.ErrStale
 	}
 	out := map[string]any{}
+	// A supplied product or narrative is a replacement, not a request to revive
+	// omitted narrative/holding/cost inputs. Explicit request values still win below.
+	replacement := m["product"] != nil || m["facts"] != nil
 	for _, k := range []string{"facts", "product", "family", "name", "date", "current_origin", "jurisdiction", "japan", "economics"} {
+		if replacement && (k == "facts" || k == "current_origin" || k == "economics") {
+			continue
+		}
 		if v, yes := stored[k]; yes {
 			out[k] = v
 		}

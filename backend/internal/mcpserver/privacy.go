@@ -4,12 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"sort"
-	"strings"
 	"sync"
 	"sync/atomic"
 
-	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -17,27 +14,29 @@ type protectedCallKey struct{}
 type protectedCall struct {
 	verified atomic.Bool
 	mu       sync.Mutex
-	values   []string
 	leaves   map[string]bool
+	snapshot []byte
 }
 
 func (p *protectedCall) record(v any) {
+	raw, err := json.Marshal(v)
+	if err != nil || len(raw) > 1<<20 {
+		return
+	}
+	var stable any
+	if json.Unmarshal(raw, &stable) != nil {
+		return
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.leaves == nil {
 		p.leaves = map[string]bool{"k:disclaimer": true}
-		raw, _ := json.Marshal(Disclaimer)
-		p.leaves["v:"+string(raw)] = true
+		literal, _ := json.Marshal(Disclaimer)
+		p.leaves["v:"+string(literal)] = true
 	}
 	var walk func(any)
 	walk = func(x any) {
 		switch x := x.(type) {
-		case string:
-			raw, _ := json.Marshal(x)
-			p.leaves["v:"+string(raw)] = true
-			if len(x) >= 3 {
-				p.values = append(p.values, x)
-			}
 		case []any:
 			for _, y := range x {
 				walk(y)
@@ -48,24 +47,25 @@ func (p *protectedCall) record(v any) {
 				walk(y)
 			}
 		default:
-			raw, _ := json.Marshal(x)
-			p.leaves["v:"+string(raw)] = true
+			scalar, _ := json.Marshal(x)
+			p.leaves["v:"+string(scalar)] = true
 		}
 	}
-	walk(v)
+	walk(stable)
+	p.snapshot = append(p.snapshot[:0], raw...)
 	p.verified.Store(true)
 }
 func (p *protectedCall) derived(v any) bool {
+	raw, err := json.Marshal(v)
+	if err != nil || len(raw) > 1<<20 {
+		return false
+	}
+	var stable any
+	if json.Unmarshal(raw, &stable) != nil {
+		return false
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	raw, e := json.Marshal(v)
-	if e != nil {
-		return false
-	}
-	var value any
-	if json.Unmarshal(raw, &value) != nil {
-		return false
-	}
 	var walk func(any) bool
 	walk = func(x any) bool {
 		switch x := x.(type) {
@@ -84,24 +84,12 @@ func (p *protectedCall) derived(v any) bool {
 			}
 			return true
 		default:
-			raw, _ := json.Marshal(x)
-			return p.leaves["v:"+string(raw)]
+			scalar, _ := json.Marshal(x)
+			return p.leaves["v:"+string(scalar)]
 		}
 	}
-	return walk(value)
+	return walk(stable)
 }
-func (p *protectedCall) untrusted(text string) string {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	sort.Slice(p.values, func(i, j int) bool { return len(p.values[i]) > len(p.values[j]) })
-	for _, v := range p.values {
-		text = strings.ReplaceAll(text, v, " ")
-	}
-	return text
-}
-
-var finalDetector = sync.OnceValue(func() *confidential.Detector { return confidential.NewDetector(confidential.NewNER()) })
-
 func privateRefusal() *mcp.CallToolResult {
 	return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: "Privacy protection could not safely prepare this result."}}, StructuredContent: map[string]any{"error": map[string]any{"code": "privacy_blocked", "message": "Privacy protection could not safely prepare this result."}}}
 }
@@ -128,48 +116,34 @@ func protectMethods(next mcp.MethodHandler) mcp.MethodHandler {
 			return result, nil
 		}
 		if !proof.verified.Load() {
-			if method == "tools/call" {
+			return refuse()
+		}
+		if method == "tools/call" {
+			tool, ok := result.(*mcp.CallToolResult)
+			if !ok || tool.IsError || !proof.derived(tool.StructuredContent) {
 				return refuse()
 			}
-			return nil, errors.New("a protected resource view is unavailable")
-		}
-		if tool, ok := result.(*mcp.CallToolResult); ok {
-			if tool.IsError || !proof.derived(tool.StructuredContent) {
+			call, ok := req.(*mcp.CallToolRequest)
+			if !ok || call == nil || call.Params == nil {
 				return refuse()
 			}
-		}
-		raw, e := json.Marshal(result)
-		if e != nil || len(raw) > 1<<20 {
-			return refuse()
-		}
-		var v any
-		if json.Unmarshal(raw, &v) != nil {
-			return refuse()
-		}
-		var safe func(any) bool
-		safe = func(x any) bool {
-			switch x := x.(type) {
-			case string:
-				d, e := finalDetector().Detect(ctx, proof.untrusted(x), confidential.NewInventory())
-				return e == nil && len(d.Spans) == 0
-			case []any:
-				for _, y := range x {
-					if !safe(y) {
-						return false
-					}
-				}
-			case map[string]any:
-				for k, y := range x {
-					if !safe(k) || !safe(y) {
-						return false
-					}
-				}
+			rebuilt, ok := renderProtectedTool(call.Params.Name, tool.StructuredContent)
+			if !ok {
+				return refuse()
 			}
-			return true
+			return rebuilt, nil
 		}
-		if !safe(v) {
+		resource, ok := req.(*mcp.ReadResourceRequest)
+		if !ok || resource == nil || resource.Params == nil {
 			return refuse()
 		}
-		return result, nil
+		proof.mu.Lock()
+		snapshot := append([]byte(nil), proof.snapshot...)
+		proof.mu.Unlock()
+		rebuilt, ok := renderProtectedResource(resource.Params.URI, snapshot)
+		if !ok {
+			return refuse()
+		}
+		return rebuilt, nil
 	}
 }

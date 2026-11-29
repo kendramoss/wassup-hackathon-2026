@@ -61,7 +61,7 @@ func (t tools) register(s *mcp.Server, search bool) {
 For U.S. cases, use it to predict CBP origin or before searching for production moves. For Japan, where available, it assesses preferential treatment under a named trade agreement. Supply japan.agreement and japan.hs for the finished good. Every Japan result goes to specialist review.
 Input: facts (plain-language description of parts, where each is made and where it is assembled) and/or a structured product (extract_product drafts one). Family helps U.S. plan search. Optional jurisdiction sets the import market.
 
-Returns: the case id and triage. U.S. results give origin, confidence, the decisive step and cited CBP rulings. Japan results give japan_preference with eligibility, rule, and sources. Without an API key, pass the returned case_access_key on later calls.
+Returns: the case id and triage. U.S. results give origin, confidence, the decisive step and cited CBP rulings. Japan results give japan_preference with eligibility, rule, and sources. Protected mode requires an API key and returns no original-data access credential.
 Not a ruling: confirm with a licensed customs broker. REST: POST /v1/cases/predict (operationId predictCase).`,
 		InputSchema: &jsonschema.Schema{
 			// "facts or product" is checked in predict, not with a top-level
@@ -181,7 +181,7 @@ REST: GET /v1/duty-rates (operationId getDutyRates).`,
 	add(s, &mcp.Tool{
 		Name: "get_case",
 		Description: `Fetch one of the caller's cases (or a demo case) with its product, prediction, cited rulings and latest plan.
-Use it to resume work on a case. Only cases created with the same API key (or case_access_key) and the demo cases are visible; any other id answers not found.
+Use it to resume work on a case. Only cases authorized for the current verified API key or workspace role and the demo cases are visible; any other id answers not found.
 REST: GET /v1/cases/{id} (operationId getCase).`,
 		InputSchema: object("", []string{"case_id"}, map[string]*jsonschema.Schema{
 			"case_id":         caseID(),
@@ -193,7 +193,7 @@ REST: GET /v1/cases/{id} (operationId getCase).`,
 	add(s, &mcp.Tool{
 		Name: "list_cases",
 		Description: `List the caller's cases and the demo cases (pinned first, then most recently updated): id, name, predicted origin, confidence, triage route and workflow step.
-Use it to find a case_id. Only the caller's own cases (same API key or case_access_key) and the demos are listed.
+Use it to find a case_id. Only cases authorized for the current verified API key or workspace role and the demos are listed.
 REST: GET /v1/cases (operationId listCases).`,
 		InputSchema: object("", nil, map[string]*jsonschema.Schema{
 			"case_access_key": accessKey(),

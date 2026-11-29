@@ -100,7 +100,7 @@ const STAGES: { name: PredictStage["name"]; text: string }[] = [
 type Part = { name: string; country: string };
 // An imported parts list: what the file gave, and the table it filled in.
 // While the table still matches, the check sends the file's own product.
-type Bom = { source_id?: string; file: string; product: ImportResponse["product"]; family: string; economics?: ImportResponse["economics"]; parts: Part[]; assembly: string };
+type Bom = { source_id?: string; expires_at?: string; file: string; product: ImportResponse["product"]; family: string; economics?: ImportResponse["economics"]; parts: Part[]; assembly: string };
 type Draft = { name: string; markets: MarketCode[]; parts: Part[]; assembly: string; bom?: Bom | null };
 type Run = { code: MarketCode; state: "checking" | "done" | "failed" };
 type Errors = Record<string, string>;
@@ -232,7 +232,7 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
     setName(n);
     setParts(t.parts.length ? t.parts : [blank()]);
     setAssembly(t.assembly);
-    setBom({ source_id: r.source_id, file, product: r.product, family: r.family, economics: r.economics, ...t });
+    setBom({ source_id: r.source_id, expires_at: r.expires_at, file, product: r.product, family: r.family, economics: r.economics, ...t });
     setErrors({});
     setProblem(null);
     if (step === 1 && n.trim()) goTo(2);
@@ -323,7 +323,7 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
     const mark = (code: MarketCode, state: Run["state"]) => setRuns((xs) => xs.map((r) => (r.code === code ? { ...r, state } : r)));
     const results = await Promise.allSettled(
       order.map((code, i) => {
-        const body: PredictRequest = { ...base, source_id: bom?.source_id, economics: fromFile && code === "us" ? bom.economics : undefined, jurisdiction: code };
+        const body: PredictRequest = { ...base, source_id: bom?.source_id, source_expires_at: bom?.expires_at, economics: fromFile && code === "us" ? bom.economics : undefined, jurisdiction: code };
         const onStage = (st: PredictStage) =>
           setStages((xs) => (xs.some((x) => x.name === st.name) ? xs.map((x) => (x.name === st.name ? st : x)) : [...xs, st]));
         return streamPredict(body, i === 0 ? onStage : () => {}).then(

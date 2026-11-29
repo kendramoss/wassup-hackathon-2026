@@ -18,7 +18,7 @@ import {
 } from "@/lib/api/client";
 import { clonedFamily } from "@/lib/clone-family";
 import { copy } from "@/lib/copy";
-import { sourceReference, withSourceReference } from "@/lib/privacy-source";
+import { sourceReference, withSourceReference, freshSourceDraft } from "@/lib/privacy-source";
 import { japanAgreements, japanTariffEditions, supportedJapanAgreements, validJapanHS } from "@/lib/japan-preference";
 import { rememberDemo } from "@/lib/demo-store";
 import { predictBody, productSignature, type Carried } from "@/lib/product-facts-reconcile";
@@ -356,6 +356,12 @@ export function ProductStep() {
   const [autoFilled, setAutoFilled] = useState<string[] | null>(null);
   const [extra, setExtra] = useState<Carried>({});
   const [sourceRef, setSourceRef] = useState<string | undefined>();
+  const [sourceUntil, setSourceUntil] = useState<string | undefined>();
+  const [refreshingSource, setRefreshingSource] = useState(false);
+  const captureSource = (value: { source_id?: unknown; expires_at?: unknown }) => {
+    setSourceRef(sourceReference(value));
+    setSourceUntil(typeof value.expires_at === "string" ? value.expires_at : undefined);
+  };
   const [demoTitle, setDemoTitle] = useState<string | null>(null);
   const [imported, setImported] = useState<ImportResponse | null>(null);
   const [askName, setAskName] = useState(false);
@@ -378,6 +384,7 @@ export function ProductStep() {
       if (!p) return;
       setDemoTitle(d.title ?? demoId);
       setSourceRef(sourceReference(d));
+      setSourceUntil(d.expires_at);
       setDate(p.date);
       if (p.family) {
         familyReq.current++;
@@ -426,6 +433,7 @@ export function ProductStep() {
       if (c.product?.components?.length) {
         setProduct(c.product);
         setSourceRef(sourceReference(c));
+        setSourceUntil(c.expires_at);
         setTab("parts");
         // From the rule check's links: land on the first part's HTS field,
         // the product's code or the plants once the parts table is drawn
@@ -488,7 +496,7 @@ export function ProductStep() {
     try {
       const r = await api.extract({ facts, family: family || undefined, name: name.trim() || undefined });
       if (r.product) {
-        setSourceRef(sourceReference(r));
+        captureSource(r);
         setProduct({ ...r.product, name: name.trim() || r.product.name });
         if (!name.trim() && r.product.name) setName(r.product.name);
         setExtra((x) => ({ ...x, facts, baseline: productSignature(r.product!) }));
@@ -503,6 +511,24 @@ export function ProductStep() {
     }
   };
 
+  const currentPrediction = (): PredictRequest => ({
+    ...withSourceReference({}, sourceRef),
+    source_expires_at: sourceUntil,
+    ...predictBody({ date, tab, name, hts: japan ? "" : hts, family: japan ? "" : family, facts, product, extra }),
+    economics: !japan && hasAnyMoney(economics) ? economics : undefined,
+    jurisdiction: marketPicked ? market : undefined,
+    japan: japan ? { agreement: japanAgreement, hs: japanHts.trim() } : undefined,
+  });
+  const refreshSource = async () => {
+    setRefreshingSource(true);
+    try {
+      const reference = await api.uploadSource(freshSourceDraft(currentPrediction()));
+      captureSource(reference);
+      setError(null);
+    } catch {
+      setError(new Error("Couldn't refresh the reference. Your edits are kept. Sign in or re-upload the original."));
+    } finally { setRefreshingSource(false); }
+  };
   const submit = async () => {
     if (noCreate || !ready) return;
     setBusy(true);
@@ -512,13 +538,7 @@ export function ProductStep() {
     // never shows there as truncated facts.
     // Facts and the demo's current origin ride along only while the parts
     // still match what they were taken from (#292).
-    const body: PredictRequest = {
-      ...withSourceReference({}, sourceRef),
-      ...predictBody({ date, tab, name, hts: japan ? "" : hts, family: japan ? "" : family, facts, product, extra }),
-      economics: !japan && hasAnyMoney(economics) ? economics : undefined,
-      jurisdiction: marketPicked ? market : undefined,
-      japan: japan ? { agreement: japanAgreement, hs: japanHts.trim() } : undefined,
-    };
+    const body = currentPrediction();
     setStages([]);
     try {
       // Streams the steps when the backend has STREAM_PREDICT on; otherwise
@@ -566,6 +586,7 @@ export function ProductStep() {
         <div className="mb-4 flex flex-wrap items-center gap-4 text-[13px] text-dim">
           <Link href="/privacy" className="underline underline-offset-4">Privacy on</Link>
           {sourceRef && <button type="button" className="min-h-10 underline underline-offset-4" onClick={() => navigator.clipboard.writeText(sourceRef)}>Copy source ID for MCP</button>}
+          {sourceRef && error != null && <button type="button" className="min-h-10 underline underline-offset-4" disabled={refreshingSource || busy} onClick={refreshSource}>{refreshingSource ? "Refreshing…" : "Refresh reference · keep edits"}</button>}
         </div>
         <div className="min-w-0 max-w-[1020px]">
           {viaBusiness ? (
@@ -837,7 +858,7 @@ export function ProductStep() {
                 family={!japan && familyTouched ? family : ""}
                 draftFamily={family}
                 onDrafted={(r) => {
-                  setSourceRef(sourceReference(r));
+                  captureSource(r);
                   if (r.product.family && !familyTouched) {setFamily(r.product.family);autoFamily.current=true;}
                   // An image or scan was read into a draft (nothing saved, nothing
                   // predicted). It opens in Parts and plants with a note to check it.
@@ -863,6 +884,7 @@ export function ProductStep() {
                 }}
                 onPicked={(guess) => {
                   setSourceRef(undefined);
+                  setSourceUntil(undefined);
                   // A new file starts clean: what the last import filled goes,
                   // what the user typed or chose stays (18 Oct).
                   if (!name.trim() || name === autoName.current) {
@@ -891,7 +913,7 @@ export function ProductStep() {
                 onFailed={() => setImportFailed(true)}
                 imported={imported}
                 onImported={(r) => {
-                  setSourceRef(sourceReference(r));
+                  captureSource(r);
                   setImported(r);
                   setProduct(r.product);
                   // Contract (#346): BomImport only calls this for the latest
