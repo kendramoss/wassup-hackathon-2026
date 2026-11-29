@@ -177,7 +177,7 @@
 .biz-check .biz-btn.soft { height: 40px; border: 1px solid rgba(19, 33, 58, 0.2); background: #fff; color: var(--ink); }
 .biz-check .biz-btn.soft:hover { border-color: rgba(19, 33, 58, 0.4); }
 .biz-check .biz-link.plain { border: 0; padding: 0; background: none; font: inherit; font-size: 15px; font-weight: 500; cursor: pointer; }
-.biz-proof summary { min-height: 22px; }
+.biz-proof summary { min-height: 0; line-height: 18px; }
 .biz-check .biz-tools { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
 .biz-check .biz-problem { margin: 0; padding: 12px 14px; border-radius: 8px; background: #fdf0ee; color: #8a2a1c; font-size: 14px; line-height: 20px; }
 .biz-check .biz-ptable { width: 100%; border-collapse: collapse; table-layout: fixed; }
@@ -324,14 +324,12 @@
 .biz-ch1-acts .biz-btn { height: 28px; padding: 0 10px; font-size: 12px; }
 .biz-btn.outline { background: var(--sheet); color: var(--ok); font-weight: 400; box-shadow: inset 0 0 0 1px var(--edge); }
 .biz-btn.outline:hover { background: var(--ok-wash); }
-.biz-proof { margin-top: 20px; padding-top: 6px; border-top: 1px solid var(--hair); display: flex; flex-direction: column; gap: 8px; }
+.biz-proof { margin-top: 12px; padding-top: 4px; border-top: 1px solid var(--hair); display: flex; flex-direction: column; gap: 8px; }
 .biz-proof-k { font-size: 12px; color: var(--dim); }
 .biz-proof-t { font-size: 13px; color: var(--dim); }
 .biz-proof-fine { font-size: 11px; color: var(--dim); }
 
 /* Chapter 1: the 3D gun takes 70% of the panel */
-#ch1 { grid-template-columns: minmax(0, 1fr) minmax(0, 4fr); }
-#ch1 h2 { font-size: clamp(32px, 2.9vw, 44px); }
 #ch1 .biz-tax .mono { font-size: 44px; }
 #ch1 .biz-text { grid-column: 1; }
 #ch1 .biz-visual { grid-column: 2; }
@@ -395,8 +393,6 @@
 .biz-ch .biz-actions { position: absolute; z-index: 3; right: 64px; bottom: 14px; margin: 0; gap: 16px; }
 .biz-btn.biz-next { height: 28px; padding: 0 10px; font-size: 12px; gap: 4px; }
 /* Chapter 2: text | parts split by country */
-#ch2 { grid-template-columns: minmax(0, 1fr) minmax(0, 4fr); }
-#ch2 h2 { font-size: clamp(30px, 2.6vw, 40px); }
 #ch2 .biz-text { grid-column: 1; }
 .biz-count { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
 .biz-count .mono { font-size: 40px; line-height: 1; color: var(--fail); }
@@ -412,3 +408,11 @@
 .biz-part3d figcaption { margin-top: 8px; display: flex; align-items: center; justify-content: space-between; font-size: 13px; }
 .biz-step { margin: 12px 0 0; padding: 10px 12px; border-radius: 10px; border: 1px dashed #c9d7f3; font-size: 12px; line-height: 18px; color: var(--dim); }
 .biz-step .biz-tag { margin-right: 6px; }
+
+/* One text width for every chapter: wide enough that the headline breaks
+   as "This product pays / China's import tax"; the visual takes the rest. */
+.biz-ch:not(.stack) { grid-template-columns: minmax(0, 470px) minmax(0, 1fr); column-gap: 32px; }
+.biz-ch:not(.stack) > .biz-text { grid-column: 1; }
+.biz-ch:not(.stack) > .biz-visual, .biz-ch:not(.stack) > .biz-split { grid-column: 2; }
+.biz-ch h2 { font-size: clamp(36px, 3vw, 46px); text-wrap: balance; }
+.biz-proof:not([open]) { gap: 0; }
