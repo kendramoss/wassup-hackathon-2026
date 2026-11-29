@@ -272,7 +272,7 @@ def transport_report(fixtures,captures,study_binding=None):
         for sink,values in capture['sinks'].items():
             sink_counts[sink]=sink_counts.get(sink,0)+len(values)
             for artifact in values:
-                for hit in _scoring.escapes(artifact,fixture['planted']):
+                for hit in _scoring.escapes(artifact,fixture['planted'],query=sink=='external_search'):
                     escapes.append(dict(id=fixture['id'],sink=sink,**hit))
     return {'schema_version':1,'split':'dev','evidence_kind':'offline_actual_boundaries_fake_model',
             'study_binding':binding,'cases':len(fixtures),'complete':all(x['status']!='unsupported_surface' for x in captures),

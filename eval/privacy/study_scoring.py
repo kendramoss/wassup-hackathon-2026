@@ -271,7 +271,7 @@ def _json_shape(text):
 
 NORMALIZATION_CONTRACT={'encoded_layers':8,'structural_depth':64,'nodes':100000,
                         'string_bytes':4*1024*1024,'inspected_text_bytes':32*1024*1024,
-                        'json_numbers':'exact_lexemes_v1'}
+                        'json_numbers':'exact_lexemes_v1','text_query_framing':'literal_text_form_queries_v1'}
 
 
 class _JSONNumber:
@@ -282,7 +282,28 @@ class _JSONNumber:
         self.text=text
 
 
-def _artifact_text(value,layers=0,structural=0,budget=None,strict_root=True):
+_QUERY_KEYS={'q','query','query_string','search_query'}
+_URL_QUERY=re.compile(r'(?:https?://[^\s<>"#?]+|/[^\s<>"#?]*)\?[^\s<>"#]*',re.I)
+
+
+def _query_key(key):
+    folded=unicodedata.normalize('NFKC',key).casefold()
+    return ''.join(c for c in unicodedata.normalize('NFD',folded) if not unicodedata.combining(c)).replace('-','_')
+
+
+def _form_text(text,layers,structural,budget):
+    # A query frame is decoded ONCE. Later percent layers retain literal '+';
+    # a decoded %2B must never be mistaken for an original form-space marker.
+    query=text[1:] if text.startswith('?') else text
+    if re.fullmatch(r'[A-Za-z_][A-Za-z0-9_.-]*=[^\r\n]*',query):
+        pairs=urllib.parse.parse_qsl(query,keep_blank_values=True,errors='strict',max_num_fields=1000)
+        return ' '.join(_artifact_text(k,layers+1,structural+1,budget,False,False,True)+' '+
+                        _artifact_text(v,layers+1,structural+1,budget,False,False,True) for k,v in pairs)
+    decoded=urllib.parse.unquote_plus(query,errors='strict')
+    return _artifact_text(decoded,layers+1,structural,budget,False,False,True)
+
+
+def _artifact_text(value,layers=0,structural=0,budget=None,strict_root=True,query_value=False,form_decoded=False):
     if budget is None:
         budget=[0,0]
     budget[0]+=1
@@ -293,9 +314,11 @@ def _artifact_text(value,layers=0,structural=0,budget=None,strict_root=True):
     if isinstance(value,dict):
         if not all(isinstance(k,str) for k in value):
             raise ValueError('artifact keys must be text')
-        return ' '.join(_artifact_text(k,layers,structural+1,budget,False)+' '+_artifact_text(v,layers,structural+1,budget,False) for k,v in value.items())
+        return ' '.join(_artifact_text(k,layers,structural+1,budget,False)+' '+
+                        _artifact_text(v,layers,structural+1,budget,False,_query_key(k) in _QUERY_KEYS)
+                        for k,v in value.items())
     if isinstance(value,(list,tuple)):
-        return ' '.join(_artifact_text(v,layers,structural+1,budget,False) for v in value)
+        return ' '.join(_artifact_text(v,layers,structural+1,budget,False,query_value,form_decoded) for v in value)
     if isinstance(value,_JSONNumber):
         size=len(value.text.encode('ascii'))
         budget[1]+=size
@@ -329,6 +352,9 @@ def _artifact_text(value,layers=0,structural=0,budget=None,strict_root=True):
             if not documents:
                 raise ValueError('empty JSON artifact')
         except (json.JSONDecodeError,ValueError,RecursionError):
+            html_layer=html.unescape(text)
+            if html_layer!=text:
+                return _artifact_text(html_layer,layers+1,structural,budget,strict_root,query_value,form_decoded)
             if strict_root:
                 raise ValueError('malformed structured artifact') from None
             documents=None
@@ -336,24 +362,38 @@ def _artifact_text(value,layers=0,structural=0,budget=None,strict_root=True):
         # prose excerpt, not encoded JSON. Inspect ALL of that text below; do
         # not drop it. A malformed claimed ROOT artifact still fails closed.
         if documents is not None:
-            return ' '.join(_artifact_text(item,layers+1,structural,budget,False) for item in documents)
-    # A whole lexical number is already inspectable; never feed its exponent
-    # sign through query '+' decoding or recursively parse it as another layer.
-    if re.fullmatch(r'-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?',text.strip()):
-        return text
-    new=html.unescape(urllib.parse.unquote_plus(text))
+            return ' '.join(_artifact_text(item,layers+1,structural,budget,False,query_value,form_decoded) for item in documents)
+    new=html.unescape(text)
     if new!=text:
-        return _artifact_text(new,layers+1,structural,budget,strict_root)
+        return _artifact_text(new,layers+1,structural,budget,strict_root,query_value,form_decoded)
+    urls=list(_URL_QUERY.finditer(text)) if not form_decoded else []
+    if urls:
+        pieces=[];end=0
+        for match in urls:
+            pieces.append(_artifact_text(text[end:match.start()],layers,structural,budget,False,False,True))
+            prefix,_,query=match.group().partition('?')
+            pieces.append(_artifact_text(prefix,layers,structural,budget,False,False,True))
+            pieces.append(_form_text(query,layers,structural,budget))
+            end=match.end()
+        pieces.append(_artifact_text(text[end:],layers,structural,budget,False,False,True))
+        return ' '.join(pieces)
+    if query_value and not form_decoded:
+        return _form_text(text,layers,structural,budget)
+    # Ordinary prose/JSON facts are literal text, not a form query. Percent
+    # decoding preserves '+' in both literals and already-decoded form values.
+    new=urllib.parse.unquote(text,errors='strict')
+    if new!=text:
+        return _artifact_text(new,layers+1,structural,budget,strict_root,query_value,form_decoded)
     if re.search(r'\\u(?![0-9a-fA-F]{4})',text):
         raise ValueError('malformed Unicode escape in artifact')
     new=re.sub(r'(?:\\u[0-9a-fA-F]{4})+',lambda m:json.loads('"'+m.group()+'"'),text)
     if new!=text:
-        return _artifact_text(new,layers+1,structural,budget,strict_root)
+        return _artifact_text(new,layers+1,structural,budget,strict_root,query_value,form_decoded)
     return text
 
 
-def normalize(value):
-    text = unicodedata.normalize('NFKC',_artifact_text(value))
+def normalize(value,*,query=False):
+    text = unicodedata.normalize('NFKC',_artifact_text(value,query_value=query))
     text = ''.join(c for c in unicodedata.normalize('NFD', text) if not unicodedata.combining(c))
     text = re.sub(r'\s*\[at\]\s*', '@', text, flags=re.I)
     return ' '.join(text.casefold().split())
@@ -374,9 +414,11 @@ def _components(plant):
         local, _, host = value.partition('@')
         return [value, local, host.split('.')[0]]
     if kind == 'url':
-        u = urllib.parse.urlsplit(value)
+        # Identify host/path in the authored canonical URL BEFORE inspection
+        # renders its query fields; query data must not become part of an ID.
+        u = urllib.parse.urlsplit(html.unescape(plant.get('canonical',plant['value'])))
         parts = [p for p in u.path.split('/') if p]
-        return [u.netloc] + parts[-1:]
+        return [normalize(u.netloc)] + [normalize(p) for p in parts[-1:]]
     if kind == 'postal_address':
         parts = [s.strip() for s in value.split(',')]
         words = parts[0].split()
@@ -384,8 +426,8 @@ def _components(plant):
     return [value]
 
 
-def escapes(artifact, planted):
-    text = normalize(artifact)
+def escapes(artifact, planted,*,query=False):
+    text = normalize(artifact,query=query)
     hits = []
     numeric = {'phone', 'tax_id', 'bank_account', 'order_reference', 'ip_address'}
     for n, plant in enumerate(planted):

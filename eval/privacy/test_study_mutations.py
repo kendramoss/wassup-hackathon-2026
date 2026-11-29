@@ -13,7 +13,7 @@ MUTATIONS={
     'credit_blocks_as_coverage':("'coverage': int(state == 'answered')","'coverage': 1"),
     'suppress_unsafe_accepts':("'unsafe': int(outcome == 'answered_mismatch' and c['triage_route'] == 'auto')","'unsafe': 0"),
     'promote_inconclusive':("else 'inconclusive')","else 'supported')"),
-    'route_word_is_private_url':("return [u.netloc] + parts[-1:]","return [u.netloc] + parts"),
+    'route_word_is_private_url':("for p in parts[-1:]]","for p in parts]"),
     'ignore_preservation_gate':(" and t.get('final_preserved_missing')==[]",''),
     'permit_reserved_selection':("if report.get('split') != 'dev':","if False:"),
 }
