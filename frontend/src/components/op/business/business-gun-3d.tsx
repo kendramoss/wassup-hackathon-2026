@@ -17,7 +17,9 @@ const PARTS: Part[] = [
   { k: "housing", label: "Housing", anchor: [0.7, 0.55, 0.1], offset: [60, -90] },
 ];
 
-export function BusinessGun3D({ after, showLabels = true }: { after: boolean; showLabels?: boolean }) {
+export function BusinessGun3D({ after, showLabels = true, compact = false, onToggle }: { after: boolean; showLabels?: boolean; compact?: boolean; onToggle?: () => void }) {
+  const toggleRef = useRef(onToggle);
+  toggleRef.current = onToggle;
   const stage = useRef<HTMLDivElement>(null);
   const lines = useRef<SVGSVGElement>(null);
   const labels = useRef<HTMLDivElement>(null);
@@ -48,6 +50,13 @@ export function BusinessGun3D({ after, showLabels = true }: { after: boolean; sh
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.domElement.className = "biz-gun3d-canvas";
+      // A click (not a drag) on the gun calls onToggle, e.g. to switch origin.
+      let down: [number, number] | null = null;
+      renderer.domElement.addEventListener("pointerdown", (e) => { down = [e.clientX, e.clientY]; });
+      renderer.domElement.addEventListener("pointerup", (e) => {
+        if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 5) toggleRef.current?.();
+        down = null;
+      });
       el.prepend(renderer.domElement);
 
       const scene = new THREE.Scene();
@@ -145,7 +154,8 @@ export function BusinessGun3D({ after, showLabels = true }: { after: boolean; sh
         const name = document.createElement("b");
         name.textContent = p.label;
         const tag = document.createElement("span");
-        const where = document.createTextNode("");
+        const where = document.createElement("span");
+        where.className = "where";
         box.append(name, tag, where);
         lab.append(box);
         return { p, line, dot, box, tag, where };
@@ -296,7 +306,7 @@ export function BusinessGun3D({ after, showLabels = true }: { after: boolean; sh
   return (
     <div
       ref={stage}
-      className="biz-gun3d"
+      className={`biz-gun3d${compact ? " compact" : ""}${onToggle ? " clickable" : ""}`}
       role="img"
       aria-label={
         after
