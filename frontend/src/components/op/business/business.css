@@ -464,10 +464,10 @@
 .biz-move-row span:first-of-type { flex: 1; }
 .biz-move-arrow { justify-self: center; }
 .biz-move-note { grid-column: 1 / -1; margin: 15px 0 0; font-size: 12px; line-height: 18px; color: var(--dim); }
-.biz-after { position: absolute; left: calc(var(--pad-l) + 521px); top: 174px; width: 512px; margin: 0; }
-.biz-after .biz-gun3d { aspect-ratio: auto; height: 333px; max-height: none; }
+.biz-after { position: absolute; left: calc(var(--pad-l) + 521px); top: 140px; width: 600px; margin: 0; }
+.biz-after .biz-gun3d { aspect-ratio: auto; height: 410px; max-height: none; }
 .biz-after-hint { margin: 4px 0 0; text-align: center; font-size: 11px; color: var(--faint); }
-.biz-after figcaption { position: absolute; left: 13px; top: 365px; width: 520px; display: flex; align-items: center; gap: 20px; font-size: 14px; color: var(--dim); }
+.biz-after figcaption { position: absolute; left: 13px; top: 440px; width: 520px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; font-size: 14px; color: var(--dim); }
 .biz-after-tax .mono { font-size: 24px; color: var(--ok); }
 .biz-after-tax .mono.cn { color: var(--fail); }
 .biz-after-note { display: flex; align-items: center; gap: 6px; font-size: 12px; }
@@ -477,6 +477,7 @@
 .biz-gun3d.compact .biz-gun3d-label .where { display: none; }
 .biz-gun3d.compact .biz-gun3d-label .biz-tag { margin: 0; }
 .biz-after figcaption > * { white-space: nowrap; flex-shrink: 0; }
+.biz-after-note { flex-basis: 100%; }
 
 /* Content glides with the panel (canvas frames A1-A3): the layout switches
    at once, and the story starts where it was and moves to its new place on
