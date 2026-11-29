@@ -8,10 +8,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential/enforce"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/corpus"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/domain"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/engine"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/jpcorpus"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/jpprompt"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/jprules"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/llm"
 )
@@ -205,10 +207,16 @@ func (e *Engine) Predict(ctx context.Context, c domain.Case) (engine.Result, err
 
 	result.Votes = 1
 	start := time.Now()
-	resp, err := e.model.Generate(ctx, llm.Request{
+	prompt, publicEnd := userPromptParts(p.Agreement, p.HS, facts, rules, precedents)
+	req := llm.Request{
 		Model: e.modelID, System: e.system(), SchemaName: "jp_preference", JSONSchema: answerSchema, MaxOutputTokens: 8192,
-		Messages: []llm.Message{{Role: llm.RoleUser, Content: userPrompt(p.Agreement, p.HS, facts, rules, precedents)}},
-	})
+		Messages: []llm.Message{{Role: llm.RoleUser, Content: prompt}},
+	}
+	ctx, err := enforce.BindJapanPrompt(ctx, req, publicEnd)
+	if err != nil {
+		return result, err
+	}
+	resp, err := e.model.Generate(ctx, req)
 	result.Usage = resp.Usage
 	result.Prediction.Trace = domain.Trace{
 		Provider: resp.Provider, ModelID: resp.ModelID, RequestedModel: e.modelID, PromptVersion: e.promptVersion(),
@@ -302,7 +310,7 @@ const PromptVersionUnknownStatus = "jp-engine-v1+unknown-status"
 // whose origin status was not known the engine answered does_not_qualify at
 // 0.95, although its prompt reserves that outcome for requirements that
 // demonstrably fail.
-const UnknownStatusRule = "A material whose origin status is not stated is neither originating nor non-originating. If the outcome depends on that status, answer undetermined and name the material; do not treat it as non-originating and answer does_not_qualify."
+const UnknownStatusRule = jpprompt.UnknownStatusRule
 
 // WithUnknownStatusRule returns a copy of e that adds UnknownStatusRule to the prompt.
 func (e *Engine) WithUnknownStatusRule() *Engine {

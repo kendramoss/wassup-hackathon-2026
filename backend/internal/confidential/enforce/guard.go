@@ -143,6 +143,10 @@ func (rt *Runtime) prepareCustomer(ctx context.Context, op *Operation, req llm.R
 	if err != nil {
 		return prepared{}, errProtocol
 	}
+	literals, d, err := boundJapanLiterals(ctx, op, req, d)
+	if err != nil {
+		return prepared{}, err
+	}
 	op.mu.Lock()
 	if fr, ok := op.frozen[d]; ok {
 		ns := scopeNamespace(op.ref.Scope)
@@ -158,6 +162,7 @@ func (rt *Runtime) prepareCustomer(ctx context.Context, op *Operation, req llm.R
 
 	ns := scopeNamespace(sc)
 	var out llm.Request
+	var projectedLiterals promptLiterals
 	prep, err := rt.svc.Prepare(ctx, principal, sc, purpose, func(pr *confidential.Projector) error {
 		// Project from the ORIGINAL request until the vocabulary stops
 		// growing: a value found in one string is then replaced in every
@@ -166,10 +171,12 @@ func (rt *Runtime) prepareCustomer(ctx context.Context, op *Operation, req llm.R
 			pr.SeedKnown()
 			known := pr.Known()
 			w := newRewriter(func(s string) (string, error) { return pr.Text(confidential.FieldFree, s) }, rt.prov, ns)
+			w.literals = literals
 			var err error
 			if out, err = w.request(req); err != nil {
 				return err
 			}
+			projectedLiterals = w.projected
 			if pr.Known() == known || pass >= maxProjectionPasses {
 				return nil
 			}
@@ -188,6 +195,11 @@ func (rt *Runtime) prepareCustomer(ctx context.Context, op *Operation, req llm.R
 		if err := prep.View.CheckTokens(s); err != nil {
 			return fromCore(err)
 		}
+		return nil
+	}); err != nil {
+		return prepared{}, err
+	}
+	if err := requestStringsOutsideLiterals(out, projectedLiterals, func(s string) error {
 		if len(prep.View.FindKnown(s)) > 0 {
 			return errLeft
 		}

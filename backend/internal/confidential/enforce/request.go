@@ -47,11 +47,13 @@ type textFn func(string) (string, error)
 // passed through text. It has no access to originals other than what text
 // returns, and it never mutates its input.
 type rewriter struct {
-	text  textFn
-	memo  map[string]string
-	prov  *provenance
-	ns    string
-	bytes int
+	text      textFn
+	memo      map[string]string
+	prov      *provenance
+	ns        string
+	bytes     int
+	literals  promptLiterals
+	projected promptLiterals
 }
 
 func newRewriter(text textFn, prov *provenance, ns string) *rewriter {
@@ -89,6 +91,24 @@ func (w *rewriter) unchanged(s string) error {
 	return nil
 }
 
+func (w *rewriter) literalString(location int, s string) (string, error) {
+	spans := w.literals[location]
+	if len(spans) == 0 {
+		return w.str(s)
+	}
+	for _, span := range spans {
+		w.bytes += span.end - span.start
+	}
+	if w.bytes > maxRequestBytes {
+		return "", errTooLarge
+	}
+	out, protected, err := projectLiteralSegments(s, spans, w.str)
+	if w.projected == nil {
+		w.projected = promptLiterals{}
+	}
+	w.projected[location] = protected
+	return out, err
+}
 func (w *rewriter) request(req llm.Request) (llm.Request, error) {
 	out := req
 	if req.Model != "" && !modelShape.MatchString(req.Model) {
@@ -98,13 +118,13 @@ func (w *rewriter) request(req llm.Request) (llm.Request, error) {
 		return llm.Request{}, errProtocol
 	}
 	var err error
-	if out.System, err = w.str(req.System); err != nil {
+	if out.System, err = w.literalString(-1, req.System); err != nil {
 		return llm.Request{}, err
 	}
 	if len(req.Messages) > 0 {
 		out.Messages = make([]llm.Message, len(req.Messages))
 		for i, m := range req.Messages {
-			if out.Messages[i], err = w.message(m); err != nil {
+			if out.Messages[i], err = w.message(m, i); err != nil {
 				return llm.Request{}, err
 			}
 		}
@@ -135,7 +155,7 @@ func (w *rewriter) request(req llm.Request) (llm.Request, error) {
 	return out, nil
 }
 
-func (w *rewriter) message(m llm.Message) (llm.Message, error) {
+func (w *rewriter) message(m llm.Message, location int) (llm.Message, error) {
 	switch m.Role {
 	case llm.RoleUser, llm.RoleAssistant, llm.RoleTool:
 	default:
@@ -146,7 +166,7 @@ func (w *rewriter) message(m llm.Message) (llm.Message, error) {
 	}
 	out := m
 	var err error
-	if out.Content, err = w.str(m.Content); err != nil {
+	if out.Content, err = w.literalString(location, m.Content); err != nil {
 		return llm.Message{}, err
 	}
 	if m.Name != "" {
@@ -393,17 +413,24 @@ func (w *rewriter) schema(v any, key string) (any, bool, error) {
 // strings calls fn on every string a request carries (text, arguments,
 // schemas, descriptions) for the final backstop checks.
 func requestStrings(req llm.Request, fn func(string) error) error {
+	return requestStringsOutsideLiterals(req, nil, fn)
+}
+func requestStringsOutsideLiterals(req llm.Request, literals promptLiterals, fn func(string) error) error {
+	selective := func(location int, s string) error {
+		_, _, err := projectLiteralSegments(s, literals[location], func(part string) (string, error) { return part, fn(part) })
+		return err
+	}
 	walk := func(s string) error {
 		if s == "" {
 			return nil
 		}
 		return fn(s)
 	}
-	if err := walk(req.System); err != nil {
+	if err := selective(-1, req.System); err != nil {
 		return err
 	}
-	for _, m := range req.Messages {
-		if err := walk(m.Content); err != nil {
+	for i, m := range req.Messages {
+		if err := selective(i, m.Content); err != nil {
 			return err
 		}
 		for _, c := range m.ToolCalls {

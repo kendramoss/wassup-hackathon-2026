@@ -121,8 +121,10 @@ func projectValue(p *confidential.Projector, key string, v any) (any, error) {
 		switch key {
 		case "country", "made_in", "origin", "target":
 			f = confidential.FieldCountry
-		case "hts", "hts_code":
+		case "hts", "hts_code", "hs":
 			f = confidential.FieldHTS
+		case "agreement":
+			f = confidential.FieldTradeAgreement
 		case "edition":
 			f = confidential.FieldEdition
 		case "group":

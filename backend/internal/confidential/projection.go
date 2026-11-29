@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/domain"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/jpcorpus"
 )
 
 // Field says what a string is, so legal and functional facts are validated as
@@ -27,6 +28,7 @@ const (
 	FieldCitation                        // "19 C.F.R. 102.21", "HQ H301234"
 	FieldMarket                          // a jurisdiction market code: us, eu, uk, ca, jp, kr, au, mx, other
 	FieldJurisdictionSource              // "chosen", "detected" or "default"
+	FieldTradeAgreement                  // an exact server-owned Japan agreement code or accepted name
 )
 
 var (
@@ -54,6 +56,13 @@ func init() {
 func validTyped(f Field, s string) bool {
 	t := strings.TrimSpace(s)
 	switch f {
+	case FieldTradeAgreement:
+		for code, name := range jpcorpus.AgreementNames {
+			if strings.EqualFold(t, code) || strings.EqualFold(t, name) {
+				return true
+			}
+		}
+		return false
 	case FieldCountry:
 		if t == "European Union" {
 			return true
@@ -133,7 +142,7 @@ func (p *Projector) Inventory() *Inventory { return p.inv }
 // appeared after the case was compiled; the values never leave the package.
 func (p *Projector) SeedKnown() {
 	for _, e := range p.vocab.snapshotEntries() {
-		if e.Class == ClassPlantID || e.Class == ClassPlantName || e.Class == ClassGroup {
+		if e.Class == ClassPlantID || e.Class == ClassGroup {
 			continue
 		}
 		p.inv.Add(e.Class, e.Value)
@@ -213,7 +222,7 @@ func (p *Projector) Text(f Field, s string) (string, error) {
 				p.rep.TypedFallbacks++
 				return p.Token(ClassGroup, s)
 			}
-		} else if ok && f != FieldCountry && p.inv.Contains(s) {
+		} else if ok && f != FieldCountry && f != FieldTradeAgreement && p.inv.Contains(s) {
 			ok = false // a known private entity never passes as a typed value
 		}
 		if ok {
@@ -341,7 +350,7 @@ func mapCase(c domain.Case, m mapper) (domain.Case, error) {
 	}
 	if c.Japan != nil {
 		j := *c.Japan
-		j.Agreement = t(FieldFunctionalID, j.Agreement)
+		j.Agreement = t(FieldTradeAgreement, j.Agreement)
 		j.HS = t(FieldHTS, j.HS)
 		out.Japan = &j
 	}
