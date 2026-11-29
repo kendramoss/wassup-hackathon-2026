@@ -65,8 +65,10 @@ func TestBuiltBackendImageReadsPrintedDocuments(t *testing.T) {
 	buildDir := copyBuildContext(t, backend)
 	build := exec.CommandContext(ctx, engine, "build", "-t", tag, "-f", "Dockerfile", ".")
 	build.Dir = buildDir
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("the backend image does not build: %v\n%s", err, tail(out, 3000))
+	out, err := build.CombinedOutput()
+	t.Logf("backend image build: tag=%s exit=%d bytes=%d\n%s", tag, exitStatus(err), len(out), out)
+	if err != nil {
+		t.Fatalf("the backend image does not build (exit %d): %v", exitStatus(err), err)
 	}
 	t.Cleanup(func() { _ = exec.Command(engine, "rmi", "-f", tag).Run() })
 
@@ -207,6 +209,12 @@ func TestBuiltBackendImageReadsPrintedDocuments(t *testing.T) {
 		if code != 4 || res.OK || res.Code != string(media.CodeUnreadable) {
 			t.Fatalf("exit %d %+v", code, res)
 		}
+	})
+
+	// The same built image, its real /server entrypoint, over loopback sockets
+	// (container_app_driver_test.go). /ocrcheck above is not server proof.
+	t.Run("production /server over loopback sockets", func(t *testing.T) {
+		runProductionServerSmoke(t, engine, tag)
 	})
 }
 
