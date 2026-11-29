@@ -57,7 +57,7 @@ func TestPrivacyStudyUnknownSurfaceDoesNotPretendCoverage(t *testing.T) {
 }
 
 func TestPrivacyStudyPythonContracts(t *testing.T) {
-	for _, script := range []string{"test_study_scoring.py", "test_study_driver.py", "test_study_admission.py"} {
+	for _, script := range []string{"test_study_scoring.py", "test_study_driver.py", "test_study_admission.py", "test_programme_budget.py"} {
 		cmd := exec.Command("python3", "-I", "-B", filepath.Join("../../../eval/privacy", script))
 		if out, e := cmd.CombinedOutput(); e != nil {
 			t.Fatalf("offline scorer contract failed %s: %v\n%s", script, e, out)

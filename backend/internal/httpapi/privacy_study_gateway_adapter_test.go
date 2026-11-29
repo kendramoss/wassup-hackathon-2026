@@ -34,6 +34,7 @@ type studyReserveRequest struct {
 }
 type studyReservation struct {
 	ID         string
+	LedgerID   string
 	WorstNanos int64
 }
 type studyProgrammeCoordinator interface {
@@ -41,20 +42,21 @@ type studyProgrammeCoordinator interface {
 	Settle(context.Context, studyReservation, int64) error
 }
 type studyWireAttempt struct {
-	ID                string `json:"id"`
-	CellID            string `json:"cell_id"`
-	Status            string `json:"status"`
-	ErrorClass        string `json:"error_class,omitempty"`
-	RequestBody       string `json:"request_body"`
-	ResponseBody      string `json:"response_body,omitempty"`
-	HTTPStatus        int    `json:"http_status,omitempty"`
-	InputTokens       int    `json:"input_tokens"`
-	OutputTokens      int    `json:"output_tokens"`
-	ReservedNanos     int64  `json:"reserved_nanos"`
-	CostNanos         int64  `json:"cost_nanos"`
-	ReportedCostNanos *int64 `json:"reported_cost_nanos,omitempty"`
-	LatencyMS         int64  `json:"latency_ms"`
-	Sent              bool   `json:"sent"`
+	ID                     string `json:"id"`
+	CellID                 string `json:"cell_id"`
+	ProgrammeReservationID string `json:"programme_reservation_id,omitempty"`
+	Status                 string `json:"status"`
+	ErrorClass             string `json:"error_class,omitempty"`
+	RequestBody            string `json:"request_body"`
+	ResponseBody           string `json:"response_body,omitempty"`
+	HTTPStatus             int    `json:"http_status,omitempty"`
+	InputTokens            int    `json:"input_tokens"`
+	OutputTokens           int    `json:"output_tokens"`
+	ReservedNanos          int64  `json:"reserved_nanos"`
+	CostNanos              int64  `json:"cost_nanos"`
+	ReportedCostNanos      *int64 `json:"reported_cost_nanos,omitempty"`
+	LatencyMS              int64  `json:"latency_ms"`
+	Sent                   bool   `json:"sent"`
 }
 type studyGatewayConfig struct {
 	BaseURL, Key, Model                              string
@@ -164,7 +166,7 @@ func (g *studyGateway) Generate(ctx context.Context, req llm.Request) (response 
 		g.latch()
 		return response, errStudyGateway
 	}
-	a := studyWireAttempt{ID: id, CellID: cell, Status: "error", RequestBody: g.scrub(string(body)), ReservedNanos: worst, CostNanos: worst}
+	a := studyWireAttempt{ID: id, CellID: cell, ProgrammeReservationID: reservation.LedgerID, Status: "error", RequestBody: g.scrub(string(body)), ReservedNanos: worst, CostNanos: worst}
 	started := time.Now()
 	defer func() {
 		a.LatencyMS = time.Since(started).Milliseconds()
@@ -195,6 +197,15 @@ func (g *studyGateway) Generate(ctx context.Context, req llm.Request) (response 
 	hr.GetBody = nil
 	hr.Header.Set("Content-Type", "application/json")
 	hr.Header.Set("Authorization", "Bearer "+g.cfg.Key)
+	if programme, ok := g.cfg.Coordinator.(interface {
+		MarkSent(context.Context, studyReservation) error
+	}); ok {
+		if err := programme.MarkSent(ctx, reservation); err != nil {
+			a.ErrorClass = "sent_transition_unknown"
+			g.latch()
+			return response, errStudyGateway
+		}
+	}
 	a.Sent = true
 	r, e := g.client.Do(hr)
 	if e != nil {
