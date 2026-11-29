@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline privacy-study CLI. Live inference is deliberately unavailable in phase 7a."""
+"""Offline study tooling and a verified live-admission facade; dispatch is separate."""
 import argparse
 import decimal
 import hashlib
@@ -16,6 +16,9 @@ HERE=pathlib.Path(__file__).resolve().parent
 _spec=importlib.util.spec_from_file_location('privacy_scoring',HERE/'study_scoring.py')
 _scoring=importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_scoring)
+_admission_spec=importlib.util.spec_from_file_location('privacy_admission',HERE/'study_admission.py')
+_admission=importlib.util.module_from_spec(_admission_spec)
+_admission_spec.loader.exec_module(_admission)
 MODES=_scoring.MODES
 
 
@@ -43,8 +46,8 @@ def load_dev(root,name):
     return rows
 
 
-def authorize_live(_config):
-    raise ValueError('phase 7a is offline only; no real provider, paid call or reserved run is authorized')
+def authorize_live(config):
+    return _admission.authorize_live(config)
 
 
 def mode_input(mode,text):

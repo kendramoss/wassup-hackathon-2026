@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+"""Synthetic admission controls; never model evidence or real programme activity."""
+import copy
+import datetime
+import importlib.util
+import json
+import pathlib
+import subprocess
+import tempfile
+import unittest
+from unittest import mock
+
+HERE=pathlib.Path(__file__).resolve().parent
+spec=importlib.util.spec_from_file_location('admission',HERE/'study_admission.py')
+a=importlib.util.module_from_spec(spec);spec.loader.exec_module(a)
+
+class LiveAdmissionTests(unittest.TestCase):
+ def module(self):
+  try:return a._sibling('live_admission')
+  except FileNotFoundError:
+   try:a.authorize_live({'phase':'dev','verified_fixture_authority':'not_a_boolean_admission'})
+   except ValueError:self.fail('valid authority path is still an unconditional refusal')
+ def test_closed_metadata_rejects_ambiguous_alias_and_continuation(self):
+  m=self.module();rows=self.metadata()
+  self.assertEqual(set(m._metadata(rows)),{'gemini-4-argon','gemini-3.8-flash'})
+  for bad in [rows+rows[:1],rows[:1],copy.deepcopy(rows)]:
+   if len(bad)==2:bad[0]['model_info']['supports_continuation']=True
+   with self.assertRaises(ValueError):m._metadata(bad)
+ def metadata(self):
+  return [{'model_name':name,'litellm_params':{'model':'vertex_ai/'+name},'model_info':{
+   'input_cost_per_token':ip,'output_cost_per_token':op,'max_input_tokens':1048576,
+   'max_output_tokens':out}} for name,ip,op,out in [('gemini-4-argon','0.000002','0.000010',1048576),('gemini-3.8-flash','0.00000075','0.00000375',65536)]]
+ def test_source_bound_prices_cover_window_and_bind_all_inputs(self):
+  m=self.module();meta=m._metadata(self.metadata());profile=json.loads((HERE/'live-profile.json').read_bytes())
+  sources={u:h for u,h in m.REVIEWED_SOURCES.items()}
+  result=m._pricing(profile,meta,sources,now='2026-11-30T00:00:00Z',ends_by='2026-12-01T12:00:00Z')
+  self.assertEqual(result['charge_rates']['gemini-4-argon']['input_usd_per_million'],'4')
+  self.assertEqual(result['charge_rates']['gemini-3.8-flash']['input_usd_per_million'],'0.75')
+  self.assertEqual(result['forecast']['whole_plan_raw_attempts'],33624)
+  self.assertEqual(result['forecast']['budget_status'],'UNRESERVED_NOT_AUTHORIZED')
+  for patch in [dict(sources,**{next(iter(sources)):'0'*64}),{}]:
+   with self.assertRaises(ValueError):m._pricing(profile,meta,patch,now='2026-11-30T00:00:00Z',ends_by='2026-12-01T12:00:00Z')
+  expensive=self.metadata();expensive[0]['model_info']['input_cost_per_token_above_200k_tokens']='0.000050'
+  with self.assertRaises(ValueError):m._pricing(profile,m._metadata(expensive),sources,now='2026-11-30T00:00:00Z',ends_by='2026-12-01T12:00:00Z')
+  broken=copy.deepcopy(meta);broken['gemini-3.8-flash']['input_usd_per_million']='0.000001'
+  with self.assertRaises(ValueError):m._pricing(profile,broken,sources,now='2026-11-30T00:00:00Z',ends_by='2026-12-01T12:00:00Z')
+ def test_actual_temporary_programme_status_not_copied_balance(self):
+  m=self.module()
+  with tempfile.TemporaryDirectory() as d:
+   root=pathlib.Path(d);ledger=root/'spend.jsonl';ledger.write_text('{"usd":1,"note":"synthetic"}\n');ledger.chmod(0o600)
+   module=root/'llm-budget-coordinator.py';module.write_bytes((HERE/'programme_budget.py').read_bytes());module.chmod(0o600)
+   helper=root/'llm-spend.sh';helper.write_text('#!/bin/sh\nexec python3 -I "$(dirname "$0")/llm-budget-coordinator.py" "'+str(ledger)+'" "$@"\n');helper.chmod(0o700)
+   status=json.loads(subprocess.check_output([str(helper),'status']))
+   expected={'programme_id':status['programme_id'],'coordinator_sha256':a.sha256(module.read_bytes())}
+   with self.assertRaises(ValueError):m._programme(helper,expected)
+   auth={'schema_version':1,'calls_authorized':True,'programme_id':status['programme_id'],'ceiling_usd':'1000','reviewed_coordinator_sha256':expected['coordinator_sha256'],'review_receipt_sha256':'a'*64}
+   p=pathlib.Path(str(ledger)+'.authorization.json');p.write_text(json.dumps(auth));p.chmod(0o600)
+   self.assertEqual(m._programme(helper,expected)['scope'],'programme')
+   with self.assertRaises(ValueError):m._programme(helper,dict(expected,coordinator_sha256='0'*64))
+   self.assertFalse(pathlib.Path(str(ledger)+'.sqlite3').exists())
+ def test_configuration_comes_only_from_named_reference(self):
+  m=self.module()
+  with tempfile.TemporaryDirectory() as d:
+   root=pathlib.Path(d);env=root/'synthetic.env';env.write_text('LITELLM_BASE_URL="https://approved-fixture.example.invalid/v1"\nLITELLM_API_KEY="synthetic-fixture-key"\n');env.chmod(0o600)
+   rules=root/'review-followup-RULES.md';rules.write_text('creator-service approved reference `'+str(env)+'`')
+   got=m._configuration(rules)
+   self.assertEqual(got.base,'https://approved-fixture.example.invalid')
+   self.assertNotIn('synthetic-fixture-key',repr(got))
+   for url in ['http://approved-fixture.example.invalid','https://localhost','https://approved-fixture.example.invalid/?q=bad','https://user:pass@approved-fixture.example.invalid']:
+    env.write_text('LITELLM_BASE_URL='+url+'\nLITELLM_API_KEY=synthetic-fixture-key\n')
+    with self.assertRaises(ValueError):m._configuration(rules)
+ def test_manifest_and_phase_refuse_bools_and_fake_reserved_evidence(self):
+  m=self.module()
+  for bad in [{},{'allow_model_calls':True},{'phase':'reserved','calls_authorized':True},{'schema_version':True}]:
+   with self.assertRaises(ValueError):m.authorize(bad)
+  for state in ['ABORTED_BUDGET','INCOMPLETE','COMPLETE']:
+   with self.assertRaises(ValueError):m._validate_execution({'execution_status':state,'evidence_kind':'offline_fake_not_model_accuracy'}, {})
+
+ def test_complete_label_without_paid_run_identity_is_not_execution_authority(self):
+  m=self.module()
+  value={'execution_status':'COMPLETE','execution_eligible':True,'evidence_kind':'gateway_model_receipt','phase':'dev','study_binding':{}}
+  with self.assertRaises(ValueError):m._validate_execution(value,{})
+ def fixture_repository(self,m):
+  tmp=tempfile.TemporaryDirectory(prefix='privacy-live-synthetic-');self.addCleanup(tmp.cleanup)
+  base=pathlib.Path(tmp.name);root=base/'wt/repo';folder=root/'eval/privacy';folder.mkdir(parents=True)
+  for name in ['live_admission.py','study_admission.py','study_profile.py','study_scoring.py','absolute_pricing.py','study_driver.py','programme_budget.py','live-profile.json','protocol.json','supplement-execution.json']:(folder/name).write_bytes((HERE/name).read_bytes())
+  (folder/'fixtures').mkdir();(folder/'fixtures/utility-dev.jsonl').write_bytes((HERE/'fixtures/utility-dev.jsonl').read_bytes())
+  (root/'backend').mkdir();(root/'backend/code.go').write_text('package fixture\n');(root/'.gitignore').write_text('__pycache__/\n')
+  ledger=base/'spend.jsonl';ledger.write_text('{"usd":1,"note":"synthetic"}\n');ledger.chmod(0o600)
+  module=base/'llm-budget-coordinator.py';module.write_bytes((HERE/'programme_budget.py').read_bytes());module.chmod(0o600)
+  helper=base/'llm-spend.sh';helper.write_text('#!/bin/sh\nL="'+str(ledger)+'"\nexec python3 -I "$(dirname "$0")/llm-budget-coordinator.py" "$L" "$@"\n');helper.chmod(0o700)
+  status=json.loads(subprocess.check_output([str(helper),'status']))
+  auth={'schema_version':1,'calls_authorized':True,'programme_id':status['programme_id'],'ceiling_usd':'1000','reviewed_coordinator_sha256':a.sha256(module.read_bytes()),'review_receipt_sha256':'a'*64}
+  p=pathlib.Path(str(ledger)+'.authorization.json');p.write_text(json.dumps(auth));p.chmod(0o600)
+  env=base/'synthetic.env';env.write_text('LITELLM_BASE_URL=https://example.invalid\nLITELLM_API_KEY=synthetic-fixture-key\n');env.chmod(0o600)
+  (base/'review-followup-RULES.md').write_text('creator-service approved reference `'+str(env)+'`')
+  def git(*args):return subprocess.check_output(['git','-C',str(root),*args],stderr=subprocess.DEVNULL,text=True).strip()
+  git('init','-q');git('config','user.name','Synthetic Fixture');git('config','user.email','fixture@example.invalid');git('add','.');git('commit','-qm','synthetic frozen source')
+  sha=git('rev-parse','HEAD');now=datetime.datetime.now(datetime.timezone.utc)
+  manifest={'schema_version':1,'repository_root':str(root),'phase':'dev','run_id':'synthetic-run','candidate_commit':sha,'harness_commit':sha,'source_fingerprint':a.source_fingerprint(root,sha),'protocol_sha256':a.sha256((folder/'protocol.json').read_bytes()),'profile_sha256':a.profile_sha256(json.loads((folder/'live-profile.json').read_bytes())),'ends_by':(now+datetime.timedelta(hours=1)).isoformat(),'programme':{'programme_id':status['programme_id'],'coordinator_sha256':auth['reviewed_coordinator_sha256']}}
+  sources={url:a.sha256(('synthetic public source '+url).encode()) for url in m.REVIEWED_SOURCES}
+  def fetch(url,key=None):
+   if url.endswith('/v1/models'):return json.dumps({'data':[{'id':x} for x in m.ALIASES]}).encode()
+   if url.endswith('/model/info'):return json.dumps({'data':self.metadata()}).encode()
+   return ('synthetic public source '+url).encode()
+  return root,manifest,helper,sources,fetch
+ def test_actual_paid_temporary_receipts_not_fabricated_identifiers(self):
+  m=self.module();root,manifest,helper,sources,fetch=self.fixture_repository(m)
+  ledger=m._module('programme_budget').ProgrammeLedger(root.parents[1]/'spend.jsonl')
+  reservation=ledger.reserve('0.01','synthetic-run','U-D-fixture/original/0')['reservation_id']
+  ledger.mark_sent(reservation);ledger.settle(reservation,'0.001')
+  wire=[{'programme_reservation_id':reservation,'cell_id':'U-D-fixture/original/0','cost_nanos':1000000}]
+  m._programme_receipts(helper,{'run_id':'synthetic-run'},wire)
+  for bad in [dict(wire[0],programme_reservation_id='reservation_'+'0'*32),dict(wire[0],cost_nanos=1),dict(wire[0],cell_id='different')]:
+   with self.assertRaises(ValueError):m._programme_receipts(helper,{'run_id':'synthetic-run'},[bad])
+  with self.assertRaises(ValueError):m._programme_receipts(helper,{'run_id':'other-run'},wire)
+ def test_actual_authorize_valid_dev_and_source_tamper_wrong_phase_refusal(self):
+  m=self.module();root,manifest,helper,sources,fetch=self.fixture_repository(m)
+  with mock.patch.object(m,'HERE',root/'eval/privacy'),mock.patch.object(m,'REVIEWED_SOURCES',sources),mock.patch.object(m,'_fetch',side_effect=fetch):
+   result=m.authorize(manifest)
+   self.assertEqual(result['status'],'ADMITTED_NOT_SENT')
+   self.assertEqual(result['phase'],'dev')
+   self.assertEqual(len(result['admission_sha256']),64)
+   self.assertNotIn('synthetic-fixture-key',json.dumps(result))
+   (root/'evidence.json').write_text('{"synthetic_data_only":true}')
+   subprocess.run(['git','-C',str(root),'add','.'],check=True,stdout=subprocess.DEVNULL)
+   subprocess.run(['git','-C',str(root),'commit','-qm','synthetic data-only descendant'],check=True,stdout=subprocess.DEVNULL)
+   self.assertEqual(m.authorize(manifest)['study_binding'],result['study_binding'])
+   for alias in m.ALIASES:self.assertIn('pricing_sha256',result['pricing']['forecast']['aliases'][alias])
+   bad=dict(manifest,phase='reserved',selection={'commit':manifest['candidate_commit'],'path':'eval/privacy/missing.json','sha256':'a'*64,'evidence_directory':str(root/'missing')})
+   with self.assertRaises(ValueError):m.authorize(bad)
+   (root/'backend/code.go').write_text('package dirty\n')
+   with self.assertRaises(ValueError):m.authorize(manifest)
+
+ def test_legacy_driver_forwards_complete_admission_not_boolean_authority(self):
+  m=self.module();driver=m._module('study_driver')
+  class Authority:
+   def authorize_live(self,value):return {'validated_by_authority':value['sentinel']}
+  with mock.patch.object(driver,'_admission',Authority(),create=True):
+   self.assertEqual(driver.authorize_live({'sentinel':'synthetic-admission-fixture'}),{'validated_by_authority':'synthetic-admission-fixture'})
+ def test_reserved_requires_committed_recomputed_complete_paid_dev(self):
+  m=self.module();root,manifest,helper,sources,fetch=self.fixture_repository(m)
+  with mock.patch.object(m,'HERE',root/'eval/privacy'),mock.patch.object(m,'REVIEWED_SOURCES',sources),mock.patch.object(m,'_fetch',side_effect=fetch):
+   admitted=m.authorize(manifest);binding=admitted['study_binding'];scoring=m._module('study_scoring');driver=m._module('study_driver')
+   fixtures=driver.load_dev(root/'eval/privacy','utility-dev.jsonl')
+   ledger=m._module('programme_budget').ProgrammeLedger(root.parents[1]/'spend.jsonl')
+   wire=[];rows=[]
+   for fixture in fixtures:
+    for mode in scoring.MODES:
+     for repeat in range(3):
+      cell=fixture['id']+'/'+mode+'/'+str(repeat);ident='synthetic_'+str(len(wire))
+      reservation=ledger.reserve('0.01',manifest['run_id'],cell)['reservation_id'];ledger.mark_sent(reservation);ledger.settle(reservation,'0.001')
+      wire.append({'id':ident,'cell_id':cell,'programme_reservation_id':reservation,'cost_nanos':1000000,'status':'answered','evidence_kind':'gateway_model_receipt','admission_sha256':admitted['admission_sha256']})
+      rows.append({'case_id':fixture['id'],'mode':mode,'repeat':repeat,'origin':fixture['expected_origin']['country'],'confidence':0.7,'in_scope':True,'regime':'general','triage_contract':scoring.TRIAGE_CONTRACT,'triage_route':'needs_review','outcome':'answered','latency_ms':1,'cost_usd':0.001,'attempts':[{'attempt_id':ident,'status':'answered','cost_usd':0.001}],'answer_attempt_id':ident,'evidence_kind':'gateway_model_receipt','study_binding':binding})
+   directory=root.parents[1]/'synthetic-dev';directory.mkdir(mode=0o700)
+   run={'execution_status':'COMPLETE','execution_eligible':True,'evidence_kind':'gateway_model_receipt','phase':'dev','run_id':manifest['run_id'],'admission_sha256':admitted['admission_sha256'],'study_binding':binding,'config':admitted['config']}
+   transport={mode:{'schema_version':1,'split':'dev','mode':mode,'evidence_kind':'offline_actual_boundaries_fake_model','study_binding':binding,'cases':114,'complete':True,'no_original_binary':True,'escapes':0,'final_preserved_missing':[],'detector_control_or_preserved_alterations':[]} for mode in scoring.MODES[1:]}
+   contents={'run.json':json.dumps(run).encode(),'transport.json':json.dumps(transport).encode(),'utility.jsonl':b'\n'.join(json.dumps(row).encode() for row in rows)+b'\n','attempts.jsonl':b'\n'.join(json.dumps(row).encode() for row in wire)+b'\n'}
+   for name,raw in contents.items():p=directory/name;p.write_bytes(raw);p.chmod(0o600)
+   selection=dict(binding,schema_version=2,split='dev',mode='automatic_tokenization',assay_validity_contract=scoring.ASSAY_VALIDITY_CONTRACT,
+    dev_receipts_sha256=a.sha256(contents['utility.jsonl']),dev_wire_sha256=a.sha256(contents['attempts.jsonl']),dev_transport_sha256=a.sha256(contents['transport.json']),dev_execution_sha256=a.sha256(contents['run.json']))
+   path=root/'eval/privacy/selection.json';path.write_text(json.dumps(selection))
+   subprocess.run(['git','-C',str(root),'add','.'],check=True,stdout=subprocess.DEVNULL);subprocess.run(['git','-C',str(root),'commit','-qm','synthetic committed selection'],check=True,stdout=subprocess.DEVNULL)
+   commit=subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True).strip()
+   reserved=dict(manifest,phase='reserved',run_id='synthetic-reserved',selection={'commit':commit,'path':'eval/privacy/selection.json','sha256':a.sha256(path.read_bytes()),'evidence_directory':str(directory)})
+   result=m.authorize(reserved)
+   self.assertEqual(result['selection']['mode'],'automatic_tokenization')
+   self.assertEqual(result['selection']['selection_commit'],commit)
+   mixed=copy.deepcopy(rows)
+   mixed[0]['attempts'],mixed[1]['attempts']=mixed[1]['attempts'],mixed[0]['attempts']
+   mixed[0]['answer_attempt_id'],mixed[1]['answer_attempt_id']=mixed[1]['answer_attempt_id'],mixed[0]['answer_attempt_id']
+   mixed_raw=b'\n'.join(json.dumps(row).encode() for row in mixed)+b'\n'
+   (directory/'utility.jsonl').write_bytes(mixed_raw)
+   altered=dict(selection,dev_receipts_sha256=a.sha256(mixed_raw));path.write_text(json.dumps(altered))
+   subprocess.run(['git','-C',str(root),'add','.'],check=True,stdout=subprocess.DEVNULL);subprocess.run(['git','-C',str(root),'commit','-qm','synthetic crossed attempt binding'],check=True,stdout=subprocess.DEVNULL)
+   crossed=dict(reserved,selection=dict(reserved['selection'],commit=subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True).strip(),sha256=a.sha256(path.read_bytes())))
+   with self.assertRaises(ValueError):m.authorize(crossed)
+   (directory/'utility.jsonl').write_bytes(contents['utility.jsonl'])
+   (directory/'attempts.jsonl').write_bytes(contents['attempts.jsonl'].replace(b'gateway_model_receipt',b'offline_fake_receipt'))
+   with self.assertRaises(ValueError):m.authorize(reserved)
+
+if __name__=='__main__':unittest.main()

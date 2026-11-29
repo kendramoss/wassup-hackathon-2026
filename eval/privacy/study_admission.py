@@ -239,5 +239,8 @@ def profile_plan_forecast(profile,proofs,floors,charge_rates,*,now,ends_by):
             'price_provenance':'numeric_floor_check_only_not_authenticated_provenance','b2_must_verify_fresh_metadata_and_tiers':True}
 
 
-def authorize_live(_manifest):
-    raise ValueError('verified shared programme coordinator unavailable; copied balances and boolean approval do not authorize inference')
+def authorize_live(manifest):
+    try:
+        return _sibling('live_admission').authorize(manifest)
+    except Exception:
+        raise ValueError('study coordinator or live admission unavailable') from None

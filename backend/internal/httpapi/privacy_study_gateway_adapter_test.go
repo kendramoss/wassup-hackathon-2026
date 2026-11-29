@@ -44,6 +44,8 @@ type studyProgrammeCoordinator interface {
 	Incident(context.Context, studyReservation, int64, string) error
 }
 type studyWireAttempt struct {
+	EvidenceKind                    string `json:"evidence_kind,omitempty"`
+	AdmissionSHA256                 string `json:"admission_sha256,omitempty"`
 	ID                              string `json:"id"`
 	CellID                          string `json:"cell_id"`
 	ProgrammeReservationID          string `json:"programme_reservation_id,omitempty"`
@@ -89,6 +91,8 @@ type studyGateway struct {
 	attempts       map[string]int
 	halted         bool
 	captureForTest *[]studyWireAttempt
+	admissionSHA   string
+	admissionUntil time.Time
 }
 type studyCellKey struct{}
 
@@ -118,6 +122,13 @@ func newStudyGateway(c studyGatewayConfig) (*studyGateway, error) {
 	if !c.AllowLoopback || !loop || u.Scheme != "http" {
 		return nil, errStudyCoordinatorUnavailable
 	}
+	return newStudyGatewayTransport(c, u)
+}
+
+func newStudyGatewayTransport(c studyGatewayConfig, u *url.URL) (*studyGateway, error) {
+	if c.Coordinator == nil {
+		return nil, errStudyCoordinatorUnavailable
+	}
 	if c.Key == "" || strings.ContainsAny(c.Key, "\r\n\x00 ") || c.Model == "" || c.Capture == nil || len(c.AllowedResolved) == 0 || c.MaxInputTokens <= 0 || c.MaxInputTokens > 1_048_576 || c.MaxOutputTokens <= 0 || c.MaxOutputTokens > 32768 || c.MaxCellAttempts <= 0 || c.MaxCellAttempts > studyCellAttemptCeiling(c) || c.InputNanosPerMillion <= 0 || c.OutputNanosPerMillion <= 0 || c.InputNanosPerMillion > 1_000_000_000_000 || c.OutputNanosPerMillion > 1_000_000_000_000 {
 		return nil, errStudyGateway
 	}
@@ -134,7 +145,12 @@ func newStudyGateway(c studyGatewayConfig) (*studyGateway, error) {
 	tr := &http.Transport{Proxy: nil, DisableKeepAlives: true, ForceAttemptHTTP2: false, TLSNextProto: map[string]func(string, *tls.Conn) http.RoundTripper{}, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}}
 	return &studyGateway{cfg: c, endpoint: strings.TrimRight(c.BaseURL, "/") + "/v1/chat/completions", host: u.Hostname(), attempts: map[string]int{}, client: &http.Client{Transport: tr, Timeout: 120 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
 }
-func (*studyGateway) Provider() string { return "litellm-privacy-study-recording" }
+func (g *studyGateway) Provider() string {
+	if g.admissionSHA != "" {
+		return "litellm-privacy-study-admitted"
+	}
+	return "litellm-privacy-study-recording"
+}
 
 var studyJSONEscapes = regexp.MustCompile(`(?:\\u[0-9a-fA-F]{4}|\\["\\/])+`)
 var studyPercentEscapes = regexp.MustCompile(`(?:%[0-9a-fA-F]{2})+`)
@@ -209,12 +225,17 @@ func studyOverReserveBasis(actual string) string {
 
 type studyGatewayTimeout struct{}
 
-func (studyGatewayTimeout) Error() string   { return errStudyGateway.Error() }
-func (studyGatewayTimeout) Timeout() bool   { return true }
-func (studyGatewayTimeout) Temporary() bool { return true }
+func (studyGatewayTimeout) Error() string        { return errStudyGateway.Error() }
+func (studyGatewayTimeout) Timeout() bool        { return true }
+func (studyGatewayTimeout) Temporary() bool      { return true }
+func (studyGatewayTimeout) Is(target error) bool { return target == context.DeadlineExceeded }
 
 func (g *studyGateway) latch() { g.mu.Lock(); g.halted = true; g.mu.Unlock() }
 func (g *studyGateway) Generate(ctx context.Context, req llm.Request) (response llm.Response, retErr error) {
+	if g.admissionSHA != "" && !time.Now().Before(g.admissionUntil) {
+		g.latch()
+		return response, errStudyGateway
+	}
 	cell, _ := ctx.Value(studyCellKey{}).(string)
 	if !studyCellPattern.MatchString(cell) || req.Model != g.cfg.Model || req.MaxOutputTokens <= 0 || req.MaxOutputTokens > g.cfg.MaxOutputTokens {
 		return response, errStudyGateway
@@ -272,6 +293,9 @@ func (g *studyGateway) Generate(ctx context.Context, req llm.Request) (response 
 		return response, errStudyGateway
 	}
 	a := studyWireAttempt{ID: id, CellID: cell, ProgrammeReservationID: reservation.LedgerID, Status: "error", RequestBody: g.scrub(string(body)), ReservedNanos: worst, CostNanos: worst, ReservedInputTokens: billedInput, ReservedOutputAndThinkingTokens: billedOutput, RequestedOutputTokens: req.MaxOutputTokens, ChargeBasis: studyBasisReserveUncertain}
+	if g.admissionSHA != "" {
+		a.EvidenceKind, a.AdmissionSHA256 = "gateway_model_receipt", g.admissionSHA
+	}
 	started := time.Now()
 	incidentReason := ""
 	defer func() {
@@ -309,9 +333,19 @@ func (g *studyGateway) Generate(ctx context.Context, req llm.Request) (response 
 		return response, errStudyGateway
 	}
 	callCtx := ctx
+	if g.admissionSHA != "" {
+		if !time.Now().Before(g.admissionUntil) {
+			a.CostNanos, a.ChargeBasis, a.ErrorClass = 0, studyBasisNotSent, "authority_expired"
+			g.latch()
+			return response, errStudyGateway
+		}
+		var cancelAdmission context.CancelFunc
+		callCtx, cancelAdmission = context.WithDeadline(callCtx, g.admissionUntil)
+		defer cancelAdmission()
+	}
 	if role, ok := ctx.Value(studyRequestTimeoutKey{}).(time.Duration); ok && role > 0 && role <= g.client.Timeout {
 		var cancelRole context.CancelFunc
-		callCtx, cancelRole = context.WithTimeout(ctx, role)
+		callCtx, cancelRole = context.WithTimeout(callCtx, role)
 		defer cancelRole()
 	}
 	hr, e := http.NewRequestWithContext(callCtx, http.MethodPost, g.endpoint, bytes.NewReader(body))
@@ -324,6 +358,10 @@ func (g *studyGateway) Generate(ctx context.Context, req llm.Request) (response 
 	hr.GetBody = nil
 	hr.Header.Set("Content-Type", "application/json")
 	hr.Header.Set("Authorization", "Bearer "+g.cfg.Key)
+	if callCtx.Err() != nil {
+		a.CostNanos, a.ChargeBasis, a.ErrorClass = 0, studyBasisNotSent, "canceled_before_send"
+		return response, errStudyGateway
+	}
 	if err := g.cfg.Coordinator.MarkSent(ctx, reservation); err != nil {
 		a.ErrorClass = "sent_transition_unknown"
 		g.latch()
