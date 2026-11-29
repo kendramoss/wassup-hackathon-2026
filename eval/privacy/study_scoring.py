@@ -270,7 +270,16 @@ def _json_shape(text):
 
 
 NORMALIZATION_CONTRACT={'encoded_layers':8,'structural_depth':64,'nodes':100000,
-                        'string_bytes':4*1024*1024,'inspected_text_bytes':32*1024*1024}
+                        'string_bytes':4*1024*1024,'inspected_text_bytes':32*1024*1024,
+                        'json_numbers':'exact_lexemes_v1'}
+
+
+class _JSONNumber:
+    """A decoder-owned numeric lexeme, never a float or another JSON layer."""
+    __slots__=('text',)
+
+    def __init__(self,text):
+        self.text=text
 
 
 def _artifact_text(value,layers=0,structural=0,budget=None,strict_root=True):
@@ -287,6 +296,12 @@ def _artifact_text(value,layers=0,structural=0,budget=None,strict_root=True):
         return ' '.join(_artifact_text(k,layers,structural+1,budget,False)+' '+_artifact_text(v,layers,structural+1,budget,False) for k,v in value.items())
     if isinstance(value,(list,tuple)):
         return ' '.join(_artifact_text(v,layers,structural+1,budget,False) for v in value)
+    if isinstance(value,_JSONNumber):
+        size=len(value.text.encode('ascii'))
+        budget[1]+=size
+        if size>NORMALIZATION_CONTRACT['string_bytes'] or budget[1]>NORMALIZATION_CONTRACT['inspected_text_bytes']:
+            raise ValueError('numeric artifact exceeds byte inspection bound')
+        return value.text
     if value is None or isinstance(value,(bool,int,float)):
         if isinstance(value,float) and not math.isfinite(value):
             raise ValueError('nonfinite JSON artifact')
@@ -304,7 +319,7 @@ def _artifact_text(value,layers=0,structural=0,budget=None,strict_root=True):
         if layers==NORMALIZATION_CONTRACT['encoded_layers']:
             raise ValueError('artifact exceeds encoded inspection bound')
         try:
-            decoder=json.JSONDecoder()
+            decoder=json.JSONDecoder(parse_int=_JSONNumber,parse_float=_JSONNumber)
             documents=[]
             rest=text.lstrip()
             while rest:
@@ -322,6 +337,10 @@ def _artifact_text(value,layers=0,structural=0,budget=None,strict_root=True):
         # not drop it. A malformed claimed ROOT artifact still fails closed.
         if documents is not None:
             return ' '.join(_artifact_text(item,layers+1,structural,budget,False) for item in documents)
+    # A whole lexical number is already inspectable; never feed its exponent
+    # sign through query '+' decoding or recursively parse it as another layer.
+    if re.fullmatch(r'-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?',text.strip()):
+        return text
     new=html.unescape(urllib.parse.unquote_plus(text))
     if new!=text:
         return _artifact_text(new,layers+1,structural,budget,strict_root)

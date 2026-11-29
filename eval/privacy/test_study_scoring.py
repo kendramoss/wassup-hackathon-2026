@@ -163,6 +163,30 @@ class ScoringTests(unittest.TestCase):
         with self.assertRaises(ValueError):scoring.escapes({'x':structural},plants)
         with self.assertRaises(ValueError):scoring.escapes('x'*(4*1024*1024+1),plants)
 
+    def test_json_numeric_lexemes_are_exact_not_binary_float_approximations(self):
+        literals=['12345678901234567890','12345678901234567890.10','0.00000000000000000000100',
+                  '-0.00','1.2300e+019','9.990E-007']
+        for literal in literals:
+            artifact='{"bank_account":'+literal+'}'
+            with self.subTest(literal=literal):
+                self.assertEqual(scoring.normalize(artifact),'bank_account '+literal.casefold())
+                self.assertEqual(scoring.normalize(literal),literal.casefold())
+        planted=[{'class':'bank_account','value':'12345678901234567890.10'}]
+        encoded='{"bank_account":12345678901234567890.10}'
+        for artifact in ['account 12345678901234567890.10',encoded,json.dumps({'outer':encoded}),
+                         '{"event":"first"}\n'+encoded+'\n']:
+            with self.subTest(artifact=artifact):self.assertTrue(scoring.escapes(artifact,planted))
+        self.assertFalse(scoring.escapes('{"bank_account":1.2345678901234567e19}',planted))
+        encoded_number='12345678901234567890.10'
+        for _ in range(8):encoded_number=json.dumps(encoded_number)
+        self.assertEqual(scoring.normalize(encoded_number),'12345678901234567890.10')
+
+    def test_json_nonfinite_numbers_do_not_become_text_or_zero_escape_passes(self):
+        for literal in ['NaN','Infinity','-Infinity']:
+            raw='{"amount":'+literal+'}'
+            for artifact in [raw,json.dumps({'outer':raw})]:
+                with self.subTest(literal=literal),self.assertRaises(ValueError):scoring.normalize(artifact)
+
     def test_malformed_or_uninspectable_json_is_not_a_zero_escape_result(self):
         plants=[{'class':'person_name','value':'Kelvor Nivcrest'}]
         for artifact in ['{"contact":"\\ud835"}', '\ud835', '{"contact":', '{"x":"\\uD83"}']:
