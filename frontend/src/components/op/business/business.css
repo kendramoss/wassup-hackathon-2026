@@ -407,7 +407,7 @@
 #ch4 .biz-visual { align-self: center; }
 
 /* 3D gun skeleton: a soft outline until the first frame is drawn */
-.biz-gun3d-skel { position: absolute; inset: 15%; width: 70%; height: 70%; fill: var(--wash); stroke: var(--line); stroke-width: 1.5; animation: biz-skel 1.4s ease-in-out infinite; transition: opacity 300ms ease; }
+.biz-gun3d-skel { pointer-events: none; position: absolute; inset: 15%; width: 70%; height: 70%; fill: var(--wash); stroke: var(--line); stroke-width: 1.5; animation: biz-skel 1.4s ease-in-out infinite; transition: opacity 300ms ease; }
 .biz-gun3d[data-ready] .biz-gun3d-skel { opacity: 0; animation: none; }
 @keyframes biz-skel { 50% { opacity: .45; } }
 @media (prefers-reduced-motion: reduce) { .biz-gun3d-skel { animation: none; } }
