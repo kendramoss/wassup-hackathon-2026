@@ -34,7 +34,7 @@
 .biz :focus-visible { outline: 2px solid var(--ok); outline-offset: 2px; border-radius: 6px; }
 
 /* Shell: left panel is a fifth of the page */
-.biz-shell { flex: 1; min-height: 0; display: grid; grid-template-columns: 20% minmax(0, 1fr); transition: grid-template-columns 600ms cubic-bezier(0.65, 0, 0.35, 1); }
+.biz-shell { flex: 1; min-height: 0; display: grid; grid-template-columns: 20% minmax(0, 1fr); }
 .biz-side { box-sizing: border-box; padding: 24px; display: flex; flex-direction: column; border-right: 1px solid var(--hair); min-height: 0; }
 .biz-side-label { font-size: 13px; color: var(--dim); }
 .biz-chapters { display: flex; flex-direction: column; gap: 4px; }
@@ -351,20 +351,7 @@
 
 /* Side panel: collapsible from the button beside "How it works" */
 .biz-side-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
-.biz-side { position: relative; z-index: 2; }
-.biz-side-toggle { position: absolute; top: 18px; right: -16px; z-index: 3; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; background: var(--sheet); color: var(--dim); box-shadow: 0 1px 2px var(--hair-soft), inset 0 0 0 1px var(--line); }
-.biz-side-toggle:hover { color: var(--ink); background: #ffffff; }
-.biz-side-toggle:focus-visible { outline: 2px solid var(--ok); outline-offset: 2px; }
-.biz-shell.side-closed { grid-template-columns: 64px minmax(0, 1fr); }
-.side-closed .biz-side { padding: 24px 8px; }
-.side-closed .biz-side > :not(.biz-side-head):not(.biz-chapters), .side-closed .biz-side-label { display: none; }
 /* Closed: the chapter numbers stay, each with its name as a tooltip */
-.side-closed .biz-side-head { min-height: 8px; }
-.side-closed .biz-chapters a { position: relative; justify-content: center; padding: 0; gap: 0; }
-.side-closed .biz-chapters .n { width: auto; }
-.side-closed .biz-chapters a > span:not(.n) { position: absolute; left: calc(100% + 12px); top: 50%; transform: translateY(-50%); white-space: nowrap; padding: 4px 8px; border-radius: 6px; background: var(--ink); color: var(--sheet); font-size: 12px; font-weight: 400; opacity: 0; pointer-events: none; transition: opacity 120ms var(--ease); }
-.side-closed .biz-chapters a > span:not(.n)::before { content: ""; position: absolute; right: 100%; top: 50%; transform: translateY(-50%); border: 5px solid transparent; border-right-color: var(--ink); }
-.side-closed .biz-chapters a:hover > span:not(.n), .side-closed .biz-chapters a:focus-visible > span:not(.n) { opacity: 1; }
 /* Accuracy, open: the big number with its line right under it */
 .biz-proof summary { flex-wrap: wrap; }
 .biz-proof[open] summary { row-gap: 0; }
@@ -372,9 +359,6 @@
 .biz-proof[open] .biz-proof-chev { margin-left: auto; }
 .biz-proof[open] .biz-proof-t { margin-top: -8px; }
 /* Closed panel: the numbers sit in the vertical middle, spaced out */
-.side-closed .biz-chapters { margin: auto 0; gap: 12px; }
-.side-closed .biz-chapters a { height: 44px; width: 44px; margin: 0 auto; border-radius: 10px; }
-.side-closed .biz-chapters .n { font-size: 15px; }
 
 /* No scrollbar on the story; a column of dots shows the chapter instead */
 .biz-shell { position: relative; }
@@ -418,15 +402,6 @@
 .biz-proof:not([open]) { gap: 0; }
 
 /* Side panel: slides open and shut; its text fades instead of flashing */
-.biz-side { overflow: hidden; }
-.biz-shell.side-closed .biz-side { overflow: visible; transition: overflow 0s linear 600ms; transition-behavior: allow-discrete; }
-.biz-side > :not(.biz-side-head):not(.biz-chapters), .biz-side-label, .biz-chapters a > span:not(.n) { transition: opacity 360ms ease-in-out, display 360ms allow-discrete; }
-.side-closed .biz-side > :not(.biz-side-head):not(.biz-chapters), .side-closed .biz-side-label { opacity: 0; }
-@starting-style {
-  .biz-shell:not(.side-closed) .biz-side > :not(.biz-side-head):not(.biz-chapters), .biz-shell:not(.side-closed) .biz-side-label { opacity: 0; }
-}
-.biz-side h1, .biz-side .for, .biz-chapters a { white-space: nowrap; }
-.biz-side .for, .biz-side h1 { white-space: normal; min-width: 240px; }
 /* Visual drawings never taller than the screen, so each chapter snaps centred */
 .biz-ch .biz-visual > svg { display: block; width: auto; max-width: 100%; height: auto; max-height: calc(100vh - 67px - 170px); margin: 0 auto; }
 #ch4 .biz-visual { align-self: center; }
@@ -464,3 +439,26 @@
 .biz-after-tax .mono.cn { color: var(--fail); }
 .biz-after { gap: 12px; }
 .biz-after .biz-gun3d { height: min(36vh, 280px); }
+
+/* Side panel (canvas mock "Side panel slide"): the panel slides as one sheet
+   with transform only. Closing: it slides out to the left, then the story
+   widens and the chapter numbers fade in at the left middle. Opening: the
+   numbers fade out, the story narrows, the panel slides in. */
+.biz-shell { position: relative; --side-w: 20vw; --slide: 600ms cubic-bezier(0.65, 0, 0.35, 1); transition: grid-template-columns 0s; }
+.biz-shell.side-closed { grid-template-columns: 0 minmax(0, 1fr); transition: grid-template-columns 0s linear 600ms; }
+.biz-side { position: relative; z-index: 3; width: var(--side-w); background: var(--paper); transform: translateX(0); transition: transform var(--slide), visibility 0s; }
+.side-closed .biz-side { transform: translateX(-100%); visibility: hidden; transition: transform var(--slide), visibility 0s linear 600ms; box-shadow: 8px 0 24px rgba(19, 33, 58, 0.06); }
+.biz-side-toggle { position: absolute; z-index: 5; top: 18px; left: 0; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; background: var(--sheet); color: var(--dim); box-shadow: 0 1px 2px var(--hair-soft), inset 0 0 0 1px var(--line); transform: translateX(calc(var(--side-w) - 16px)); transition: transform var(--slide); }
+.side-closed .biz-side-toggle { transform: translateX(16px); }
+.biz-side-toggle:hover { color: var(--ink); background: #ffffff; }
+.biz-side-toggle:focus-visible { outline: 2px solid var(--ok); outline-offset: 2px; }
+.biz-rail { position: absolute; z-index: 4; left: 12px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 8px; opacity: 0; pointer-events: none; transition: opacity 200ms ease-out; }
+.side-closed .biz-rail { opacity: 1; pointer-events: auto; transition: opacity 200ms ease-out 600ms; }
+.biz-rail a { position: relative; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 10px; font-size: 13px; color: var(--dim); }
+.biz-rail a:hover { color: var(--ink); }
+.biz-rail a[aria-current="step"] { background: var(--sheet); color: var(--ink); box-shadow: inset 0 0 0 1px rgba(19, 33, 58, 0.12); }
+.biz-rail a:focus-visible { outline: 2px solid var(--ok); outline-offset: 2px; }
+.biz-rail-tip { position: absolute; left: calc(100% + 8px); top: 50%; transform: translateY(-50%); white-space: nowrap; padding: 4px 8px; border-radius: 6px; background: var(--ink); color: var(--sheet); font-size: 12px; opacity: 0; pointer-events: none; transition: opacity 120ms ease-out; }
+.biz-rail a:hover .biz-rail-tip, .biz-rail a:focus-visible .biz-rail-tip { opacity: 1; }
+.side-closed .biz-story .biz-ch { padding-left: 72px; }
+@media (prefers-reduced-motion: reduce) { .biz-side, .biz-side-toggle, .biz-rail { transition: none; } }
