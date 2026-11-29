@@ -153,11 +153,13 @@ export function BusinessGun3D({ after }: { after: boolean }) {
       });
 
       const vec = new THREE.Vector3();
+      let cw = 0, ch = 0;
       const place = () => {
         const w = el.clientWidth, h = el.clientHeight;
+        const ox = (w - cw) / 2, oy = (h - ch) / 2;
         for (const t of tags) {
           vec.set(...t.p.anchor).project(cam);
-          const sx = ((vec.x + 1) / 2) * w, sy = ((1 - vec.y) / 2) * h;
+          const sx = ox + ((vec.x + 1) / 2) * cw, sy = oy + ((1 - vec.y) / 2) * ch;
           const left = t.p.offset[0] < 0;
           const lx = Math.max(left ? 175 : 8, Math.min(sx + t.p.offset[0], w - (left ? 8 : 175)));
           const ly = Math.max(30, Math.min(sy + t.p.offset[1], h - 30));
@@ -210,20 +212,27 @@ export function BusinessGun3D({ after }: { after: boolean }) {
         cam.far = dist + sphere.radius * 2;
         cam.updateProjectionMatrix();
       };
+      // The canvas keeps its size while its box changes (the side panel
+      // sliding): it stays centred and just moves, with no resize and no
+      // blank frame. It re-fits once the box has stopped changing.
       const resize = () => {
         const w = el.clientWidth, h = el.clientHeight;
         if (!w || !h) return;
-        renderer.setSize(w, h, false);
+        cw = w; ch = h;
+        renderer.setSize(w, h, true);
         cam.aspect = w / h;
         cam.updateProjectionMatrix();
         setDist(need());
-        // setSize clears the canvas, and resize callbacks run after this
-        // frame's render: draw again now so the gun never blinks out while
-        // the side panel slides.
         renderer.render(scene, cam);
         place();
+        el.dataset.ready = "1";
       };
-      const ro = new ResizeObserver(resize);
+      let settle = 0;
+      const ro = new ResizeObserver(() => {
+        if (!cw) return resize();
+        window.clearTimeout(settle);
+        settle = window.setTimeout(resize, 160);
+      });
       ro.observe(el);
       resize();
       const tick = () => {
@@ -240,6 +249,7 @@ export function BusinessGun3D({ after }: { after: boolean }) {
 
       cleanup = () => {
         cancelAnimationFrame(raf);
+        window.clearTimeout(settle);
         ro.disconnect();
         ctl.dispose();
         scene.traverse((o) => {
@@ -272,6 +282,9 @@ export function BusinessGun3D({ after }: { after: boolean }) {
           : "3D heat gun. Motor and fan, circuit board, switch and power cord are made in China. The housing is made in Thailand, where it is put together. Its rating plate reads Made in China"
       }
     >
+      <svg className="biz-gun3d-skel" viewBox="0 0 400 300" aria-hidden="true">
+        <path d="M70 90h200l24 14h56v52h-56l-24 14h-60l-22 90h-62l22-90H70a20 20 0 0 1-20-20v-40a20 20 0 0 1 20-20z" />
+      </svg>
       <svg ref={lines} className="biz-gun3d-lines" aria-hidden="true" />
       <div ref={labels} aria-hidden="true" />
     </div>
