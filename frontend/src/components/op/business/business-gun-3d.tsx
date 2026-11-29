@@ -255,13 +255,30 @@ export function BusinessGun3D({ after, showLabels = true, compact = false, onTog
         renderer.render(scene, cam);
         place();
         el.dataset.ready = "1";
+        // The side panel moved: start the gun where and as big as it was, then
+        // let it grow or shrink into its new place on the panel's curve.
+        if (snap) {
+          const n = centre(), sc = snap.ppu / ppu(), dx = snap.cx - n.cx, dy = snap.cy - n.cy;
+          snap = null;
+          el.classList.remove("gliding");
+          el.style.setProperty("--gx", `${dx}px`);
+          el.style.setProperty("--gy", `${dy}px`);
+          el.style.setProperty("--gs", `${sc}`);
+          void el.offsetWidth;
+          el.classList.add("gliding");
+          requestAnimationFrame(() => {
+            el.style.setProperty("--gx", "0px");
+            el.style.setProperty("--gy", "0px");
+            el.style.setProperty("--gs", "1");
+          });
+        }
       };
-      let settle = 0;
-      const ro = new ResizeObserver(() => {
-        if (!cw) return resize();
-        window.clearTimeout(settle);
-        settle = window.setTimeout(resize, 650); // after the side panel's 600 ms glide
-      });
+      let snap: { cx: number; cy: number; ppu: number } | null = null;
+      const ppu = () => ch / (2 * cam.position.distanceTo(ctl.target) * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2));
+      const centre = () => { const r = renderer.domElement.getBoundingClientRect(); return { cx: r.left + r.width / 2, cy: r.top + r.height / 2 }; };
+      const before = () => { if (cw) snap = { ...centre(), ppu: ppu() }; };
+      window.addEventListener("biz-before-layout", before);
+      const ro = new ResizeObserver(() => resize());
       ro.observe(el);
       resize();
       const tick = () => {
@@ -278,7 +295,7 @@ export function BusinessGun3D({ after, showLabels = true, compact = false, onTog
 
       cleanup = () => {
         cancelAnimationFrame(raf);
-        window.clearTimeout(settle);
+        window.removeEventListener("biz-before-layout", before);
         ro.disconnect();
         ctl.dispose();
         scene.traverse((o) => {
@@ -320,7 +337,7 @@ export function BusinessGun3D({ after, showLabels = true, compact = false, onTog
         <path d="M70 90h200l24 14h56v52h-56l-24 14h-60l-22 90h-62l22-90H70a20 20 0 0 1-20-20v-40a20 20 0 0 1 20-20z" />
       </svg>
       <svg ref={lines} className="biz-gun3d-lines" aria-hidden="true" />
-      <div ref={labels} aria-hidden="true" />
+      <div ref={labels} className="biz-gun3d-labs" aria-hidden="true" />
     </div>
   );
 }
