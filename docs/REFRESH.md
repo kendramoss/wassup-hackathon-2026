@@ -51,7 +51,7 @@ A month with no new rulings is recorded as such (the result file says `cases: 0`
 
 ## 3. Schedule
 
-Not yet automated: the repository has no workflow for it, and adding one is an infrastructure change for the owner. Suggested schedule:
+`.github/workflows/refresh.yml` (#943) runs the refresh on the 1st and 15th at 02:00 UTC, and `make rescore-build` on the 1st. It pushes the results to a branch `refresh/<date>` and opens an issue. GitHub Actions may not open pull requests in this repository, so a person opens the PR. Scoring and adding rulings to the production pool stay by hand:
 
 | Job | When | Needs |
 |---|---|---|
