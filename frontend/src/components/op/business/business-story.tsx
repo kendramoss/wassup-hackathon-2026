@@ -376,7 +376,6 @@ function AfterGun() {
     <figure className="biz-after">
       <BusinessGun3D after={after} compact onToggle={flip} />
       <button type="button" className="sr-only" onClick={flip}>{after ? "Show it with its China parts" : "Show it after the change"}</button>
-      <p className="biz-after-hint">{after ? "Click the gun to see it with its China parts" : "Click the gun to see it after the change"} · drag to turn it</p>
       <figcaption aria-live="polite">
         <span className={`biz-stamp-th${after ? "" : " cn"}`}>{after ? "LIKELY MADE IN THAILAND" : "MADE IN CHINA"}</span>
         <span className="biz-after-tax">import tax <span className={`mono${after ? "" : " cn"}`}>{after ? "≈16.7%" : "≈41.7%"}</span></span>
