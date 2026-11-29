@@ -484,9 +484,9 @@
    the panel's curve, with transform only, so nothing jumps or reflows. */
 @keyframes biz-glide-close { from { transform: translateX(calc(var(--side-w) - 72px)); } to { transform: none; } }
 @keyframes biz-glide-open { from { transform: translateX(calc(72px - var(--side-w))); } to { transform: none; } }
-.biz-shell.anim.side-closed .biz-story { animation: biz-glide-close var(--slide) both; }
-.biz-shell.anim:not(.side-closed) .biz-story { animation: biz-glide-open var(--slide) both; }
-@media (prefers-reduced-motion: reduce) { .biz-shell.anim .biz-story { animation: none; } }
+.biz-shell.anim.side-closed .biz-story > .biz-ch { animation: biz-glide-close var(--slide) both; }
+.biz-shell.anim:not(.side-closed) .biz-story > .biz-ch { animation: biz-glide-open var(--slide) both; }
+@media (prefers-reduced-motion: reduce) { .biz-shell.anim .biz-story > .biz-ch { animation: none; } }
 
 /* The gun scooches and resizes with the side panel (same 600 ms curve) */
 .biz-gun3d-labs { position: absolute; inset: 0; pointer-events: none; }

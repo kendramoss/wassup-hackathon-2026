@@ -258,7 +258,14 @@ export function BusinessGun3D({ after, showLabels = true, compact = false, onTog
         // The side panel moved: start the gun where and as big as it was, then
         // let it grow or shrink into its new place on the panel's curve.
         if (snap) {
-          const n = centre(), sc = snap.ppu / ppu(), dx = snap.cx - n.cx, dy = snap.cy - n.cy;
+          // Where the gun will sit once the chapter's own glide is done, so the
+          // start offset is right whether or not that glide is applied yet.
+          const n = centre(), sc = snap.ppu / ppu();
+          const chap = el.closest(".biz-ch") as HTMLElement | null, shell = el.closest(".biz-shell");
+          const nowX = chap ? new DOMMatrixReadOnly(getComputedStyle(chap).transform === "none" ? undefined : getComputedStyle(chap).transform).m41 : 0;
+          const sideW = window.innerWidth * 0.2;
+          const startX = shell ? (shell.classList.contains("side-closed") ? sideW - 72 : 72 - sideW) : 0;
+          const dx = snap.cx - (n.cx - nowX + startX), dy = snap.cy - n.cy;
           snap = null;
           el.classList.remove("gliding");
           el.style.setProperty("--gx", `${dx}px`);
