@@ -1,0 +1,271 @@
+#!/usr/bin/env python3
+"""Deterministic frozen-protocol scoring. This module performs no inference/network I/O."""
+import collections
+import hashlib
+import html
+import json
+import math
+import random
+import re
+import statistics
+import unicodedata
+import urllib.parse
+
+MODES = ('original', 'automatic_tokenization', 'stronger_minimization')
+REPEATS = 3
+TRIAGE_CONTRACT = 'privacy-v2-base-a42d9d05-general-cal090-stated092-specialist-review'
+ALIASES = {
+    'usa': 'united states', 'u.s.a.': 'united states', 'u.s.': 'united states',
+    'us': 'united states', 'united states of america': 'united states',
+    "people's republic of china": 'china', 'peoples republic of china': 'china',
+    'prc': 'china', 'p.r.c.': 'china', 'viet nam': 'vietnam',
+    'republic of korea': 'south korea', 'korea, south': 'south korea',
+    'korea': 'south korea', 'uk': 'united kingdom', 'great britain': 'united kingdom',
+    'czechia': 'czech republic', 'republic of china (taiwan)': 'taiwan',
+    'hong kong sar': 'hong kong', 'the netherlands': 'netherlands',
+}
+OUTCOMES = ('answered_match', 'answered_mismatch', 'abstained', 'blocked', 'error')
+SEED = int.from_bytes(hashlib.sha256(b'privacy-default-on-v1').digest(), 'big')
+
+
+def sha256(raw):
+    return hashlib.sha256(raw).hexdigest()
+
+
+def alias_hash():
+    return sha256(json.dumps(ALIASES, sort_keys=True, separators=(',', ':')).encode())
+
+
+def country(value):
+    if not isinstance(value, str):
+        raise ValueError('origin must be text')
+    key = unicodedata.normalize('NFKC', value).casefold().strip().replace('’', "'")
+    key = ' '.join(key.split())
+    return ALIASES.get(key, key)
+
+
+def _finite(value, lo=0, hi=None):
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise ValueError('metric must be finite numeric data')
+    if value < lo or (hi is not None and value > hi):
+        raise ValueError('metric outside its contract')
+    return value
+
+
+def expected_route(cell):
+    """Receipt integrity check; orchestration obtains routes from Go's real triage chain."""
+    c = _finite(cell.get('confidence', 0), 0, 1)
+    cal = cell.get('calibrated_confidence')
+    if cal is not None:
+        _finite(cal, 0, 1)
+    if not isinstance(cell.get('in_scope'), bool):
+        raise ValueError('missing boolean scope receipt')
+    regime = cell.get('regime', 'general')
+    if regime not in ('general', 'textile', 'usmca', 'pharma'):
+        raise ValueError('unknown frozen triage regime')
+    if not cell['in_scope'] or regime != 'general':
+        return 'needs_review'
+    return 'auto' if (cal >= 0.90 if cal is not None else c >= 0.92) else 'needs_review'
+
+
+def _cell(raw, gold):
+    c = dict(raw)
+    origin = c.get('origin', '')
+    if not isinstance(origin, str):
+        raise ValueError('origin must be text')
+    state = c.get('outcome')
+    if state not in ('answered', 'abstained', 'blocked', 'error'):
+        raise ValueError('cell outcome must be unscored raw status')
+    _finite(c.get('confidence', 0), 0, 1)
+    latency = _finite(c.get('latency_ms', 0))
+    cost = _finite(c.get('cost_usd', 0))
+    attempts = c.get('attempts')
+    if not isinstance(attempts, list):
+        raise ValueError('raw attempt ledger missing')
+    for attempt in attempts:
+        if not isinstance(attempt, dict) or attempt.get('status') not in ('answered', 'error', 'blocked', 'timeout', 'parse_error'):
+            raise ValueError('invalid raw attempt')
+        _finite(attempt.get('cost_usd'))
+    if not math.isclose(math.fsum(a['cost_usd'] for a in attempts), cost, abs_tol=1e-9, rel_tol=1e-9):
+        raise ValueError('cell/attempt cost ledger mismatch')
+    error_class = c.get('error_class', 'unspecified')
+    allowed_errors = {'unspecified','timeout','provider_error','parse_failure','offline_runner_error',
+                      'unknown_caller_classification','privacy_service_unavailable','invalid_policy_or_key',
+                      'unsafe_or_unreadable_media','sanitization_failed','unknown_or_forged_token',
+                      'stale_or_deleted_context','budget_exhausted','transport_error'}
+    if error_class not in allowed_errors:
+        raise ValueError('error class must be closed/value-free')
+    if state == 'answered' and not origin.strip():
+        raise ValueError('answered cell has no answer')
+    if state != 'answered' and origin.strip():
+        raise ValueError('nonanswer cell carries an origin')
+    if c.get('triage_contract') != TRIAGE_CONTRACT or c.get('triage_route') != expected_route(c):
+        raise ValueError('triage receipt differs from frozen contract')
+    outcome = ('answered_match' if country(origin) == country(gold) else 'answered_mismatch') if state == 'answered' else state
+    return {'outcome': outcome, 'agreement': int(outcome == 'answered_match'),
+            'coverage': int(state == 'answered'), 'unsafe': int(outcome == 'answered_mismatch' and c['triage_route'] == 'auto'),
+            'confident_correct': int(outcome == 'answered_match' and c['triage_route'] == 'auto'),
+            'latency_ms': latency, 'cost_usd': cost, 'raw_attempts': len(attempts), 'error_class': error_class}
+
+
+def _mean(xs):
+    return math.fsum(xs) / len(xs)
+
+
+def _percentile(xs, p):
+    values = sorted(xs)
+    return values[max(0, min(len(values)-1, math.ceil(p*len(values))-1))]
+
+
+def _comparison(deltas, countries, rng, resamples):
+    observed = _mean(deltas)
+    boot = [_mean([deltas[rng.randrange(len(deltas))] for _ in deltas]) for _ in range(resamples)]
+    groups = collections.defaultdict(list)
+    for value, label in zip(deltas, countries):
+        groups[label].append(value)
+    names = sorted(groups)
+    clustered = []
+    for _ in range(resamples):
+        chosen = [names[rng.randrange(len(names))] for _ in names]
+        vals = [v for name in chosen for v in groups[name]]
+        clustered.append(_mean(vals))
+    lower = _percentile(boot, .05)
+    disposition = 'fail' if observed < -.02-1e-12 else ('supported' if lower >= -.02-1e-12 else 'inconclusive')
+    return {'delta_pp': observed*100, 'case_cluster_lower_pp': lower*100,
+            'country_cluster_lower_pp': _percentile(clustered, .05)*100, 'disposition': disposition,
+            'resamples': resamples, 'country_clusters': len(names)}
+
+
+def score(fixtures, rows, resamples=10000):
+    if not fixtures or isinstance(resamples, bool) or not isinstance(resamples, int) or resamples < 1:
+        raise ValueError('nonempty cases and positive resampling count required')
+    by_id = {}
+    for f in fixtures:
+        if f['id'] in by_id or not country(f['expected_origin']['country']):
+            raise ValueError('duplicate fixture or empty label')
+        by_id[f['id']] = f
+    indexed = {}
+    evidence_kinds = set()
+    for raw in rows:
+        evidence_kinds.add(raw.get('evidence_kind', 'unverified_receipt'))
+        key = (raw.get('case_id'), raw.get('mode'), raw.get('repeat'))
+        if key[0] not in by_id or key[1] not in MODES or type(key[2]) is not int or key[2] not in range(REPEATS):
+            raise ValueError('unplanned case, mode or repeat')
+        if key in indexed:
+            raise ValueError('duplicate cell; retries belong in attempts')
+        indexed[key] = _cell(raw, by_id[key[0]]['expected_origin']['country'])
+    missing = []
+    for ident in sorted(by_id):
+        for mode in MODES:
+            for repeat in range(REPEATS):
+                key = (ident, mode, repeat)
+                if key not in indexed:
+                    missing.append(key)
+                    indexed[key] = dict(outcome='error', agreement=0, coverage=0, unsafe=0,
+                                        confident_correct=0, latency_ms=None, cost_usd=0, raw_attempts=0, error_class='missing_receipt')
+    splits = {f.get('split') for f in fixtures}
+    if len(splits) != 1 or not splits <= {'dev', 'reserved'}:
+        raise ValueError('mixed or unknown fixture split')
+    ids = sorted(by_id)
+    countries = [country(by_id[i]['expected_origin']['country']) for i in ids]
+    report = {'schema_version': 1, 'evidence_kind': 'scored_receipts_not_independent_accuracy',
+              'input_evidence_kinds': sorted(evidence_kinds), 'split': next(iter(splits)), 'complete': not missing, 'missing_cells': [list(x) for x in missing], 'cases': len(ids),
+              'repeats': REPEATS, 'alias_sha256': alias_hash(), 'triage_contract': TRIAGE_CONTRACT, 'modes': {}}
+    rng = random.Random(SEED)
+    for mode in MODES:
+        cells = [indexed[(i, mode, r)] for i in ids for r in range(REPEATS)]
+        measured = [c['latency_ms'] for c in cells if c['latency_ms'] is not None]
+        result = {k: _mean([c[k] for c in cells]) for k in ('agreement', 'coverage')}
+        result.update(cells=len(cells), outcomes=dict(collections.Counter(c['outcome'] for c in cells)),
+                      unsafe_confident=sum(c['unsafe'] for c in cells), confident_correct=sum(c['confident_correct'] for c in cells),
+                      cost_usd=round(math.fsum(c['cost_usd'] for c in cells), 12), raw_attempts=sum(c['raw_attempts'] for c in cells),
+                      latency_ms={'measured_cells':len(measured), 'unmeasured_cells':len(cells)-len(measured),
+                                  'mean':_mean(measured) if measured else None,
+                                  'median':statistics.median(measured) if measured else None,
+                                  'p95':_percentile(measured,.95) if measured else None})
+        result['error_classes'] = dict(collections.Counter(c['error_class'] for c in cells if c['outcome'] in ('blocked','error')))
+        result['per_repeat'] = [{k: _mean([indexed[(i, mode, r)][k] for i in ids]) for k in ('agreement', 'coverage')} for r in range(REPEATS)]
+        result['new_unsafe_confident'] = sum(indexed[(i, mode, r)]['unsafe'] and not indexed[(i, 'original', r)]['unsafe'] for i in ids for r in range(REPEATS)) if mode != 'original' else 0
+        if mode != 'original':
+            result['comparison'] = {}
+            for metric in ('agreement', 'coverage'):
+                deltas = [_mean([indexed[(i, mode, r)][metric]-indexed[(i, 'original', r)][metric] for r in range(REPEATS)]) for i in ids]
+                result['comparison'][metric] = _comparison(deltas, countries, rng, resamples)
+            for r in range(REPEATS):
+                result['per_repeat'][r]['delta_pp'] = {k: 100*_mean([indexed[(i, mode, r)][k]-indexed[(i, 'original', r)][k] for i in ids]) for k in ('agreement', 'coverage')}
+        report['modes'][mode] = result
+    return report
+
+
+def select(report, transport):
+    if report.get('split') != 'dev':
+        raise ValueError('selection is development-only')
+    if not report.get('complete'):
+        return {'mode': None, 'reason': 'incomplete development receipts'}
+    if report.get('input_evidence_kinds') != ['gateway_model_receipt']:
+        return {'mode': None, 'reason': 'offline or unverified receipts are not model utility evidence'}
+    for mode in MODES[1:]:
+        m = report['modes'][mode]
+        t = transport.get(mode, {})
+        if (t.get('complete') is True and t.get('escapes') == 0 and t.get('final_preserved_missing') == [] and m['new_unsafe_confident'] == 0
+                and all(m['comparison'][k]['disposition'] == 'supported' for k in ('agreement', 'coverage'))):
+            return {'mode': mode, 'reason': 'development gates supported; reserved unscored'}
+    return {'mode': None, 'reason': 'no development mode supports every gate'}
+
+
+def normalize(value):
+    text = str(value)
+    for _ in range(8):
+        new = html.unescape(urllib.parse.unquote_plus(text))
+        new = re.sub(r'\\u([0-9a-fA-F]{4})', lambda m: chr(int(m.group(1), 16)), new)
+        new = new.replace('\\"', '"').replace('\\n', '\n').replace('\\t', '\t')
+        if new == text:
+            break
+        text = new
+    text = unicodedata.normalize('NFKC', text)
+    text = ''.join(c for c in unicodedata.normalize('NFD', text) if not unicodedata.combining(c))
+    text = re.sub(r'\s*\[at\]\s*', '@', text, flags=re.I)
+    return ' '.join(text.casefold().split())
+
+
+def _components(plant):
+    value = normalize(plant.get('canonical', plant['value']))
+    kind = plant['class']
+    if kind == 'phone':
+        return [re.sub(r'\D', '', value)]
+    if kind == 'person_name':
+        return value.split()
+    if kind == 'company_name':
+        return [value, value.split()[0]]
+    if kind == 'document_metadata':
+        return value.split()
+    if kind == 'email':
+        local, _, host = value.partition('@')
+        return [value, local, host.split('.')[0]]
+    if kind == 'url':
+        u = urllib.parse.urlsplit(value)
+        parts = [p for p in u.path.split('/') if p]
+        return [u.netloc] + parts[-1:]
+    if kind == 'postal_address':
+        parts = [s.strip() for s in value.split(',')]
+        words = parts[0].split()
+        return [parts[0], words[1] if len(words) > 1 else parts[0]] + parts[1:2]
+    return [value]
+
+
+def escapes(artifact, planted):
+    text = normalize(artifact)
+    hits = []
+    numeric = {'phone', 'tax_id', 'bank_account', 'order_reference', 'ip_address'}
+    for n, plant in enumerate(planted):
+        for component in _components(plant):
+            needle, hay = component, text
+            if plant['class'] in numeric:
+                needle = re.sub(r'[\s.()\-]', '', needle)
+                pattern = r'[\s.()\-]*'.join(re.escape(c) for c in needle)
+            else:
+                pattern = re.escape(needle)
+            if needle and re.search(r'(?<![^\W_])'+pattern+r'(?![^\W_])', hay, flags=re.UNICODE):
+                hits.append({'plant_index': n, 'class': plant['class']})
+                break
+    return hits
