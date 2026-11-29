@@ -305,6 +305,9 @@ export function BusinessGun3D({ after, showLabels = true, compact = false, onTog
       const centre = () => { const r = renderer.domElement.getBoundingClientRect(); return { cx: r.left + r.width / 2, cy: r.top + r.height / 2 }; };
       const before = () => { if (cw) { const r = el.getBoundingClientRect(); snap = { ...centre(), ppu: ppu(), l: r.left, r: r.right }; } };
       window.addEventListener("biz-before-layout", before);
+      // Re-place at once when the panel moves, so no frame paints the old spot.
+      const after = () => { if (snap) resize(); };
+      window.addEventListener("biz-after-layout", after);
       const ro = new ResizeObserver(() => resize());
       ro.observe(el);
       resize();
@@ -324,6 +327,7 @@ export function BusinessGun3D({ after, showLabels = true, compact = false, onTog
       cleanup = () => {
         cancelAnimationFrame(raf);
         window.removeEventListener("biz-before-layout", before);
+        window.removeEventListener("biz-after-layout", after);
         ro.disconnect();
         ctl.dispose();
         scene.traverse((o) => {
