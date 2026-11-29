@@ -53,9 +53,12 @@ export function BusinessStory() {
           </nav>
           <h1>Find ways to pay less import tax</h1>
           <p className="for">Where your parts are made decides the tax. UndeLabs shows which parts to move.</p>
-          <div className="biz-proof">
-            <span className="biz-proof-k">Accuracy</span>
-            <span className="biz-proof-big"><b className="mono">96</b>of 100</span>
+          <details className="biz-proof">
+            <summary>
+              <span className="biz-proof-k">Accuracy</span>
+              <b className="biz-proof-pct mono">96%</b>
+              <svg className="biz-proof-chev" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M6 3l5 5-5 5" /></svg>
+            </summary>
             <span className="biz-proof-t">right when it says it is sure</span>
             <svg width="240" height="28" viewBox="0 0 240 28" role="img" aria-label="100 bars: 96 right, 4 wrong">
               {Array.from({ length: 100 }, (_, i) => (
@@ -63,7 +66,7 @@ export function BusinessStory() {
               ))}
             </svg>
             <span className="biz-proof-fine">Tested on 377 past official decisions</span>
-          </div>
+          </details>
         </aside>
 
         <main ref={story} className="biz-story" id="main">
