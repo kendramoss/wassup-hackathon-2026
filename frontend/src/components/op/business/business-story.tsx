@@ -6,6 +6,7 @@
 // product-specific), 340 of 377 held-out rulings right, 96.0% when sure,
 // p50 4.6 s. The money row is the illustrative fixture ($500k / $180k).
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { BusinessBar } from "./business-bar";
 import { BusinessGun3D } from "./business-gun-3d";
@@ -242,15 +243,14 @@ export function BusinessStory() {
             </div>
           </Chapter>
 
-          <Chapter i={6} stack>
-            <div style={{ display: "flex", alignItems: "flex-end", gap: 40, flexWrap: "wrap" }}>
-              <Text n={7} title="Check your product" sub="Pick the country you import into. List your parts. See your country and how to change it" wide />
-              <div className="biz-actions">
-                <Link href={tour} className="biz-link">Open the heat gun example</Link>
+          <Chapter i={6}>
+            <Text n={7} title="Check your product" sub="Pick the country you import into. List your parts. See your country and how to change it">
+              <div className="biz-ch7-cta">
                 <Link href="/business/check" className="biz-btn accent">Check my product</Link>
+                <Link href={tour} className="biz-link">Open the heat gun example</Link>
               </div>
-            </div>
-            <MovePreview />
+            </Text>
+            <StartCard />
           </Chapter>
         </main>
         {active < chapters.length - 1 && (
@@ -271,83 +271,6 @@ export function BusinessStory() {
         </nav>
       </div>
     </div>
-  );
-}
-
-// The app preview in chapter 7. The switches work: a part switched on is
-// made in Thailand. Only the full plan (all four China parts) is backed by an
-// earlier ruling (N345938), so only that shows the Thailand label; any other
-// mix says it isn't backed yet rather than guessing.
-function MovePreview() {
-  const movable = parts.filter((p) => !p.home).map((p) => p.name);
-  const [moved, setMoved] = useState<Set<string>>(() => new Set(movable));
-  const all = movable.every((n) => moved.has(n));
-  const none = moved.size === 0;
-  const flip = (name: string) =>
-    setMoved((prev) => {
-      const next = new Set(prev);
-      if (next.has(name)) next.delete(name);
-      else next.add(name);
-      return next;
-    });
-  return (
-    <section aria-label="UndeLabs case preview" className="biz-card biz-app">
-      <div className="biz-app-head">
-        <span style={{ fontWeight: 500 }}>Heat gun, 12.5 A</span>
-        <span style={{ color: "var(--dim)" }}>Put together in Thailand</span>
-        <span className="mono" style={{ marginLeft: "auto", fontSize: 12, color: "var(--dim)" }}>Example · checked in 4.6 seconds</span>
-      </div>
-      <div className="biz-app-body">
-        <div className="biz-rows">
-          <div className="biz-row head"><span>Part</span><span>Made in</span><span style={{ textAlign: "right" }}>Move to Thailand</span></div>
-          {parts.map((p) => {
-            const th = p.home || moved.has(p.name);
-            return (
-              <div key={p.name} className="biz-row">
-                <span>{p.name}</span>
-                <span><span className={`biz-tag ${th ? "th" : "cn"}`}>{th ? "TH" : "CN"}</span></span>
-                {p.home ? (
-                  <span style={{ justifySelf: "end", fontSize: 12, color: "var(--dim)" }}>Already in Thailand</span>
-                ) : (
-                  <button type="button" role="switch" aria-checked={moved.has(p.name)} aria-label={`Move ${p.name.toLowerCase()} to Thailand`} onClick={() => flip(p.name)} className={`biz-switch${moved.has(p.name) ? " on" : ""}`} />
-                )}
-              </div>
-            );
-          })}
-        </div>
-        <div className="biz-result" aria-live="polite">
-          {all ? (
-            <>
-              <span style={{ fontSize: 13, color: "var(--dim)" }}>Likely country after the change</span>
-              <span className="biz-stamp" style={{ color: "var(--ok)", fontSize: 20, alignSelf: "flex-start" }}>MADE IN THAILAND</span>
-              <span style={{ display: "flex", alignItems: "baseline", gap: 12 }}>
-                <s className="mono" style={{ fontSize: 15, color: "var(--dim)" }}>≈41.7%</s>
-                <span className="mono" style={{ fontSize: 32 }}>≈16.7%</span>
-                <span style={{ fontSize: 13, color: "var(--dim)" }}>import tax</span>
-              </span>
-              <span style={{ fontSize: 14, lineHeight: "20px" }}>Backed by a past decision on a similar product</span>
-            </>
-          ) : none ? (
-            <>
-              <span style={{ fontSize: 13, color: "var(--dim)" }}>Counts as today</span>
-              <span className="biz-stamp" style={{ color: "var(--fail)", fontSize: 20, alignSelf: "flex-start" }}>MADE IN CHINA</span>
-              <span style={{ display: "flex", alignItems: "baseline", gap: 12 }}>
-                <span className="mono" style={{ fontSize: 32 }}>≈41.7%</span>
-                <span style={{ fontSize: 13, color: "var(--dim)" }}>import tax</span>
-              </span>
-              <span style={{ fontSize: 14, lineHeight: "20px" }}>The main parts still come from China</span>
-            </>
-          ) : (
-            <>
-              <span style={{ fontSize: 13, color: "var(--dim)" }}>Likely country with this mix</span>
-              <span className="biz-stamp" style={{ color: "var(--dim)", fontSize: 20, alignSelf: "flex-start" }}>NOT CHECKED YET</span>
-              <span style={{ fontSize: 14, lineHeight: "20px" }}>No past decision backs this mix. Check it to see the likely country</span>
-              <Link href="/business/check" className="biz-link" style={{ fontSize: 14 }}>Check this mix</Link>
-            </>
-          )}
-        </div>
-      </div>
-    </section>
   );
 }
 
@@ -405,6 +328,52 @@ function AfterGun() {
         {after && <span className="biz-after-note"><span className="biz-tag th">TH</span>Housing was already in Thailand</span>}
       </figcaption>
     </figure>
+  );
+}
+
+// Chapter 7 (canvas 7A): the first step of the check, as the invitation.
+// It starts the real check at /business/check with what was entered.
+const markets = ["United States", "Canada", "Mexico"];
+
+function StartCard() {
+  const router = useRouter();
+  const [product, setProduct] = useState("");
+  const [market, setMarket] = useState(markets[0]);
+  // Hand what was entered to the real check through its saved draft.
+  const go = () => {
+    const code = { "United States": "us", Canada: "ca", Mexico: "mx" }[market] ?? "us";
+    try {
+      const key = "unde.business-check.draft";
+      const prev = JSON.parse(sessionStorage.getItem(key) ?? "null") as { parts?: unknown[]; assembly?: string } | null;
+      sessionStorage.setItem(key, JSON.stringify({ name: product.trim(), markets: [code], parts: Array.isArray(prev?.parts) ? prev.parts : [], assembly: prev?.assembly ?? "" }));
+    } catch {
+      // Private mode: the check simply starts empty.
+    }
+    router.push("/business/check");
+  };
+  return (
+    <form className="biz-visual biz-start" aria-label="Start a check" onSubmit={(e) => { e.preventDefault(); go(); }}>
+      <span className="biz-start-step mono">Step 1 of 2</span>
+      <h3>Your product</h3>
+      <label className="biz-start-field">
+        <span>Product</span>
+        <input value={product} onChange={(e) => setProduct(e.target.value)} placeholder="e.g. Heat gun, 12.5 A" />
+      </label>
+      <fieldset className="biz-start-field">
+        <legend>Country you import into</legend>
+        <div className="biz-start-chips">
+          {markets.map((m) => (
+            <button key={m} type="button" aria-pressed={market === m} onClick={() => setMarket(m)}>{m}</button>
+          ))}
+          <Link href="/business/check">More</Link>
+        </div>
+      </fieldset>
+      <div className="biz-start-field">
+        <span>Parts list</span>
+        <button type="submit" className="biz-start-drop">Drop a parts list (CSV, Excel or PDF)<small>or type the parts in the next step</small></button>
+      </div>
+      <div className="biz-start-foot"><button type="submit" className="biz-btn accent">Next: your parts</button></div>
+    </form>
   );
 }
 
@@ -475,15 +444,6 @@ function Decisions() {
     </div>
   );
 }
-
-const parts: { name: string; home?: boolean; icon: ReactNode }[] = [
-  { name: "Motor and fan", icon: <><circle cx="60" cy="60" r="40" /><circle cx="60" cy="60" r="8" /><path d="M60 52 C60 34 76 28 84 36 M68 60 C86 60 92 76 84 84 M60 68 C60 86 44 92 36 84 M52 60 C34 60 28 44 36 36" /></> },
-  { name: "Circuit board", icon: <><rect x="16" y="28" width="88" height="64" rx="4" /><rect x="30" y="42" width="24" height="20" rx="2" /><rect x="64" y="42" width="14" height="14" rx="2" /><path d="M30 76 h60 M64 66 h26 M86 42 v14" /></> },
-  { name: "Switch", icon: <><rect x="36" y="40" width="48" height="40" rx="6" /><rect x="48" y="48" width="24" height="12" rx="3" /><path d="M44 80 v12 M76 80 v12" /></> },
-  { name: "Power cord", icon: <><path d="M20 90 C20 60 50 60 50 80 C50 100 80 100 80 70 C80 44 60 40 60 28" /><rect x="52" y="12" width="16" height="16" rx="3" /><path d="M56 12 v-6 M64 12 v-6" /></> },
-  { name: "Housing", home: true, icon: <><path d="M14 48 a12 12 0 0 1 12 -12 h56 v48 h-56 a12 12 0 0 1 -12 -12z" /><path d="M82 46 h22 v28 h-22" /><path d="M40 84 l-8 26 h18 l8 -26" /></> },
-  { name: "Final assembly", home: true, icon: <><path d="M30 90 l40 -40" /><path d="M66 46 l12 -12 l8 8 l-12 12z" /><path d="M24 96 l8 -8 l6 6 l-8 8z" /></> },
-];
 
 // Duty drawn like a dimension on a drawing: 0 to 50%, y = 520 − pct × 9.2.
 function DutyRuler() {
