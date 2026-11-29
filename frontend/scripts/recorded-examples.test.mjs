@@ -87,14 +87,14 @@ test("the revocation page shows the box, whether the change touches the answer, 
 
 test("the recorded examples link back to the tour and on to the next one", () => {
   const rc = html(RuleCheckExample, {});
-  assert.match(rc, /href="\/examples\/plan-rule-check\?tour=1&amp;from=case_878d76540b91"/);
+  assert.match(rc, /href="\/technical\/examples\/plan-rule-check\?tour=1&amp;from=case_878d76540b91"/);
   assert.match(text(rc), /Next recorded example: a plan move the rule does not support →/);
   const pl = html(PlanRuleExample, {});
   assert.match(pl, /href="\/cases\/case_878d76540b91\/draft\?tour=1"/);
-  assert.match(pl, /href="\/examples\/part102-plan\?tour=1&amp;from=case_878d76540b91"/);
+  assert.match(pl, /href="\/technical\/examples\/part102-plan\?tour=1&amp;from=case_878d76540b91"/);
   const p1 = html(Part102PlanExample, {});
   assert.match(p1, /href="\/cases\/case_878d76540b91\/draft\?tour=1"/);
-  assert.match(p1, /href="\/examples\/revocation-alert\?tour=1&amp;from=case_878d76540b91"/);
+  assert.match(p1, /href="\/technical\/examples\/revocation-alert\?tour=1&amp;from=case_878d76540b91"/);
   const rv = html(RevocationExample, {});
   assert.match(rv, /href="\/cases\/case_878d76540b91\/draft\?tour=1"/);
   assert.doesNotMatch(text(rv), /Next recorded example/);
@@ -103,16 +103,16 @@ test("the recorded examples link back to the tour and on to the next one", () =>
 test("the tour's last step lists every recorded example; earlier steps do not", () => {
   const draft = html(DemoTour, { id: "case_878d76540b91", tab: "draft" });
   assert.match(text(draft), /More recorded examples:/);
-  for (const p of ["rule-check", "plan-rule-check", "part102-plan", "revocation-alert"]) assert.match(draft, new RegExp(`href="/examples/${p}\\?tour=1&amp;from=case_878d76540b91"`));
+  for (const p of ["rule-check", "plan-rule-check", "part102-plan", "revocation-alert"]) assert.match(draft, new RegExp(`href="/technical/examples/${p}\\?tour=1&amp;from=case_878d76540b91"`));
   assert.doesNotMatch(text(html(DemoTour, { id: "case_878d76540b91", tab: "plan" })), /More recorded examples/);
 });
 
 test("/method links the recorded examples", () => {
   const src = (f) => readFileSync(new URL(`../src/components/op/${f}`, import.meta.url), "utf8");
   const method = src("screens/method-page.tsx");
-  assert.match(method, /href="\/examples\/plan-rule-check"/);
-  assert.match(method, /href="\/examples\/revocation-alert"/);
-  assert.match(method, /href="\/examples\/part102-plan"/);
+  assert.match(method, /href="\/technical\/examples\/plan-rule-check"/);
+  assert.match(method, /href="\/technical\/examples\/revocation-alert"/);
+  assert.match(method, /href="\/technical\/examples\/part102-plan"/);
 });
 
 // Judge panel round 11, N1: a merge left "See a recorded move check.

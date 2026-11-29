@@ -6,7 +6,7 @@ const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 const page = read("../src/app/settings/page.tsx");
 const panel = read("../src/app/settings/panel.tsx");
 const signIn = read("../src/components/op/sign-in.tsx");
-const developers = read("../src/app/developers/page.tsx");
+const developers = read("../src/app/technical/developers/page.tsx");
 const client = read("../src/lib/api/client.ts");
 const mcp = read("../../docs/MCP.md");
 const security = read("../../docs/api/SECURITY.md");

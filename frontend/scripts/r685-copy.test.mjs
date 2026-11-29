@@ -62,13 +62,13 @@ test("the try-it flow and the examples opt in to phone tap targets", () => {
   const pages = [
     "cases/new",
     ...["product", "origin", "plan", "scenarios", "compare", "draft"].map((s) => `cases/[id]/${s}`),
-    ...["rule-check", "plan-rule-check", "revocation-alert", "part102-plan", "blind-plan"].map((s) => `examples/${s}`),
+    ...["rule-check", "plan-rule-check", "revocation-alert", "part102-plan", "blind-plan"].map((s) => `technical/examples/${s}`),
   ];
   for (const p of pages) {
     assert.match(read(`../src/app/${p}/page.tsx`), /<div className="touch44 contents">/, p);
   }
   // Out-of-scope pages are untouched.
-  for (const p of ["cases", "accuracy", "method", "developers"]) {
+  for (const p of ["cases", "technical/accuracy", "technical/method", "technical/developers"]) {
     assert.ok(!read(`../src/app/${p}/page.tsx`).includes("touch44"), p);
   }
 });
@@ -108,15 +108,15 @@ test("phones: header controls are 44 px and shared labels are 12 px, below 640 p
   assert.match(block, /font-size: 12px;/);
   // The base .eyebrow stays 11 px for wide screens.
   assert.match(globals, /\.eyebrow \{\n\s+font-size: 11px;/);
-  const mi = read("../src/app/method/method-inspector.css");
+  const mi = read("../src/app/technical/method/method-inspector.css");
   assert.match(mi.slice(mi.indexOf("#685")), /@media \(max-width: 639px\) \{[^}]*\.mi-node-label[^}]*font-size: 12px;/);
 });
 
 test("the jargon on /method, /developers, /accuracy and /cases is plain on the visible page", () => {
   const method = read("../src/components/op/screens/method-page.tsx");
   const stages = read("../src/lib/method-inspector.ts");
-  const portal = read("../src/app/developers/portal.tsx");
-  const examples = read("../src/app/developers/examples.ts");
+  const portal = read("../src/app/technical/developers/portal.tsx");
+  const examples = read("../src/app/technical/developers/examples.ts");
   const accuracy = read("../src/components/op/screens/accuracy-page.tsx");
   for (const [src, gone] of [
     [method, "Zero production fine-tuning"],
@@ -142,17 +142,17 @@ test("the jargon on /method, /developers, /accuracy and /cases is plain on the v
 
 test("phones: in-page controls left under 44 px get 44 px below 640 px only", () => {
   const src = (p) => read(`../src/${p}`);
-  assert.match(src("app/developers/page.tsx"), /inline-flex min-h-10 max-sm:min-h-11 justify-self-end/);
-  assert.match(src("app/developers/portal.tsx"), /const field = "min-h-10 max-sm:min-h-11 /);
-  assert.match(src("app/developers/portal.tsx"), /block min-h-10 max-sm:min-h-11 w-full border-l-2/);
-  assert.match(src("app/developers/portal.tsx"), /\$\{docLink\} max-sm:inline-flex max-sm:min-h-11 max-sm:items-center`\} href=\{`\$\{repo\}\/blob\/main\/docs\/api\/SECURITY\.md`\}/);
+  assert.match(src("app/technical/developers/page.tsx"), /inline-flex min-h-10 max-sm:min-h-11 justify-self-end/);
+  assert.match(src("app/technical/developers/portal.tsx"), /const field = "min-h-10 max-sm:min-h-11 /);
+  assert.match(src("app/technical/developers/portal.tsx"), /block min-h-10 max-sm:min-h-11 w-full border-l-2/);
+  assert.match(src("app/technical/developers/portal.tsx"), /\$\{docLink\} max-sm:inline-flex max-sm:min-h-11 max-sm:items-center`\} href=\{`\$\{repo\}\/blob\/main\/docs\/api\/SECURITY\.md`\}/);
   const accuracy = src("components/op/screens/accuracy-page.tsx");
   assert.match(accuracy, /<ButtonLink href="#misses" onClick=\{openFailures\} className="max-sm:min-h-11">/);
-  assert.match(accuracy, /<ButtonLink href="\/method" variant="ghost" className="max-sm:min-h-11">/);
+  assert.match(accuracy, /<ButtonLink href="\/technical\/method" variant="ghost" className="max-sm:min-h-11">/);
   assert.match(src("components/op/screens/cases-home.tsx"), /<ButtonLink href="\/triage" variant="ghost" className="max-sm:min-h-11">/);
   const triage = src("components/op/screens/triage-page.tsx");
   assert.equal((triage.match(/max-sm:min-h-11/g) || []).length, 4);
-  const mi = src("app/method/method-inspector.css");
+  const mi = src("app/technical/method/method-inspector.css");
   assert.match(mi.slice(mi.indexOf("#685")), /\.mi-evidence-pair a \{ min-height: 44px; \}/);
 });
 
@@ -168,7 +168,7 @@ test("review fixes: live-run labels are true, method terms are 24 px targets, fo
   assert.match(copy, /unseeded: "Live run: starts when you click Find origin"/);
   assert.match(copy, /planRuns: "Live run, then you can search for moves"/);
   assert.ok(!/Runs when opened/.test(copy));
-  const mi = read("../src/app/method/method-inspector.css");
+  const mi = read("../src/app/technical/method/method-inspector.css");
   assert.match(mi.slice(mi.indexOf("#685")), /\n\.mi-schema dt > \[tabindex\] \{ display: inline-block; min-height: 24px; line-height: 24px; \}/);
   assert.match(read("../src/lib/method-inspector.ts"), /label: "Rule-based search"/);
   const fc = read("../src/components/op/failure-cases.tsx");

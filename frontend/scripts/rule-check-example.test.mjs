@@ -52,7 +52,7 @@ test("the page shows the recorded suggestions, the check before and after, and C
 
 test("the tour's last step points at the example", () => {
   const m = html(DemoTour, { id: "case_878d76540b91", tab: "draft" });
-  assert.match(m, /href="\/examples\/rule-check\?tour=1&amp;from=case_878d76540b91"/);
+  assert.match(m, /href="\/technical\/examples\/rule-check\?tour=1&amp;from=case_878d76540b91"/);
   assert.match(text(m), /Next: per-part codes and the rule check \(recorded example\) →/);
 });
 
@@ -61,8 +61,8 @@ test("the tour's last step points at the example", () => {
 test("/method and /accuracy link the recorded rule check and the evaluation keeps both figures", () => {
   const src = (file) => readFileSync(new URL(`../src/components/op/screens/${file}`, import.meta.url), "utf8");
   const numbers = readFileSync(new URL("../../docs/NUMBERS.md", import.meta.url), "utf8");
-  assert.match(src("method-page.tsx"), /href="\/examples\/rule-check"/);
-  assert.match(src("accuracy-page.tsx"), /href="\/examples\/rule-check"/);
+  assert.match(src("method-page.tsx"), /href="\/technical\/examples\/rule-check"/);
+  assert.match(src("accuracy-page.tsx"), /href="\/technical\/examples\/rule-check"/);
   assert.match(numbers, /11 of 24 decided, 10 agree/);
   assert.match(numbers, /without the inputs that carried a code 9 of 24 \(8 agree\)/);
 });
