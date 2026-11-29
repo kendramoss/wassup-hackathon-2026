@@ -124,6 +124,24 @@ func (c *studyProgrammeHelper) Settle(ctx context.Context, r studyReservation, a
 	}
 	return nil
 }
+func (c *studyProgrammeHelper) Incident(ctx context.Context, r studyReservation, actual int64, reason string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	entry, exists := c.entries[r.ID]
+	if !exists || entry.worst != r.WorstNanos || actual < entry.worst {
+		return errStudyCoordinatorUnavailable
+	}
+	response, err := c.call(ctx, "incident", map[string]any{"reservation_id": entry.ledgerID, "actual_usd": studyUSDMoney(actual), "reason": reason})
+	if err != nil {
+		return err
+	}
+	amount, _ := response["actual_usd"].(string)
+	got, err := readinessbudget.ParseDecimalNanos(amount, 9)
+	if err != nil || got != actual || response["state"] != "incident" || response["halted"] != true || response["reservation_id"] != entry.ledgerID {
+		return errStudyCoordinatorUnavailable
+	}
+	return nil
+}
 func (c *studyProgrammeHelper) releaseKnown(ctx context.Context, id string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()

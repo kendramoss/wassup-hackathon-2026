@@ -33,6 +33,26 @@ func (b *recordingProgramme) Reserve(_ context.Context, r studyReserveRequest) (
 	b.reserved[r.ID] = r.WorstNanos
 	return studyReservation{ID: r.ID, WorstNanos: r.WorstNanos}, nil
 }
+func (b *recordingProgramme) MarkSent(_ context.Context, r studyReservation) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.deny || b.reserved[r.ID] != r.WorstNanos {
+		return errors.New("sent transition refused")
+	}
+	return nil
+}
+func (b *recordingProgramme) Incident(_ context.Context, r studyReservation, amount int64, reason string) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.failSettle || b.reserved[r.ID] != r.WorstNanos || amount < r.WorstNanos {
+		return errors.New("incident refused")
+	}
+	b.available += r.WorstNanos - amount
+	delete(b.reserved, r.ID)
+	b.settled[r.ID] = amount
+	b.deny = true
+	return nil
+}
 func (b *recordingProgramme) Settle(_ context.Context, r studyReservation, amount int64) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()

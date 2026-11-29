@@ -17,6 +17,7 @@ The current study raw gateway uses `studyProgrammeHelper`, not the local arithme
 - Each reservation is bound to the observed caller process UID/PID/start identity, not an owner string supplied in JSON. CLI helper subprocesses observe the actual parent process. The persistent study process therefore owns reserve/mark-sent/settle/release calls. Arbitrary separate shell-substitution processes are not a durable ownership session.
 - `reserve` holds a strictly positive worst-case amount before the attempt; spent plus all reserved/sent amounts cannot exceed the cap. `mark-sent` is a one-use owner-bound transition that rechecks current review authorization. A sent reservation cannot be released or settled as free. A zero-cost pre-send cancellation can settle or release while still reserved.
 - `settle` is idempotent only for the identical already-settled amount; a different amount/refund or amount above the reservation refuses. Normal settlement/release can finish bookkeeping after review authorization is withdrawn, but withdrawal blocks new reservations and sent transitions.
+- `incident` is exceptional accounting for an owned sent attempt, not spending permission. It records at least the held worst case, retaining a higher known bill even above the programme ceiling, and atomically installs a persistent shared halt. Status then reports `halted=true` and `calls_authorized=false` regardless of the review sidecar. New reserves and already-held unsent attempts refuse across processes/restarts. The exact same incident amount/reason is idempotent; conflicting retries and normal settlement/refund refuse. Billing-header overruns are handled even on non-2xx or unreadable responses; usage-bound and invalid billing metadata incidents conservatively charge at least worst. The normal 1,000 USD reservation ceiling never changes. There is no automatic incident-clear command.
 - No reservation expires into an automatic refund. If its owner dies, an explicitly requested uncertainty reconciliation may only charge the full reserved worst case; it cannot refund or interfere with a still-live owner.
 
 The coordinator's ownership is an operating-system process boundary, not a new human credential. No gateway keys, endpoint locations or credential-file paths are part of the ledger protocol or its output.
@@ -30,6 +31,7 @@ status                 -> programme identity, exact totals, review status and co
 reserve                <- {worst_usd, run_id, cell_id}
 mark-sent              <- {reservation_id}
 settle                 <- {reservation_id, actual_usd}
+incident               <- {reservation_id, actual_usd, reason}
 release                <- {reservation_id}
 reconcile-uncertain    <- {reservation_id}  # dead owner only, full worst-case charge
 ```

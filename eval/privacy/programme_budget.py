@@ -28,11 +28,11 @@ def _sha(raw):return hashlib.sha256(raw).hexdigest()
 def _utc():return datetime.datetime.now(datetime.timezone.utc).isoformat()
 def _money(n):return format((decimal.Decimal(n)/NANO).normalize(),'f')
 
-def _nanos(value):
+def _nanos(value, *, incident=False):
     if isinstance(value,bool):raise BudgetError('amount must be finite nonnegative decimal')
     try:d=decimal.Decimal(str(value))
     except decimal.InvalidOperation:raise BudgetError('amount must be finite nonnegative decimal') from None
-    if not d.is_finite() or d<0 or d.as_tuple().exponent < -9 or d>1000:raise BudgetError('amount must be finite nonnegative decimal')
+    if not d.is_finite() or d<0 or d.as_tuple().exponent < -9 or d>(decimal.Decimal('9223372036.854775807') if incident else 1000):raise BudgetError('amount must be finite nonnegative decimal')
     return int(d*NANO)
 
 
@@ -180,9 +180,12 @@ class ProgrammeLedger:
             except OSError:raise BudgetError('budget mirror append failed; coordinator must reconcile') from None
             finally:os.close(fd)
 
+    def _halted(self,db):
+        return db is not None and db.execute("SELECT 1 FROM meta WHERE key='halted'").fetchone() is not None
+
     def _totals(self,db):
         meta=self._meta(db)
-        spent=int(meta['baseline_nanos'])+db.execute('SELECT COALESCE(SUM(nanos),0) FROM events').fetchone()[0]
+        spent=int(meta['baseline_nanos'])+sum(row['nanos'] for row in db.execute('SELECT nanos FROM events'))
         held=db.execute("SELECT COALESCE(SUM(worst),0) FROM reservations WHERE state IN ('reserved','sent')").fetchone()[0]
         return spent,held
 
@@ -202,7 +205,7 @@ class ProgrammeLedger:
                 else:spent,held=self._totals(db);ident=self._meta(db)['programme_id']
                 return {'schema_version':1,'scope':'programme','writer_protocol':'atomic-ceiling-reserve-settle-v1','programme_id':ident,
                         'ceiling_usd':'1000','spent_usd':_money(spent),'reserved_usd':_money(held),'available_usd':_money(max(0,CAP-spent-held)),
-                        'calls_authorized':self._auth(ident),'coordinator_sha256':_sha(pathlib.Path(__file__).read_bytes()),
+                        'calls_authorized':not self._halted(db) and self._auth(ident),'halted':self._halted(db),'coordinator_sha256':_sha(pathlib.Path(__file__).read_bytes()),
                         'history_unchanged':True}
             finally:
                 if db is not None:db.close()
@@ -214,7 +217,7 @@ class ProgrammeLedger:
             raw,total=self._legacy();db=self._db(raw,total,False)
             try:
                 ident=self._programme_id(raw) if db is None else self._meta(db)['programme_id']
-                if not self._auth(ident):raise BudgetError('reviewed programme authorization required')
+                if self._halted(db) or not self._auth(ident):raise BudgetError('reviewed programme authorization required; incidents halt admission')
                 if db is None:db=self._db(raw,total,True)
                 db.execute('BEGIN IMMEDIATE')
                 spent,held=self._totals(db)
@@ -237,7 +240,7 @@ class ProgrammeLedger:
             if db is None:raise BudgetError('reservation unavailable')
             try:
                 db.execute('BEGIN IMMEDIATE');row=self._owned(db,ident)
-                if not self._auth(self._meta(db)['programme_id']):raise BudgetError('reviewed programme authorization required')
+                if self._halted(db) or not self._auth(self._meta(db)['programme_id']):raise BudgetError('reviewed programme authorization required; incidents halt admission')
                 if row['state']!='reserved':raise BudgetError('reservation cannot begin another attempt')
                 db.execute("UPDATE reservations SET state='sent' WHERE id=?",(ident,));db.commit()
                 return {'reservation_id':ident,'state':'sent'}
@@ -256,6 +259,26 @@ class ProgrammeLedger:
                 self._event(db,'settlement',actual,'reserved attempt settlement',ident)
                 db.commit();self._sync(db)
                 return {'reservation_id':ident,'state':'settled','actual_usd':_money(actual)}
+            finally:db.close()
+
+    def incident(self,ident,actual_usd,reason):
+        actual=_nanos(actual_usd,incident=True)
+        if reason not in ('cost_bound_exceeded','token_bound_exceeded','billing_metadata_invalid'):raise BudgetError('incident reason invalid')
+        with self._locked():
+            raw,total=self._legacy();db=self._db(raw,total,False)
+            if db is None:raise BudgetError('reservation unavailable')
+            try:
+                db.execute('BEGIN IMMEDIATE');row=self._owned(db,ident)
+                prior=db.execute('SELECT value FROM meta WHERE key=?',('incident:'+ident,)).fetchone()
+                if row['state']=='incident' and row['actual']==actual and prior and prior['value']==reason:
+                    return {'reservation_id':ident,'state':'incident','actual_usd':_money(actual),'halted':True}
+                if row['state']!='sent' or actual<row['worst']:raise BudgetError('incident conflicts with sent reservation')
+                db.execute("UPDATE reservations SET state='incident',actual=? WHERE id=?",(actual,ident))
+                db.execute("INSERT OR IGNORE INTO meta(key,value) VALUES('halted','incident')")
+                db.execute('INSERT INTO meta(key,value) VALUES(?,?)',('incident:'+ident,reason))
+                self._event(db,'incident_'+reason,actual,'billed bound violation; programme halted',ident)
+                db.commit();self._sync(db)
+                return {'reservation_id':ident,'state':'incident','actual_usd':_money(actual),'halted':True}
             finally:db.close()
 
     def release(self,ident):
@@ -317,6 +340,8 @@ def main(argv):
                 result=coordinator.mark_sent(request['reservation_id'])
             elif command=='settle' and not args and set(request)=={'reservation_id','actual_usd'}:
                 result=coordinator.settle(request['reservation_id'],request['actual_usd'])
+            elif command=='incident' and not args and set(request)=={'reservation_id','actual_usd','reason'}:
+                result=coordinator.incident(request['reservation_id'],request['actual_usd'],request['reason'])
             elif command=='release' and not args and set(request)=={'reservation_id'}:
                 result=coordinator.release(request['reservation_id'])
             elif command=='reconcile-uncertain' and not args and set(request)=={'reservation_id'}:

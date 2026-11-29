@@ -8,7 +8,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"html"
 	"io"
+	"math/big"
 	"net"
 	"net/http"
 	"net/url"
@@ -39,7 +41,9 @@ type studyReservation struct {
 }
 type studyProgrammeCoordinator interface {
 	Reserve(context.Context, studyReserveRequest) (studyReservation, error)
+	MarkSent(context.Context, studyReservation) error
 	Settle(context.Context, studyReservation, int64) error
+	Incident(context.Context, studyReservation, int64, string) error
 }
 type studyWireAttempt struct {
 	ID                     string `json:"id"`
@@ -105,13 +109,54 @@ func newStudyGateway(c studyGatewayConfig) (*studyGateway, error) {
 	return &studyGateway{cfg: c, endpoint: strings.TrimRight(c.BaseURL, "/") + "/v1/chat/completions", host: u.Hostname(), attempts: map[string]int{}, client: &http.Client{Transport: tr, Timeout: 120 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
 }
 func (*studyGateway) Provider() string { return "litellm-privacy-study-recording" }
-func (g *studyGateway) scrub(s string) string {
-	for _, v := range []string{g.cfg.Key, g.cfg.BaseURL, g.endpoint, g.host} {
-		if v != "" {
-			s = strings.ReplaceAll(s, v, "[redacted]")
+
+var studyJSONEscapes = regexp.MustCompile(`(?:\\u[0-9a-fA-F]{4}|\\["\\/])+`)
+
+func (g *studyGateway) containsOperational(s string) bool {
+	for layer := 0; layer < 8; layer++ {
+		if strings.Contains(s, g.cfg.Key) {
+			return true
 		}
+		lower := strings.ToLower(s)
+		for _, v := range []string{g.cfg.BaseURL, g.endpoint, g.host} {
+			if v != "" && strings.Contains(lower, strings.ToLower(v)) {
+				return true
+			}
+		}
+		next := html.UnescapeString(s)
+		if decoded, err := url.PathUnescape(next); err == nil {
+			next = decoded
+		}
+		next = studyJSONEscapes.ReplaceAllStringFunc(next, func(escaped string) string {
+			var decoded string
+			if json.Unmarshal([]byte(`"`+escaped+`"`), &decoded) == nil {
+				return decoded
+			}
+			return escaped
+		})
+		if next == s {
+			return false
+		}
+		s = next
+	}
+	return true
+}
+func (g *studyGateway) scrub(s string) string {
+	if g.containsOperational(s) {
+		return "[redacted operational data]"
 	}
 	return s
+}
+func studyUsageCost(input, output, inputPrice, outputPrice int64) (int64, bool) {
+	var total big.Int
+	for _, pair := range [][2]int64{{input, inputPrice}, {output, outputPrice}} {
+		var component big.Int
+		component.Mul(big.NewInt(pair[0]), big.NewInt(pair[1]))
+		component.Add(&component, big.NewInt(999999))
+		component.Div(&component, big.NewInt(1_000_000))
+		total.Add(&total, &component)
+	}
+	return total.Int64(), total.IsInt64() && total.Sign() >= 0
 }
 func (g *studyGateway) latch() { g.mu.Lock(); g.halted = true; g.mu.Unlock() }
 func (g *studyGateway) Generate(ctx context.Context, req llm.Request) (response llm.Response, retErr error) {
@@ -168,11 +213,18 @@ func (g *studyGateway) Generate(ctx context.Context, req llm.Request) (response 
 	}
 	a := studyWireAttempt{ID: id, CellID: cell, ProgrammeReservationID: reservation.LedgerID, Status: "error", RequestBody: g.scrub(string(body)), ReservedNanos: worst, CostNanos: worst}
 	started := time.Now()
+	incidentReason := ""
 	defer func() {
 		a.LatencyMS = time.Since(started).Milliseconds()
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
-		if e := g.cfg.Coordinator.Settle(cleanup, reservation, a.CostNanos); e != nil {
+		var settleErr error
+		if incidentReason != "" {
+			settleErr = g.cfg.Coordinator.Incident(cleanup, reservation, a.CostNanos, incidentReason)
+		} else {
+			settleErr = g.cfg.Coordinator.Settle(cleanup, reservation, a.CostNanos)
+		}
+		if settleErr != nil {
 			g.latch()
 			a.Status = "error"
 			a.ErrorClass = "settlement_failed"
@@ -197,14 +249,10 @@ func (g *studyGateway) Generate(ctx context.Context, req llm.Request) (response 
 	hr.GetBody = nil
 	hr.Header.Set("Content-Type", "application/json")
 	hr.Header.Set("Authorization", "Bearer "+g.cfg.Key)
-	if programme, ok := g.cfg.Coordinator.(interface {
-		MarkSent(context.Context, studyReservation) error
-	}); ok {
-		if err := programme.MarkSent(ctx, reservation); err != nil {
-			a.ErrorClass = "sent_transition_unknown"
-			g.latch()
-			return response, errStudyGateway
-		}
+	if err := g.cfg.Coordinator.MarkSent(ctx, reservation); err != nil {
+		a.ErrorClass = "sent_transition_unknown"
+		g.latch()
+		return response, errStudyGateway
 	}
 	a.Sent = true
 	r, e := g.client.Do(hr)
@@ -214,12 +262,28 @@ func (g *studyGateway) Generate(ctx context.Context, req llm.Request) (response 
 	}
 	defer r.Body.Close()
 	a.HTTPStatus = r.StatusCode
+	if reported := r.Header.Get("X-Litellm-Response-Cost"); reported != "" {
+		value, err := readinessbudget.ParseDecimalNanos(reported, 9)
+		if err != nil || value < 0 {
+			a.ErrorClass = "billing_metadata_invalid"
+			incidentReason = a.ErrorClass
+			g.latch()
+			return response, errStudyGateway
+		}
+		a.ReportedCostNanos = &value
+		if value > worst {
+			a.CostNanos = value
+			a.ErrorClass = "cost_bound_exceeded"
+			incidentReason = a.ErrorClass
+			g.latch()
+			return response, errStudyGateway
+		}
+	}
 	raw, e := io.ReadAll(io.LimitReader(r.Body, (8<<20)+1))
 	if e != nil || len(raw) > 8<<20 {
 		a.ErrorClass = "response_unreadable"
 		return response, errStudyGateway
 	}
-	a.ResponseBody = g.scrub(string(raw))
 	if r.StatusCode/100 != 2 {
 		a.ErrorClass = "provider_http_error"
 		return response, errStudyGateway
@@ -280,30 +344,35 @@ func (g *studyGateway) Generate(ctx context.Context, req llm.Request) (response 
 	}
 	a.InputTokens = out.Usage.Prompt
 	a.OutputTokens = readinessgateway.BilledOutput(out.Usage.Prompt, out.Usage.Completion, out.Usage.Total, out.Usage.Details.Reasoning)
-	if int64(a.InputTokens) > upper || a.OutputTokens > req.MaxOutputTokens {
+	actual, costOK := studyUsageCost(int64(a.InputTokens), int64(a.OutputTokens), g.cfg.InputNanosPerMillion, g.cfg.OutputNanosPerMillion)
+	if a.ReportedCostNanos != nil && *a.ReportedCostNanos > actual {
+		actual = *a.ReportedCostNanos
+	}
+	if !costOK || int64(a.InputTokens) > upper || a.OutputTokens > req.MaxOutputTokens {
 		a.ErrorClass = "token_bound_exceeded"
+		incidentReason = a.ErrorClass
+		if costOK && actual > worst {
+			a.CostNanos = actual
+		}
 		g.latch()
 		return response, errStudyGateway
-	}
-	actual := cost(int64(a.InputTokens), int64(a.OutputTokens))
-	if reported := r.Header.Get("X-Litellm-Response-Cost"); reported != "" {
-		value, err := readinessbudget.ParseDecimalNanos(reported, 9)
-		if err != nil || value < 0 {
-			a.ErrorClass = "billing_metadata_invalid"
-			g.latch()
-			return response, errStudyGateway
-		}
-		a.ReportedCostNanos = &value
-		if value > actual {
-			actual = value
-		}
 	}
 	if actual < 0 || actual > worst {
 		a.ErrorClass = "cost_bound_exceeded"
+		incidentReason = a.ErrorClass
+		if actual > worst {
+			a.CostNanos = actual
+		}
 		g.latch()
 		return response, errStudyGateway
 	}
-	response = llm.Response{Text: g.scrub(out.Choices[0].Message.Content), ModelID: out.Model, RequestedModel: req.Model, Provider: g.Provider(), Usage: llm.Usage{InputTokens: a.InputTokens, OutputTokens: a.OutputTokens, TotalTokens: out.Usage.Total}, FinishReason: out.Choices[0].FinishReason, Latency: time.Since(started)}
+	a.CostNanos = actual
+	capture, captureErr := json.Marshal(out)
+	if captureErr != nil || g.containsOperational(string(capture)) {
+		a.ErrorClass = "operational_data_in_answer"
+		return response, errStudyGateway
+	}
+	response = llm.Response{Text: out.Choices[0].Message.Content, ModelID: out.Model, RequestedModel: req.Model, Provider: g.Provider(), Usage: llm.Usage{InputTokens: a.InputTokens, OutputTokens: a.OutputTokens, TotalTokens: out.Usage.Total}, FinishReason: out.Choices[0].FinishReason, Latency: time.Since(started)}
 	for _, tc := range out.Choices[0].Message.ToolCalls {
 		if !json.Valid([]byte(tc.Function.Arguments)) {
 			a.ErrorClass = "tool_arguments_invalid"
@@ -311,7 +380,7 @@ func (g *studyGateway) Generate(ctx context.Context, req llm.Request) (response 
 		}
 		response.ToolCalls = append(response.ToolCalls, llm.ToolCall{ID: tc.ID, Name: tc.Function.Name, Args: json.RawMessage(g.scrub(tc.Function.Arguments))})
 	}
-	a.CostNanos = actual
+	a.ResponseBody = string(capture)
 	a.Status = "answered"
 	return response, nil
 }

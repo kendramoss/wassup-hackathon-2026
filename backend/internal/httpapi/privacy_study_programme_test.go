@@ -15,11 +15,14 @@ import (
 )
 
 func temporaryProgramme(t *testing.T, authorize bool) (string, string, string, string) {
+	return temporaryProgrammeSpent(t, authorize, "900")
+}
+func temporaryProgrammeSpent(t *testing.T, authorize bool, spent string) (string, string, string, string) {
 	t.Helper()
 	dir := t.TempDir()
 	ledger := filepath.Join(dir, "spend.jsonl")
 	helper := filepath.Join(dir, "helper")
-	if err := os.WriteFile(ledger, []byte("{\"usd\":900,\"note\":\"synthetic prior spending\"}\n"), 0600); err != nil {
+	if err := os.WriteFile(ledger, []byte("{\"usd\":"+spent+",\"note\":\"synthetic prior spending\"}\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	module, err := filepath.Abs("../../../eval/privacy/programme_budget.py")
