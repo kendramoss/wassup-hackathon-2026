@@ -604,3 +604,9 @@
 .biz-year-row.keep .bar { background: var(--ok); }
 .biz-year-row .mono { text-align: right; font-size: 14px; color: var(--ink); }
 .biz-year-row.keep .mono { color: var(--ok); }
+
+/* Chapter 2 (motion A): the parts keep their open-panel size and grow as one
+   picture when the panel closes, like chapter 5, instead of reflowing. */
+.biz-split { width: min(100%, 860px, calc(80vw - 630px)); transform-origin: 50% 50%; transition: transform 600ms cubic-bezier(0.65, 0, 0.35, 1); }
+.side-closed .biz-split { transform: scale(1.18); }
+@media (prefers-reduced-motion: reduce) { .biz-split { transition: none; } }
