@@ -30,6 +30,8 @@ REVIEWED_SOURCES={
  'https://aistudio.google.com/docs/long-decode':'a23174377b3034954a84f4af7be3fe930bb2a75b5da54e7c779b23462d8fbf8a',
  'https://docs.litellm.ai/docs/providers/gemini':'2cea46beccc192ff5c93142b7076fa598f67dcd2b68c601c31583bc4b6db1691'}
 ERROR='privacy study: live admission refused'
+APPROVED_REFERENCE_CONTEXT_SHA256='474ec7548d8c2fe2ae9f9aa6053e6e40837ba37a04a5c76bb9dbe3cb364bce3d'
+_REFERENCE_PATH=re.compile(r'~?/[^\s`\"\x27<>]+')
 
 
 def _module(name):
@@ -59,23 +61,33 @@ class _Connection:
  def __repr__(self):return '<approved gateway connection>'
 
 
+def _approved_reference(rules):
+ try:text=_read(rules).decode()
+ except (OSError,ValueError,UnicodeError):raise ValueError(ERROR) from None
+ references=[]
+ for line in text.splitlines():
+  context=' '.join(_REFERENCE_PATH.sub('<approved-reference>',line).split())
+  if _hash(context.encode())!=APPROVED_REFERENCE_CONTEXT_SHA256:continue
+  paths=_REFERENCE_PATH.findall(line)
+  if len(paths)!=1:raise ValueError(ERROR)
+  references.append(paths[0])
+ if len(references)!=1:raise ValueError(ERROR)
+ return pathlib.Path(references[0].rstrip('.,;:)')).expanduser()
+
+
 def _configuration(rules):
- text=_read(rules).decode();found=[]
- for item in sorted(set(re.findall(r'~?/[^\s`\"\x27<>]+',text))):
-  path=pathlib.Path(item.rstrip('.,;:)')).expanduser()
-  try:raw=_read(path).decode()
-  except (OSError,ValueError,UnicodeError):continue
-  values={}
-  for line in raw.splitlines():
-   match=re.fullmatch(r'\s*(?:export\s+)?(LITELLM_BASE_URL|LITELLM_API_KEY)\s*=\s*(.*?)\s*',line)
-   if not match:continue
-   key,value=match.groups()
-   if key in values:raise ValueError(ERROR)
-   if len(value)>=2 and value[0]==value[-1] and value[0] in '\"\x27':value=value[1:-1]
-   values[key]=value
-  if set(values)=={'LITELLM_BASE_URL','LITELLM_API_KEY'}:found.append(values)
- if len(found)!=1:raise ValueError(ERROR)
- base,key=found[0]['LITELLM_BASE_URL'],found[0]['LITELLM_API_KEY']
+ try:raw=_read(_approved_reference(rules)).decode()
+ except (OSError,ValueError,UnicodeError):raise ValueError(ERROR) from None
+ values={}
+ for line in raw.splitlines():
+  match=re.fullmatch(r'\s*(?:export\s+)?(LITELLM_BASE_URL|LITELLM_API_KEY)\s*=\s*(.*?)\s*',line)
+  if not match:continue
+  key,value=match.groups()
+  if key in values:raise ValueError(ERROR)
+  if len(value)>=2 and value[0]==value[-1] and value[0] in '\"\x27':value=value[1:-1]
+  values[key]=value
+ if set(values)!={'LITELLM_BASE_URL','LITELLM_API_KEY'}:raise ValueError(ERROR)
+ base,key=values['LITELLM_BASE_URL'],values['LITELLM_API_KEY']
  url=urllib.parse.urlsplit(base)
  if url.scheme!='https' or not url.hostname or '.' not in url.hostname or url.hostname=='localhost' or url.username or url.password or url.query or url.fragment or url.path not in ('','/','/v1','/v1/') or url.port not in (None,443):raise ValueError(ERROR)
  if re.fullmatch(r'[0-9.]+',url.hostname) or not re.fullmatch(r'[A-Za-z0-9.-]+',url.hostname):raise ValueError(ERROR)
@@ -144,11 +156,11 @@ def _pricing(profile,metadata,sources,*,now,ends_by):
   item=metadata[name];minimum=('2','10') if name==ALIASES[0] and current<datetime.datetime(2026,12,1,tzinfo=datetime.timezone.utc) else (('4','20') if name==ALIASES[0] else ('.75','3.75'))
   rates=tuple(_decimal(item[k]) for k in ('input_usd_per_million','output_usd_per_million'))
   if any(x<decimal.Decimal(y) for x,y in zip(rates,minimum)):raise ValueError(ERROR)
-  published=('4','20') if name==ALIASES[0] and end>=datetime.datetime(2026,12,1,tzinfo=datetime.timezone.utc) else minimum
-  charge=tuple(max(x,decimal.Decimal(y)) for x,y in zip(rates,published))
+  published_priority=(('7.2','36') if end>=datetime.datetime(2026,12,1,tzinfo=datetime.timezone.utc) else ('3.6','18')) if name==ALIASES[0] else ('1.35','6.75')
   reserve=(decimal.Decimal('7.2'),decimal.Decimal('36'))
   observed=tuple(_decimal(item[k]) for k in ('observed_upper_input_usd_per_million','observed_upper_output_usd_per_million'))
-  if any(x>y for x,y in zip(charge,reserve)) or any(x>y for x,y in zip(observed,reserve)):raise ValueError(ERROR)
+  charge=tuple(max(base,upper,decimal.Decimal(published)) for base,upper,published in zip(rates,observed,published_priority))
+  if any(x>y for x,y in zip(charge,reserve)):raise ValueError(ERROR)
   charges[name]=dict(zip(('input_usd_per_million','output_usd_per_million'),map(lambda x:format(x.normalize(),'f'),charge)))
   floors[name]={'input_usd_per_million':'7.2','output_usd_per_million':'36'}
   source='https://aistudio.google.com/docs/models/'+name
@@ -158,6 +170,7 @@ def _pricing(profile,metadata,sources,*,now,ends_by):
    'verified_at':now,'valid_until':ends_by,'price_basis':'worst_applicable_tier','public_source_sha256':sources['https://aistudio.google.com/docs/pricing'],'gateway_metadata_sha256':meta_hash}
  forecast=a.profile_plan_forecast(profile,proofs,floors,charges,now=now,ends_by=ends_by)
  return {'proofs':proofs,'floors':floors,'charge_rates':charges,'forecast':forecast,'metadata_sha256':meta_hash,'public_sources':dict(sources),
+  'charge_estimate_basis':'maximum_unexcluded_observed_and_reviewed_published_tiers_over_run_window',
   'contract_assumptions':['documented_single_upstream_model_call','gateway_internal_retries_and_continuations_not_attested','no_adapter_continuation_or_streaming','contract_violation_records_known_charge_and_shared_halt']}
 
 

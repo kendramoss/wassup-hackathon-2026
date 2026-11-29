@@ -16,7 +16,10 @@ a=importlib.util.module_from_spec(spec);spec.loader.exec_module(a)
 
 class LiveAdmissionTests(unittest.TestCase):
  def module(self):
-  try:return a._sibling('live_admission')
+  try:
+   result=a._sibling('live_admission')
+   result.APPROVED_REFERENCE_CONTEXT_SHA256=result._hash(b'Approved study gateway configuration: `<approved-reference>`')
+   return result
   except FileNotFoundError:
    try:a.authorize_live({'phase':'dev','verified_fixture_authority':'not_a_boolean_admission'})
    except ValueError:self.fail('valid authority path is still an unconditional refusal')
@@ -34,8 +37,8 @@ class LiveAdmissionTests(unittest.TestCase):
   m=self.module();meta=m._metadata(self.metadata());profile=json.loads((HERE/'live-profile.json').read_bytes())
   sources={u:h for u,h in m.REVIEWED_SOURCES.items()}
   result=m._pricing(profile,meta,sources,now='2026-11-30T00:00:00Z',ends_by='2026-12-01T12:00:00Z')
-  self.assertEqual(result['charge_rates']['gemini-4-argon']['input_usd_per_million'],'4')
-  self.assertEqual(result['charge_rates']['gemini-3.8-flash']['input_usd_per_million'],'0.75')
+  self.assertEqual(result['charge_rates']['gemini-4-argon']['input_usd_per_million'],'7.2')
+  self.assertEqual(result['charge_rates']['gemini-3.8-flash']['input_usd_per_million'],'1.35')
   self.assertEqual(result['forecast']['whole_plan_raw_attempts'],33624)
   self.assertEqual(result['forecast']['budget_status'],'UNRESERVED_NOT_AUTHORIZED')
   for patch in [dict(sources,**{next(iter(sources)):'0'*64}),{}]:
@@ -62,7 +65,7 @@ class LiveAdmissionTests(unittest.TestCase):
   m=self.module()
   with tempfile.TemporaryDirectory() as d:
    root=pathlib.Path(d);env=root/'synthetic.env';env.write_text('LITELLM_BASE_URL="https://approved-fixture.example.invalid/v1"\nLITELLM_API_KEY="synthetic-fixture-key"\n');env.chmod(0o600)
-   rules=root/'review-followup-RULES.md';rules.write_text('creator-service approved reference `'+str(env)+'`')
+   rules=root/'review-followup-RULES.md';rules.write_text('Approved study gateway configuration: `'+str(env)+'`')
    got=m._configuration(rules)
    self.assertEqual(got.base,'https://approved-fixture.example.invalid')
    self.assertNotIn('synthetic-fixture-key',repr(got))
@@ -93,7 +96,7 @@ class LiveAdmissionTests(unittest.TestCase):
   auth={'schema_version':1,'calls_authorized':True,'programme_id':status['programme_id'],'ceiling_usd':'1000','reviewed_coordinator_sha256':a.sha256(module.read_bytes()),'review_receipt_sha256':'a'*64}
   p=pathlib.Path(str(ledger)+'.authorization.json');p.write_text(json.dumps(auth));p.chmod(0o600)
   env=base/'synthetic.env';env.write_text('LITELLM_BASE_URL=https://example.invalid\nLITELLM_API_KEY=synthetic-fixture-key\n');env.chmod(0o600)
-  (base/'review-followup-RULES.md').write_text('creator-service approved reference `'+str(env)+'`')
+  (base/'review-followup-RULES.md').write_text('Approved study gateway configuration: `'+str(env)+'`')
   def git(*args):return subprocess.check_output(['git','-C',str(root),*args],stderr=subprocess.DEVNULL,text=True).strip()
   git('init','-q');git('config','user.name','Synthetic Fixture');git('config','user.email','fixture@example.invalid');git('add','.');git('commit','-qm','synthetic frozen source')
   sha=git('rev-parse','HEAD');now=datetime.datetime.now(datetime.timezone.utc)
