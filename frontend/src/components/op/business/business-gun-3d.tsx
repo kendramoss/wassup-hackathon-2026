@@ -41,8 +41,6 @@ export function BusinessGun3D({ after }: { after: boolean }) {
 
       const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
       renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-      renderer.shadowMap.enabled = true;
-      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.domElement.className = "biz-gun3d-canvas";
@@ -62,20 +60,10 @@ export function BusinessGun3D({ after }: { after: boolean }) {
       scene.add(new THREE.HemisphereLight(0xffffff, 0xc9d6ea, 1.5));
       const key = new THREE.DirectionalLight(0xffffff, 2.4);
       key.position.set(1.2, 9, 2);
-      key.castShadow = true;
-      key.shadow.mapSize.set(2048, 2048);
-      Object.assign(key.shadow.camera, { left: -5, right: 5, top: 5, bottom: -5 });
-      key.shadow.radius = 8;
-      key.shadow.bias = -0.0005;
       scene.add(key);
       const rim = new THREE.DirectionalLight(0xdfe8ff, 1.0);
       rim.position.set(-5, 2, -4);
       scene.add(rim);
-      const ground = new THREE.Mesh(new THREE.PlaneGeometry(30, 30), new THREE.ShadowMaterial({ opacity: 0.13 }));
-      ground.rotation.x = -Math.PI / 2;
-      ground.position.y = -2.5;
-      ground.receiveShadow = true;
-      scene.add(ground);
 
       const std = (color: number, o: object = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.5, metalness: 0.05, ...o });
       const gun = new THREE.Group();
@@ -85,8 +73,7 @@ export function BusinessGun3D({ after }: { after: boolean }) {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const add = (k: string, geo: any, mat: InstanceType<typeof THREE.Material>, shadow = true) => {
         const m = new THREE.Mesh(geo, mat);
-        m.castShadow = shadow;
-        m.receiveShadow = true;
+        void shadow;
         groups[k].add(m);
         return m;
       };
@@ -180,9 +167,8 @@ export function BusinessGun3D({ after }: { after: boolean }) {
           t.box.style.transform = `translate(${lx}px, ${ly}px) ${left ? "translate(-100%, -50%)" : "translate(0, -50%)"}`;
         }
       };
-      // Fit the camera so the whole gun and its shadow stay inside the box
-      // from any angle: a sphere around the gun plus where its shadow falls.
-      const dir = key.position.clone().normalize();
+      // Fit the camera so the whole gun stays inside the box from any angle:
+      // a sphere around the gun's real shape.
       const pts: InstanceType<typeof THREE.Vector3>[] = [];
       gun.updateMatrixWorld(true);
       gun.traverse((o) => {
@@ -192,8 +178,6 @@ export function BusinessGun3D({ after }: { after: boolean }) {
         for (let i = 0; i < pos.count; i += step) {
           const p = new THREE.Vector3(pos.getX(i), pos.getY(i), pos.getZ(i)).applyMatrix4(o.matrixWorld);
           pts.push(p);
-          const t = (p.y - ground.position.y) / dir.y;
-          pts.push(new THREE.Vector3(p.x - dir.x * t, ground.position.y, p.z - dir.z * t));
         }
       });
       const sphere = new THREE.Sphere().setFromPoints(pts);
@@ -204,8 +188,8 @@ export function BusinessGun3D({ after }: { after: boolean }) {
         if (!w || !h) return;
         renderer.setSize(w, h, false);
         cam.aspect = w / h;
-        // Turns freely in every direction, so fit the sphere around the gun
-        // and its shadow: nothing leaves the frame from any angle.
+        // Turns freely in every direction, so fit the sphere around the gun:
+        // nothing leaves the frame from any angle.
         const vFov = THREE.MathUtils.degToRad(cam.fov) / 2;
         const hFov = Math.atan(Math.tan(vFov) * cam.aspect);
         const dist = sphere.radius / Math.sin(Math.min(vFov, hFov));
