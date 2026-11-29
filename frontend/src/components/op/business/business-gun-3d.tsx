@@ -185,10 +185,13 @@ export function BusinessGun3D({ after, showLabels = true, compact = false, onTog
       let cw = 0, ch = 0;
       const place = () => {
         const w = el.clientWidth, h = el.clientHeight;
-        const ox = (w - cw) / 2, oy = (h - ch) / 2;
+        // Anchor the labels to where the gun is drawn right now (the canvas may
+        // be mid-glide, moved and scaled); the labels themselves never scale.
+        const cr = renderer.domElement.getBoundingClientRect(), sr = el.getBoundingClientRect();
+        const ox = cr.left - sr.left, oy = cr.top - sr.top, vw = cr.width || cw, vh = cr.height || ch;
         for (const t of tags) {
           vec.set(...t.p.anchor).project(cam);
-          const sx = ox + ((vec.x + 1) / 2) * cw, sy = oy + ((1 - vec.y) / 2) * ch;
+          const sx = ox + ((vec.x + 1) / 2) * vw, sy = oy + ((1 - vec.y) / 2) * vh;
           const left = t.p.offset[0] < 0;
           const lx = Math.max(left ? 175 : 8, Math.min(sx + t.p.offset[0], w - (left ? 8 : 175)));
           const ly = Math.max(30, Math.min(sy + t.p.offset[1], h - 30));

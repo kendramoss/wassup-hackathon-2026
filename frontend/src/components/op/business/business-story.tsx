@@ -21,6 +21,21 @@ export function BusinessStory() {
   const [active, setActive] = useState(0);
   const [sideOpen, setSideOpen] = useState(true);
   const [sideMoved, setSideMoved] = useState(false);
+
+  // "[" opens and closes the side panel (not while typing in a field).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "[" || e.ctrlKey || e.metaKey || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      e.preventDefault();
+      window.dispatchEvent(new Event("biz-before-layout"));
+      setSideMoved(true);
+      setSideOpen((o) => !o);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   // Both "Open the heat gun example" links go straight to the pinned case's
   // plan tour, as on the landing (#892).
   const { tour } = useDemoLinks();
@@ -49,6 +64,8 @@ export function BusinessStory() {
           aria-expanded={sideOpen}
           aria-controls="biz-side"
           aria-label={sideOpen ? "Hide the side panel" : "Show the side panel"}
+          aria-keyshortcuts="["
+          title={sideOpen ? "Hide the side panel  [" : "Show the side panel  ["}
           onClick={() => {
             window.dispatchEvent(new Event("biz-before-layout"));
             setSideMoved(true);
