@@ -336,7 +336,7 @@
 /* As placed on the free-layout canvas: the model box spans most of the
    chapter and sits behind the text and the buttons. */
 #ch1 .biz-text { position: relative; z-index: 2; }
-#ch1 .biz-visual { position: absolute; z-index: 1; left: 24.7%; top: 6.2%; width: 69.1%; height: 81.6%; }
+#ch1 .biz-visual { grid-column: auto; grid-row: auto; position: absolute; z-index: 1; left: 24.7%; top: 6.2%; width: 69.1%; height: 81.6%; }
 #ch1 .biz-gun3d { aspect-ratio: auto; width: 100%; height: 100%; max-height: none; }
 
 /* Side panel accuracy: an accordion, "Accuracy 96% >"; the % grows when open */
