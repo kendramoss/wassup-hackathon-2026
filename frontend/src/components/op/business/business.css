@@ -304,3 +304,12 @@
   .biz-check .biz-skel .sk { animation: biz-pulse 1.2s ease-in-out infinite alternate; }
 }
 @keyframes biz-pulse { from { opacity: 1; } to { opacity: 0.55; } }
+
+/* Chapters 1 and 3: the 3D heat gun (business-gun-3d.tsx) */
+.biz-gun3d { position: relative; width: 100%; aspect-ratio: 5 / 4; max-height: 62vh; }
+.biz-gun3d-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; outline: none; }
+@media (pointer: fine) { .biz-gun3d-canvas { cursor: grab; } .biz-gun3d-canvas:active { cursor: grabbing; } }
+.biz-gun3d-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.biz-gun3d-label { position: absolute; left: 0; top: 0; pointer-events: none; background: var(--sheet); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px 7px; font-size: 12px; color: var(--dim); white-space: nowrap; box-shadow: 0 1px 2px var(--hair-soft); }
+.biz-gun3d-label b { display: block; font-weight: 500; font-size: 13px; color: var(--ink); margin-bottom: 3px; }
+.biz-gun3d-label .biz-tag { margin-right: 6px; padding: 1px 6px; font-size: 11px; }

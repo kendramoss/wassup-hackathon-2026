@@ -1,0 +1,271 @@
+"use client";
+
+// The heat gun as a real 3D model for the business story (chapters 1 and 3):
+// a see-through housing with the parts inside, each labelled with where it is
+// made. Drag to turn it (fine pointers only, so phones keep scrolling).
+// Before: motor and fan, circuit board, switch and power cord from China;
+// housing and final assembly in Thailand. After: every part in Thailand.
+import { useEffect, useRef } from "react";
+
+type Part = { k: string; label: string; anchor: [number, number, number]; offset: [number, number] };
+
+const PARTS: Part[] = [
+  { k: "motor", label: "Motor and fan", anchor: [-1.0, 0.34, 0], offset: [-30, -120] },
+  { k: "pcb", label: "Circuit board", anchor: [-0.74, -0.7, 0.17], offset: [-50, 120] },
+  { k: "switch", label: "Switch", anchor: [-0.28, -0.6, 0.1], offset: [150, 30] },
+  { k: "cord", label: "Power cord", anchor: [0.6, -2.45, 1.17], offset: [150, -20] },
+  { k: "housing", label: "Housing", anchor: [0.7, 0.55, 0.1], offset: [60, -90] },
+];
+
+export function BusinessGun3D({ after }: { after: boolean }) {
+  const stage = useRef<HTMLDivElement>(null);
+  const lines = useRef<SVGSVGElement>(null);
+  const labels = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = stage.current, svg = lines.current, lab = labels.current;
+    if (!el || !svg || !lab) return;
+    let stop = false, raf = 0;
+    let cleanup = () => {};
+
+    (async () => {
+      const THREE = await import("three");
+      const { OrbitControls } = await import("three/addons/controls/OrbitControls.js");
+      const { RoundedBoxGeometry } = await import("three/addons/geometries/RoundedBoxGeometry.js");
+      if (stop) return;
+      const css = getComputedStyle(el);
+      const v = (n: string) => css.getPropertyValue(n).trim();
+      const dim = v("--dim") || "#47566f", fail = v("--fail") || "#a3201f", ok = v("--ok") || "#1d4fc4";
+      const font = css.fontFamily;
+      const partCol = after ? 0x4f7fe0 : 0xcf4a43, partCol2 = after ? 0x2f5fc8 : 0xa8322c;
+
+      const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.domElement.className = "biz-gun3d-canvas";
+      el.prepend(renderer.domElement);
+
+      const scene = new THREE.Scene();
+      const cam = new THREE.PerspectiveCamera(26, 1, 0.1, 100);
+      cam.position.set(3.5, 2.1, 11.2);
+      const ctl = new OrbitControls(cam, renderer.domElement);
+      ctl.target.set(0.15, -0.55, 0);
+      ctl.enableZoom = false;
+      ctl.enablePan = false;
+      ctl.enableDamping = true;
+      ctl.minPolarAngle = Math.acos(2.1 / Math.hypot(3.5, 2.1, 11.2)) - 0.15;
+      ctl.maxPolarAngle = Math.acos(2.1 / Math.hypot(3.5, 2.1, 11.2)) + 0.15;
+      ctl.minAzimuthAngle = -0.6 + Math.atan2(3.5, 11.2);
+      ctl.maxAzimuthAngle = 0.6 + Math.atan2(3.5, 11.2);
+      ctl.enabled = window.matchMedia("(pointer: fine)").matches;
+      if (!ctl.enabled) renderer.domElement.style.touchAction = "auto";
+
+      scene.add(new THREE.HemisphereLight(0xffffff, 0xc9d6ea, 1.5));
+      const key = new THREE.DirectionalLight(0xffffff, 2.4);
+      key.position.set(3, 7, 5);
+      key.castShadow = true;
+      key.shadow.mapSize.set(2048, 2048);
+      Object.assign(key.shadow.camera, { left: -5, right: 5, top: 5, bottom: -5 });
+      key.shadow.radius = 8;
+      key.shadow.bias = -0.0005;
+      scene.add(key);
+      const rim = new THREE.DirectionalLight(0xdfe8ff, 1.0);
+      rim.position.set(-5, 2, -4);
+      scene.add(rim);
+      const ground = new THREE.Mesh(new THREE.PlaneGeometry(30, 30), new THREE.ShadowMaterial({ opacity: 0.13 }));
+      ground.rotation.x = -Math.PI / 2;
+      ground.position.y = -2.5;
+      ground.receiveShadow = true;
+      scene.add(ground);
+
+      const std = (color: number, o: object = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.5, metalness: 0.05, ...o });
+      const gun = new THREE.Group();
+      scene.add(gun);
+      const groups: Record<string, InstanceType<typeof THREE.Group>> = {};
+      for (const p of PARTS) { groups[p.k] = new THREE.Group(); gun.add(groups[p.k]); }
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const add = (k: string, geo: any, mat: InstanceType<typeof THREE.Material>, shadow = true) => {
+        const m = new THREE.Mesh(geo, mat);
+        m.castShadow = shadow;
+        m.receiveShadow = true;
+        groups[k].add(m);
+        return m;
+      };
+
+      // Housing: see-through, outlined.
+      const shell = new THREE.MeshPhysicalMaterial({ color: 0xdfe8fb, transparent: true, opacity: 0.2, roughness: 0.08, metalness: 0, depthWrite: false, side: THREE.DoubleSide });
+      const prof: [number, number][] = [[0.001, -1.75], [0.4, -1.75], [0.5, -1.66], [0.56, -1.45], [0.56, 0.62], [0.5, 0.86], [0.35, 0.98], [0.33, 2.02], [0.3, 2.05], [0.001, 2.05]];
+      const grip = new THREE.Shape();
+      grip.moveTo(-1.0, -0.2); grip.lineTo(-1.28, -1.85); grip.lineTo(-0.62, -1.85); grip.lineTo(-0.36, -0.2); grip.closePath();
+      for (const g of [
+        new THREE.LatheGeometry(prof.map(([r, x]) => new THREE.Vector2(r, x)), 96).rotateZ(-Math.PI / 2),
+        new THREE.ExtrudeGeometry(grip, { depth: 0.44, bevelEnabled: true, bevelThickness: 0.06, bevelSize: 0.06, bevelSegments: 4, curveSegments: 12 }).translate(0, 0, -0.22),
+        new RoundedBoxGeometry(1.0, 0.16, 0.78, 4, 0.06).translate(-0.95, -1.93, 0),
+      ]) {
+        add("housing", g, shell, false);
+        groups.housing.add(new THREE.LineSegments(new THREE.EdgesGeometry(g, 28), new THREE.LineBasicMaterial({ color: 0x1d4fc4, transparent: true, opacity: 0.55 })));
+      }
+      for (let i = 0; i < 4; i++) add("housing", new THREE.TorusGeometry(0.545, 0.012, 8, 96).rotateY(Math.PI / 2).translate(-1.6 + i * 0.07, 0, 0), std(0x9fb4d8));
+
+      // Rating plate.
+      const cv = document.createElement("canvas");
+      cv.width = 1024; cv.height = 368;
+      const x = cv.getContext("2d");
+      const drawPlate = () => {
+        if (!x) return;
+        const plate = after ? ok : fail;
+        x.fillStyle = "#ffffff"; x.fillRect(0, 0, 1024, 368);
+        x.strokeStyle = plate; x.lineWidth = 12; x.strokeRect(6, 6, 1012, 356);
+        x.fillStyle = dim; x.font = `500 52px ${font}`; x.fillText("HEAT GUN · 12.5 A · 120 V", 48, 96);
+        x.fillStyle = plate; x.font = `600 ${after ? 92 : 110}px ${font}`; x.fillText(after ? "MADE IN THAILAND" : "MADE IN CHINA", 44, 236);
+        x.fillStyle = dim; x.font = `400 42px ${font}`; x.fillText("PUT TOGETHER IN THAILAND", 48, 318);
+      };
+      drawPlate();
+      const tex = new THREE.CanvasTexture(cv);
+      // Redraw once the page font has loaded, so the plate uses it.
+      void document.fonts.ready.then(() => { drawPlate(); tex.needsUpdate = true; });
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 8;
+      add("housing", new THREE.PlaneGeometry(1.3, 0.47), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.35 }), false).position.set(-0.3, 0.06, 0.585);
+
+      // Parts inside.
+      const part = std(partCol), part2 = std(partCol2, { roughness: 0.4 });
+      add("motor", new THREE.CylinderGeometry(0.34, 0.34, 0.55, 64).rotateZ(Math.PI / 2).translate(-1.0, 0, 0), part);
+      add("motor", new THREE.CylinderGeometry(0.06, 0.06, 0.4, 16).rotateZ(Math.PI / 2).translate(-1.4, 0, 0), part2);
+      add("motor", new THREE.CylinderGeometry(0.1, 0.1, 0.12, 32).rotateZ(Math.PI / 2).translate(-1.48, 0, 0), part2);
+      for (let i = 0; i < 9; i++) add("motor", new THREE.BoxGeometry(0.025, 0.3, 0.13).translate(0, 0.2, 0).rotateY(0.5).rotateX((i / 9) * Math.PI * 2).translate(-1.48, 0, 0), part);
+      add("pcb", new THREE.BoxGeometry(0.05, 0.78, 0.34).rotateZ(-0.17).translate(-0.76, -0.78, 0), part);
+      for (const [y, h] of [[-0.5, 0.14], [-0.75, 0.22], [-1.02, 0.12]]) add("pcb", new THREE.BoxGeometry(0.09, h, 0.16).rotateZ(-0.17).translate(-0.7 + (y + 0.78) * 0.17, y, 0), part2);
+      add("switch", new RoundedBoxGeometry(0.17, 0.36, 0.2, 3, 0.05).rotateZ(-0.17).translate(-0.33, -0.62, 0), part);
+      const cord = new THREE.CatmullRomCurve3(([[-1.45, -1.93, 0], [-1.75, -2.05, 0], [-1.85, -2.43, 0.35], [-1.0, -2.45, 1.05], [0.4, -2.45, 1.2], [1.5, -2.45, 0.9]] as const).map((p) => new THREE.Vector3(...p)));
+      add("cord", new THREE.TubeGeometry(cord, 200, 0.045, 12), part);
+      add("cord", new THREE.CylinderGeometry(0.07, 0.1, 0.28, 24).rotateZ(Math.PI / 2).translate(-1.55, -1.93, 0), part2);
+      add("cord", new RoundedBoxGeometry(0.32, 0.18, 0.24, 3, 0.04).translate(1.62, -2.41, 0.86), part2);
+
+      // Labels: built once, moved every frame.
+      const NS = "http://www.w3.org/2000/svg";
+      const tags = PARTS.map((p) => {
+        const th = after || p.k === "housing";
+        const col = th ? ok : fail;
+        const line = document.createElementNS(NS, "line");
+        line.setAttribute("stroke", col);
+        line.setAttribute("stroke-width", "1");
+        const dot = document.createElementNS(NS, "circle");
+        dot.setAttribute("r", "3.5");
+        dot.setAttribute("fill", col);
+        svg.append(line, dot);
+        const box = document.createElement("div");
+        box.className = "biz-gun3d-label";
+        const name = document.createElement("b");
+        name.textContent = p.label;
+        const tag = document.createElement("span");
+        tag.className = `biz-tag ${th ? "th" : "cn"}`;
+        tag.textContent = th ? "TH" : "CN";
+        box.append(name, tag, document.createTextNode(th ? "Made in Thailand" : "Made in China"));
+        lab.append(box);
+        return { p, line, dot, box };
+      });
+
+      const vec = new THREE.Vector3();
+      const place = () => {
+        const w = el.clientWidth, h = el.clientHeight;
+        for (const t of tags) {
+          vec.set(...t.p.anchor).project(cam);
+          const sx = ((vec.x + 1) / 2) * w, sy = ((1 - vec.y) / 2) * h;
+          const left = t.p.offset[0] < 0;
+          const lx = Math.max(left ? 175 : 8, Math.min(sx + t.p.offset[0], w - (left ? 8 : 175)));
+          const ly = Math.max(30, Math.min(sy + t.p.offset[1], h - 30));
+          t.line.setAttribute("x1", `${sx}`); t.line.setAttribute("y1", `${sy}`);
+          t.line.setAttribute("x2", `${lx}`); t.line.setAttribute("y2", `${ly}`);
+          t.dot.setAttribute("cx", `${sx}`); t.dot.setAttribute("cy", `${sy}`);
+          t.box.style.transform = `translate(${lx}px, ${ly}px) ${left ? "translate(-100%, -50%)" : "translate(0, -50%)"}`;
+        }
+      };
+      // Fit the camera so the whole gun and its shadow stay inside the box
+      // from any angle: a sphere around the gun plus where its shadow falls.
+      const box = new THREE.Box3().setFromObject(gun);
+      const dir = key.position.clone().normalize();
+      const pts: InstanceType<typeof THREE.Vector3>[] = [];
+      for (const xx of [box.min.x, box.max.x]) for (const yy of [box.min.y, box.max.y]) for (const zz of [box.min.z, box.max.z]) {
+        const p = new THREE.Vector3(xx, yy, zz);
+        pts.push(p);
+        const t = (p.y - ground.position.y) / dir.y;
+        pts.push(new THREE.Vector3(p.x - dir.x * t, ground.position.y, p.z - dir.z * t));
+      }
+      const sphere = new THREE.Sphere().setFromPoints(pts);
+      sphere.radius *= 1.04;
+      ctl.target.copy(sphere.center);
+      const resize = () => {
+        const w = el.clientWidth, h = el.clientHeight;
+        if (!w || !h) return;
+        renderer.setSize(w, h, false);
+        cam.aspect = w / h;
+        // Closest distance at which every point (gun and shadow) stays inside
+        // the frame, checked at the default view and both turn limits.
+        const dir0 = cam.position.clone().sub(ctl.target).normalize();
+        const fits = (d: number) => [-0.6, 0, 0.6].every((az) => {
+          cam.position.copy(ctl.target).add(dir0.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), az).multiplyScalar(d));
+          cam.lookAt(ctl.target); cam.updateMatrixWorld(); cam.updateProjectionMatrix();
+          return pts.every((q) => { const n = q.clone().project(cam); return Math.abs(n.x) < 0.94 && Math.abs(n.y) < 0.94; });
+        });
+        let lo = sphere.radius, hi = sphere.radius * 8;
+        for (let i = 0; i < 24; i++) { const mid = (lo + hi) / 2; if (fits(mid)) hi = mid; else lo = mid; }
+        const dist = hi;
+        cam.position.copy(ctl.target).add(dir0.multiplyScalar(dist));
+        cam.near = Math.max(0.1, dist - sphere.radius * 2);
+        cam.far = dist + sphere.radius * 2;
+        cam.updateProjectionMatrix();
+      };
+      const ro = new ResizeObserver(resize);
+      ro.observe(el);
+      resize();
+      const tick = () => {
+        ctl.update();
+        renderer.render(scene, cam);
+        place();
+        raf = requestAnimationFrame(tick);
+      };
+      tick();
+
+      cleanup = () => {
+        cancelAnimationFrame(raf);
+        ro.disconnect();
+        ctl.dispose();
+        scene.traverse((o) => {
+          const m = o as unknown as { geometry?: { dispose(): void }; material?: { dispose(): void } };
+          m.geometry?.dispose();
+          m.material?.dispose();
+        });
+        tex.dispose();
+        renderer.dispose();
+        renderer.domElement.remove();
+        svg.replaceChildren();
+        lab.replaceChildren();
+      };
+    })().catch((e) => console.error("[gun3d]", e));
+
+    return () => {
+      stop = true;
+      cleanup();
+    };
+  }, [after]);
+
+  return (
+    <div
+      ref={stage}
+      className="biz-gun3d"
+      role="img"
+      aria-label={
+        after
+          ? "3D heat gun. Every part is made in Thailand, and its rating plate reads Made in Thailand"
+          : "3D heat gun. Motor and fan, circuit board, switch and power cord are made in China. The housing is made in Thailand, where it is put together. Its rating plate reads Made in China"
+      }
+    >
+      <svg ref={lines} className="biz-gun3d-lines" aria-hidden="true" />
+      <div ref={labels} aria-hidden="true" />
+    </div>
+  );
+}

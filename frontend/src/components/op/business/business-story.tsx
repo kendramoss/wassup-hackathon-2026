@@ -8,6 +8,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { BusinessBar } from "./business-bar";
+import { BusinessGun3D } from "./business-gun-3d";
 import { useDemoLinks } from "../demo-links";
 import "./business.css";
 
@@ -71,7 +72,7 @@ export function BusinessStory() {
               <Actions next="Next: the main parts" secondary={<Link href={tour} className="biz-link">Open the heat gun example</Link>} />
             </Text>
             <figure className="biz-visual" style={{ margin: 0 }}>
-              <HeatGun after={false} />
+              <BusinessGun3D after={false} />
               <figcaption className="biz-figcap">
                 <span>Put together in Thailand</span>
                 <span>
@@ -114,7 +115,7 @@ export function BusinessStory() {
               <Actions next="Next: the savings" />
             </Text>
             <figure className="biz-visual" style={{ margin: 0 }}>
-              <HeatGun after />
+              <BusinessGun3D after />
               <figcaption className="biz-figcap">
                 <span>After the change</span>
                 <span>
@@ -347,60 +348,6 @@ const parts: { name: string; home?: boolean; icon: ReactNode }[] = [
   { name: "Housing", home: true, icon: <><path d="M14 48 a12 12 0 0 1 12 -12 h56 v48 h-56 a12 12 0 0 1 -12 -12z" /><path d="M82 46 h22 v28 h-22" /><path d="M40 84 l-8 26 h18 l8 -26" /></> },
   { name: "Final assembly", home: true, icon: <><path d="M30 90 l40 -40" /><path d="M66 46 l12 -12 l8 8 l-12 12z" /><path d="M24 96 l8 -8 l6 6 l-8 8z" /></> },
 ];
-
-// The heat gun as a blueprint, with its steel rating plate. Before the move
-// four parts are tagged CN and the plate reads China; after, all read TH.
-function HeatGun({ after }: { after: boolean }) {
-  const c = after ? "var(--ok)" : "var(--fail)";
-  const tag = (x: number, y: number, home = false) => {
-    const th = after || home;
-    return (
-      <g>
-        <rect x={x} y={y} width="26" height="16" rx="4" fill={th ? "var(--ok-wash)" : "var(--fail-wash)"} />
-        <text x={x + 13} y={y + 12} textAnchor="middle" fill={th ? "var(--ok)" : "var(--fail)"}>{th ? "TH" : "CN"}</text>
-      </g>
-    );
-  };
-  return (
-    <svg viewBox="0 0 560 400" width="100%" role="img" aria-label={after ? "Heat gun blueprint. Its rating plate reads Made in Thailand and every part is tagged TH" : "Heat gun blueprint. Its rating plate reads Made in China; motor, circuit board, switch and cord are tagged CN, the housing TH"}>
-      <defs>
-        <linearGradient id={`steel-${after ? "b" : "a"}`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#f6f8fb" />
-          <stop offset="1" stopColor="#cfd8e4" />
-        </linearGradient>
-      </defs>
-      <g fill="var(--sheet)" stroke="var(--ink)" strokeWidth="1.5" strokeLinejoin="round">
-        <path d="M40 110 h300 a16 16 0 0 1 16 16 v108 a16 16 0 0 1 -16 16 h-300 a16 16 0 0 1 -16 -16 v-108 a16 16 0 0 1 16 -16z" />
-        <path d="M356 140 h120 v80 h-120z" />
-        <path d="M476 150 h40 v60 h-40z" />
-        <path d="M150 250 l-28 120 h76 l28 -120z" />
-      </g>
-      <g fill="none" stroke="var(--guide)" strokeWidth="1" strokeDasharray="4 4">
-        <circle cx="88" cy="180" r="40" />
-        <path d="M170 262 h28 v22 h-28z" />
-      </g>
-      <g transform="translate(160 128) rotate(-2)">
-        <rect width="168" height="96" rx="6" fill={`url(#steel-${after ? "b" : "a"})`} stroke="var(--edge)" strokeWidth="1" />
-        {[[10, 10], [158, 10], [10, 86], [158, 86]].map(([x, y]) => <circle key={`${x}${y}`} cx={x} cy={y} r="2.5" fill="var(--edge)" />)}
-        <text x="20" y="30" fontFamily="var(--font-paper-mono), monospace" fontSize="11" fill="var(--dim)">HEAT GUN · 12.5 A</text>
-        <rect x="18" y="44" width="132" height="34" rx="4" fill="none" stroke={c} strokeWidth="2" />
-        <text x="84" y="66" textAnchor="middle" fontFamily="var(--font-paper-mono), monospace" fontSize={after ? 12.5 : 14} fontWeight="500" fill={c} letterSpacing="1">{after ? "MADE IN THAILAND" : "MADE IN CHINA"}</text>
-      </g>
-      <g fontFamily="var(--font-paper-mono), monospace" fontSize="11" fill="var(--dim)">
-        <path d="M88 140 V60 H60" fill="none" stroke="var(--guide)" />
-        <text x="24" y="54">motor-fan</text>{tag(94, 44)}
-        <path d="M300 128 V60 H330" fill="none" stroke="var(--guide)" />
-        <text x="334" y="54">circuit board</text>{tag(430, 44)}
-        <path d="M198 273 H300" fill="none" stroke="var(--guide)" />
-        <text x="306" y="277">switch</text>{tag(356, 266)}
-        <path d="M136 370 H60" fill="none" stroke="var(--guide)" />
-        <text x="18" y="392">cord</text>{tag(54, 380)}
-        <path d="M420 220 V320 H450" fill="none" stroke="var(--guide)" />
-        <text x="454" y="324">housing</text>{tag(510, 313, true)}
-      </g>
-    </svg>
-  );
-}
 
 // Duty drawn like a dimension on a drawing: 0 to 50%, y = 520 − pct × 9.2.
 function DutyRuler() {
