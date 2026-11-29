@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -79,7 +80,9 @@ func nativeStudyPreparation(t *testing.T, row studySupplemental) ([]byte, media.
 		if err == nil {
 			entry.prepared, entry.err = ocr.Prepare(context.Background(), []media.Input{{Info: info, Data: original}})
 		}
-		studyNativeCache.entries[row.SourceSHA] = entry
+		if entry.err == nil {
+			studyNativeCache.entries[row.SourceSHA] = entry
+		}
 	}
 	prepared := entry.prepared
 	prepared.Pages = append([]media.PageStats(nil), prepared.Pages...)
@@ -96,6 +99,9 @@ func runStudyMediaSupplement(t *testing.T, row studySupplemental, mode string, r
 		if errors.As(err, &preparationError) {
 			result.HTTPStatus = preparationError.PublicStatus()
 			result.Outcome = "blocked_unreadable"
+			if preparationError.Code == media.CodeUnavailable {
+				result.Outcome = "blocked_unavailable"
+			}
 			result.API["error_code"] = preparationError.PublicCode()
 		}
 		return result, errStudyWorkflow
@@ -105,7 +111,23 @@ func runStudyMediaSupplement(t *testing.T, row studySupplemental, mode string, r
 	result.API["native_pages"] = prepared.Pages
 	result.API["native_engine"] = prepared.Engine
 	result.Stages = append(result.Stages, "actual-native-ocr")
-	facts := sourceMediaFacts(prepared)
+	facts, modeReceipt, err := studyModeFacts(mode, sourceMediaFacts(prepared))
+	if err != nil {
+		return result, err
+	}
+	result.ModeInput = modeReceipt
+	modeText, _, err := studyModeFacts(mode, prepared.Text)
+	if err != nil {
+		return result, err
+	}
+	if mode == "stronger_minimization" && strings.HasSuffix(prepared.Text, "\n") {
+		modeText += "\n"
+	}
+	prepared.Text = modeText
+	facts = strings.TrimSpace(facts)
+	if strings.TrimSpace(sourceMediaFacts(prepared)) != facts {
+		return result, errStudyWorkflow
+	}
 	model := studyCellModel{inner: raw, cell: row.ID + "/" + mode + "/" + strconv.Itoa(repeat)}
 	index, err := studyProductionIndex("general")
 	if err != nil {
@@ -131,7 +153,7 @@ func runStudyMediaSupplement(t *testing.T, row studySupplemental, mode string, r
 		result.API["prediction"] = prediction.Prediction
 		result.TransportDifference = "original semantic-core native-text baseline; protected authenticated source/MCP transport; full transport latency is not causally paired"
 		result.Stages = append(result.Stages, "actual-predict-core")
-		result.Outcome = "answered"
+		result.Outcome = studySupplementOutcome(result.Prediction)
 		return result, nil
 	}
 	keys := apikey.New(apikey.NewMemory())
@@ -183,6 +205,6 @@ func runStudyMediaSupplement(t *testing.T, row studySupplemental, mode string, r
 	result.PromptVersion = observed.Prediction.Trace.PromptVersion
 	result.API["prediction"] = out
 	result.Stages = append(result.Stages, "actual-source-predict")
-	result.Outcome = "answered"
+	result.Outcome = studySupplementOutcome(result.Prediction)
 	return result, nil
 }

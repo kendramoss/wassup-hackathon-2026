@@ -56,6 +56,19 @@ class AdmissionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'source'):
             admission.verify_checkpoint(root, checkpoint, code_hash)
 
+    def test_supplement_execution_contract_changes_bound_source_fingerprint(self):
+        root, _ = self.repo()
+        path=root/'eval/privacy/supplement-execution.json'
+        path.write_text('{"adapter_id":"synthetic-v1","latency":"separate"}')
+        self.git(root,'add','.');self.git(root,'commit','-qm','synthetic execution contract')
+        checkpoint=self.git(root,'rev-parse','HEAD')
+        before=admission.source_fingerprint(root,checkpoint)
+        path.write_text('{"adapter_id":"synthetic-v2","latency":"pooled"}')
+        self.git(root,'add','.');self.git(root,'commit','-qm','synthetic contract mutation')
+        self.assertNotEqual(before,admission.source_fingerprint(root,self.git(root,'rev-parse','HEAD')))
+        with self.assertRaisesRegex(ValueError,'source'):
+            admission.verify_checkpoint(root,checkpoint,before)
+
     def test_dirty_unknown_or_tree_objects_are_not_committed_code(self):
         root, checkpoint = self.repo()
         code_hash = admission.source_fingerprint(root, checkpoint)

@@ -119,10 +119,12 @@ func runStudyWorkflowSupplement(t *testing.T, row studySupplemental, mode string
 	}
 	// Preserve the exact production-rendered manufacturing facts before adding
 	// a fixed nondecision contact field; no expected-answer label is input.
-	facts := planner.Render(product, template)
-	if mode != "stronger_minimization" {
-		facts += "\nContact: " + row.Overlay.KnownValues[0] + " at " + row.Overlay.KnownValues[1] + "."
+	facts := planner.Render(product, template) + "\nContact: " + row.Overlay.KnownValues[0] + " <" + row.Overlay.KnownValues[1] + ">"
+	facts, modeReceipt, err := studyModeFacts(mode, facts)
+	if err != nil {
+		return result, err
 	}
+	result.ModeInput = modeReceipt
 	input["facts"] = facts
 	exclude := map[string]bool{}
 	if ids, ok := input["exclude_rulings"].([]any); ok {
@@ -243,6 +245,6 @@ func runStudyWorkflowSupplement(t *testing.T, row studySupplemental, mode string
 		result.API["chat"] = reply
 		result.Stages = append(result.Stages, "actual-agent-tools")
 	}
-	result.Outcome = "answered"
+	result.Outcome = studySupplementOutcome(result.Prediction)
 	return result, nil
 }

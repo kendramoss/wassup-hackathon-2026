@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -45,6 +46,12 @@ type studySupplementalResult struct {
 	Stages                                  []string
 	ModelMCP                                string
 	TransportDifference                     string
+	ModeInput                               studyModeReceipt `json:"mode_input"`
+	LegalInput                              map[string]any   `json:"legal_input"`
+	AdapterID                               string           `json:"adapter_id"`
+	ContractSHA                             string           `json:"contract_sha256"`
+	ApplicationLatencyMS                    int64            `json:"application_latency_ms"`
+	RawAttemptLatencyMS                     int64            `json:"raw_attempt_latency_ms"`
 }
 
 func readStudySupplemental() ([]studySupplemental, error) {
@@ -85,6 +92,27 @@ func readStudySupplemental() ([]studySupplemental, error) {
 	return rows, nil
 }
 
+func validateStudySupplementalRow(row studySupplemental) error {
+	rows, err := readStudySupplemental()
+	if err != nil {
+		return err
+	}
+	actual, err := json.Marshal(row)
+	if err != nil {
+		return errStudyWorkflow
+	}
+	for _, frozen := range rows {
+		if frozen.ID == row.ID {
+			expected, err := json.Marshal(frozen)
+			if err == nil && bytes.Equal(actual, expected) {
+				return nil
+			}
+			return errStudyWorkflow
+		}
+	}
+	return errStudyWorkflow
+}
+
 type studySourceIndex struct {
 	retr retrieval.Retriever
 	err  error
@@ -94,6 +122,20 @@ var studyIndices = struct {
 	sync.Mutex
 	m map[string]studySourceIndex
 }{m: map[string]studySourceIndex{}}
+
+func studyListedRulings(pool interface {
+	Get(string) (domain.Ruling, bool)
+}, ids []string) ([]domain.Ruling, error) {
+	var out []domain.Ruling
+	for _, id := range ids {
+		ruling, ok := pool.Get(id)
+		if !ok {
+			return nil, errStudyWorkflow
+		}
+		out = append(out, ruling)
+	}
+	return out, nil
+}
 
 func studyProductionIndex(route string) (retrieval.Retriever, error) {
 	studyIndices.Lock()
@@ -124,11 +166,9 @@ func studyProductionIndex(route string) (retrieval.Retriever, error) {
 		if e != nil {
 			return nil, errors.New("specialist precedent list unavailable")
 		}
-		rulings = nil
-		for _, id := range ids {
-			if r, ok := pool.Get(id); ok {
-				rulings = append(rulings, r)
-			}
+		rulings, e = studyListedRulings(pool, ids)
+		if e != nil {
+			return nil, e
 		}
 		if route == "textile" {
 			reasons, e := corpus.LoadReasoning(filepath.Join(root, "data/textile_reasoning.json"))
@@ -171,16 +211,48 @@ func studySpecialist(route string, model llm.Model, options engine.Options) (Pre
 type studyCapturePredictor struct {
 	inner  Predictor
 	result *engine.Result
+	input  *domain.Case
+}
+
+func studyLegalInput(c domain.Case) map[string]any {
+	return map[string]any{"date": c.Date.Format(time.DateOnly), "exclude_rulings": append([]string(nil), c.Exclude...), "japan": c.Japan}
+}
+func studySupplementOutcome(p domain.Prediction) string {
+	if p.Japan != nil {
+		switch p.Japan.Outcome {
+		case jpengine.Undetermined:
+			return "abstained"
+		case jpengine.Qualifies, jpengine.DoesNotQualify:
+			return "answered"
+		default:
+			return "error"
+		}
+	}
+	if strings.TrimSpace(p.Origin) == "" {
+		return "abstained"
+	}
+	return "answered"
 }
 
 func (p studyCapturePredictor) Predict(ctx context.Context, c domain.Case) (engine.Result, error) {
+	if p.input != nil {
+		*p.input = c
+		p.input.Exclude = append([]string(nil), c.Exclude...)
+		if c.Japan != nil {
+			j := *c.Japan
+			p.input.Japan = &j
+		}
+	}
 	r, e := p.inner.Predict(ctx, c)
 	*p.result = r
 	return r, e
 }
 
-func runStudySupplementalCell(t *testing.T, row studySupplemental, mode string, repeat int, raw *studyGateway) (studySupplementalResult, error) {
+func dispatchStudySupplementalCell(t *testing.T, row studySupplemental, mode string, repeat int, raw *studyGateway) (studySupplementalResult, error) {
 	t.Helper()
+	if err := validateStudySupplementalRow(row); err != nil {
+		return studySupplementalResult{ID: row.ID, Route: row.Route, Mode: mode, Outcome: "invalid_input"}, err
+	}
 	if mode != "original" && mode != "automatic_tokenization" && mode != "stronger_minimization" || repeat < 0 || repeat > 2 {
 		return studySupplementalResult{}, errors.New("study condition invalid")
 	}
@@ -188,9 +260,10 @@ func runStudySupplementalCell(t *testing.T, row studySupplemental, mode string, 
 		return runStudyWorkflowSupplement(t, row, mode, repeat, raw)
 	}
 	var input struct {
-		Date, Facts string
-		Exclude     []string           `json:"exclude_rulings"`
-		Japan       *domain.JapanInput `json:"japan"`
+		Date    string             `json:"date"`
+		Facts   string             `json:"facts"`
+		Exclude []string           `json:"exclude_rulings"`
+		Japan   *domain.JapanInput `json:"japan"`
 	}
 	if json.Unmarshal(row.Input, &input) != nil {
 		return studySupplementalResult{}, errors.New("supplemental prediction input invalid")
@@ -199,10 +272,14 @@ func runStudySupplementalCell(t *testing.T, row studySupplemental, mode string, 
 	if e != nil {
 		return studySupplementalResult{}, errors.New("supplemental date invalid")
 	}
-	c := domain.Case{ID: row.ID, Date: date, Facts: input.Facts, Exclude: input.Exclude, Japan: input.Japan}
+	facts, modeReceipt, e := studyModeFacts(mode, input.Facts)
+	if e != nil {
+		return studySupplementalResult{}, e
+	}
+	c := domain.Case{ID: row.ID, Date: date, Facts: facts, Exclude: input.Exclude, Japan: input.Japan}
 	model := studyCellModel{inner: raw, cell: row.ID + "/" + mode + "/" + strconv.Itoa(repeat)}
 	options := engine.Options{Model: raw.cfg.Model, K: 5, MaxOutputTokens: 512}
-	result := studySupplementalResult{ID: row.ID, Route: row.Route, Mode: mode, Outcome: "error"}
+	result := studySupplementalResult{ID: row.ID, Route: row.Route, Mode: mode, Outcome: "error", ModeInput: modeReceipt}
 	if mode == "original" {
 		predictor, e := studySpecialist(row.Route, model, options)
 		if e != nil {
@@ -214,7 +291,8 @@ func runStudySupplementalCell(t *testing.T, row studySupplemental, mode string, 
 		}
 		result.Prediction = r.Prediction
 		result.PromptVersion = r.Prediction.Trace.PromptVersion
-		result.Outcome = "answered"
+		result.LegalInput = studyLegalInput(c)
+		result.Outcome = studySupplementOutcome(result.Prediction)
 		return result, nil
 	}
 	keys := apikey.New(apikey.NewMemory())
@@ -223,6 +301,7 @@ func runStudySupplementalCell(t *testing.T, row studySupplemental, mode string, 
 		return result, e
 	}
 	var observed engine.Result
+	var observedInput domain.Case
 	regime := RegimeGeneral
 	switch row.Route {
 	case "pharma":
@@ -246,7 +325,7 @@ func runStudySupplementalCell(t *testing.T, row studySupplemental, mode string, 
 		if e != nil {
 			t.Fatal(e)
 		}
-		capture := studyCapturePredictor{inner: specialist, result: &observed}
+		capture := studyCapturePredictor{inner: specialist, result: &observed, input: &observedInput}
 		switch row.Route {
 		case "pharma":
 			d.Pharma = capture
@@ -261,13 +340,16 @@ func runStudySupplementalCell(t *testing.T, row studySupplemental, mode string, 
 			}
 		}
 	})
-	status, api := hs.doAs(t, "POST", "/v1/cases/predict", string(row.Input), map[string]string{"X-API-Key": key})
+	input.Facts = facts
+	body, _ := json.Marshal(input)
+	status, api := hs.doAs(t, "POST", "/v1/cases/predict", string(body), map[string]string{"X-API-Key": key})
 	result.HTTPStatus, result.API = status, api
 	if status != 201 {
 		return result, errors.New("supplemental protected prediction refused")
 	}
 	result.Prediction = observed.Prediction
 	result.PromptVersion = observed.Prediction.Trace.PromptVersion
-	result.Outcome = "answered"
+	result.LegalInput = studyLegalInput(observedInput)
+	result.Outcome = studySupplementOutcome(result.Prediction)
 	return result, nil
 }

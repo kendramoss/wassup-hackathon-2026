@@ -2,14 +2,27 @@ package httpapi
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
 
+func requireStudyNativeTools(t *testing.T) {
+	t.Helper()
+	for _, name := range []string{"tesseract", "pdftoppm"} {
+		if _, err := exec.LookPath(name); err != nil {
+			t.Skipf("native OCR evidence unavailable: %s not installed; mandatory built-image OCR gate is separate", name)
+		}
+	}
+}
+
 func TestPrivacySupplementalMediaModesShareExactNativeText(t *testing.T) {
+	requireStudyNativeTools(t)
 	rows, err := readStudySupplemental()
 	if err != nil {
 		t.Fatal(err)
@@ -21,6 +34,8 @@ func TestPrivacySupplementalMediaModesShareExactNativeText(t *testing.T) {
 		}
 	}
 	bound := ""
+	var originalSystem, originalSchema, originalMax any
+	originalWire := ""
 	for _, mode := range []string{"original", "automatic_tokenization", "stronger_minimization"} {
 		m, _, _ := gatewayFixture(t, func(w http.ResponseWriter, r *http.Request) { writeStudyGatewayText(w, studyMediaRecordingAnswer) })
 		m.cfg.MaxOutputTokens = 8192
@@ -37,12 +52,37 @@ func TestPrivacySupplementalMediaModesShareExactNativeText(t *testing.T) {
 		if mode == "original" && result.TransportDifference == "" {
 			t.Fatal("media baseline path difference missing")
 		}
+		if result.ModeInput.Policy != "closed_nondecision_values_v1" || result.AdapterID != studySupplementAdapterID || len(result.ContractSHA) != 64 {
+			t.Fatal("media shared-mode and execution contract missing")
+		}
+		wireText := (*m.captureForTest)[0].RequestBody
+		var wire map[string]any
+		if json.Unmarshal([]byte(wireText), &wire) != nil {
+			t.Fatal("media recording invalid")
+		}
+		system := wire["messages"].([]any)[0].(map[string]any)["content"]
+		if mode == "original" {
+			originalSystem = system
+			originalSchema = wire["response_format"]
+			originalMax = wire["max_tokens"]
+			originalWire = wireText
+		} else {
+			if originalSystem != system || !reflect.DeepEqual(originalSchema, wire["response_format"]) || originalMax != wire["max_tokens"] {
+				t.Fatal("original and protected media extraction prompt/schema/quality settings differ")
+			}
+			for _, atom := range []string{"Malaysia", "12,500", "9.80", "(blank)"} {
+				if strings.Contains(originalWire, atom) && !strings.Contains(wireText, atom) {
+					t.Fatal("source-recognized legal media atom lost during privacy projection")
+				}
+			}
+		}
 	}
 }
 
 const studyMediaRecordingAnswer = `{"product":"Manufactured article","components":[],"operations":[],"plants":[],"stated_component_count":null,"unreadable":[],"notes":[],"origin_country":"Vietnam","essential_character":"assembly","decisive_step":"assembly","confidence":0.6,"reasoning":"Offline response; missing rows need review."}`
 
 func TestPrivacySupplementalMediaUsesActualNativeOCRNotPixels(t *testing.T) {
+	requireStudyNativeTools(t)
 	rows, err := readStudySupplemental()
 	if err != nil {
 		t.Fatal(err)

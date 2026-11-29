@@ -76,8 +76,8 @@ func TestPrivacySupplementalOriginalSemanticCoreIsExplicitlyDifferentTransport(t
 				if result.TransportDifference == "" || !strings.Contains(captured, "Quencrest") {
 					t.Fatal("original baseline was silently minimized or path difference unreported")
 				}
-			} else if strings.Contains(captured, "Quencrest") {
-				t.Fatal("stronger contact-only field reached SDK")
+			} else if strings.Contains(captured, "Quencrest") || result.ModeInput.Policy != "closed_nondecision_values_v1" || result.ModeInput.RemovedLines <= 0 {
+				t.Fatal("reviewed stronger policy did not remove its supported contact-only field")
 			}
 		})
 	}
