@@ -92,11 +92,6 @@ func nativeStudyPreparation(t *testing.T, row studySupplemental) ([]byte, media.
 	return original, info, prepared, entry.err
 }
 
-func runStudyMediaSupplement(t *testing.T, row studySupplemental, mode string, repeat int, raw *studyGateway) (studySupplementalResult, error) {
-	t.Helper()
-	return runStudyMediaSupplementWith(t, row, mode, repeat, raw, nil)
-}
-
 func runStudyMediaSupplementWith(t *testing.T, row studySupplemental, mode string, repeat int, raw *studyGateway, profile *studyRuntimeProfile) (studySupplementalResult, error) {
 	t.Helper()
 	result := studySupplementalResult{ID: row.ID, Route: row.Route, Mode: mode, Outcome: "error", API: map[string]any{}}

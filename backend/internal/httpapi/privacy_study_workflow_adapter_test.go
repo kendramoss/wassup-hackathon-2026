@@ -74,11 +74,6 @@ func studySupplementSource(row studySupplemental) ([]byte, error) {
 	return raw, nil
 }
 
-func runStudyWorkflowSupplement(t *testing.T, row studySupplemental, mode string, repeat int, raw *studyGateway) (studySupplementalResult, error) {
-	t.Helper()
-	return runStudyWorkflowSupplementWith(t, row, mode, repeat, raw, nil)
-}
-
 func runStudyWorkflowSupplementWith(t *testing.T, row studySupplemental, mode string, repeat int, raw *studyGateway, profile *studyRuntimeProfile) (studySupplementalResult, error) {
 	t.Helper()
 	result := studySupplementalResult{ID: row.ID, Route: row.Route, Mode: mode, Outcome: "error", API: map[string]any{}}
