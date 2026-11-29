@@ -170,20 +170,48 @@ export function BusinessStory() {
 
           <Chapter i={3}>
             <Text n={4} title="Import tax drops from ≈41.7% to ≈16.7%" sub="25 points less tax on each heat gun sold in the U.S.">
-              <dl className="biz-figs">
-                <dt>Tax saved per year</dt>
-                <dd className="mono">$500k</dd>
-                <dt>Extra cost per year</dt>
-                <dd className="mono">$180k</dd>
-                <dt>You keep per year</dt>
-                <dd className="mono key">$320k</dd>
-              </dl>
-              <Actions next="Next: why trust it" />
               <p className="biz-fine">Example amounts. Enter your own. A customs broker confirms the tax rate</p>
             </Text>
-            <figure className="biz-visual" style={{ margin: 0 }}>
-              <DutyRuler />
-            </figure>
+            <div className="biz-visual biz-taxcard-wrap">
+              <section className="biz-taxcard" aria-label="Import tax on one heat gun, today and after the change">
+                <header>
+                  <span>Import tax on the heat gun</span>
+                  <span className="mono">for every $100 sold</span>
+                </header>
+                <div className="biz-taxgrid">
+                  <span />
+                  <span className="h">Today</span>
+                  <span className="h">After the change</span>
+                  <span className="k">Made in</span>
+                  <span>China</span>
+                  <span>Thailand</span>
+                  <span className="k">Import tax</span>
+                  <span className="mono">≈41.7%</span>
+                  <span className="mono after">≈16.7%</span>
+                  <span className="k">Tax you pay</span>
+                  <span className="mono big was">$41.70</span>
+                  <span className="mono big after">$16.70</span>
+                </div>
+                <footer>
+                  <span>You pay <b>$25 less</b> tax on every $100</span>
+                  <span className="biz-stamp-th">LIKELY MADE IN THAILAND</span>
+                </footer>
+              </section>
+              <p className="biz-year-h">Over a year, with example amounts</p>
+              <div className="biz-year">
+                {[
+                  ["Tax you save", 500, "$500k", ""],
+                  ["Extra cost of making it in Thailand", 180, "−$180k", "cost"],
+                  ["You keep", 320, "$320k", "keep"],
+                ].map(([label, v, text, cls]) => (
+                  <div key={label as string} className={`biz-year-row ${cls}`}>
+                    <span>{label}</span>
+                    <span className="bar" style={{ width: `${((v as number) / 500) * 100}%` }} />
+                    <span className="mono">{text}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
           </Chapter>
 
           <Chapter i={4}>
@@ -445,32 +473,3 @@ function Decisions() {
   );
 }
 
-// Duty drawn like a dimension on a drawing: 0 to 50%, y = 520 − pct × 9.2.
-function DutyRuler() {
-  const ticks = [0, 10, 20, 30, 40, 50];
-  return (
-    <svg viewBox="0 0 520 600" width="100%" role="img" aria-label="Import tax on a scale from 0 to 50 percent. Made in China about 41.7 percent, Made in Thailand about 16.7 percent, about 25 points apart">
-      <g fontFamily="var(--font-paper-mono), monospace" fontSize="11" fill="var(--dim)">
-        <path d="M60 60 V520" stroke="var(--ink)" strokeWidth="1.5" />
-        {ticks.map((t) => (
-          <g key={t}>
-            <path d={`M52 ${520 - t * 9.2} h8`} stroke="var(--ink)" strokeWidth="1.5" />
-            <text x="44" y={524 - t * 9.2} textAnchor="end">{t === 50 ? "50%" : t}</text>
-          </g>
-        ))}
-      </g>
-      <path d="M60 136 H300" stroke="var(--fail)" strokeWidth="3" />
-      <path d="M60 366 H300" stroke="var(--ok)" strokeWidth="3" />
-      <g stroke="var(--dimension)" fill="var(--dimension)">
-        <path d="M230 142 V360" fill="none" />
-        <path d="M230 140 l-5 10 h10z" />
-        <path d="M230 362 l-5 -10 h10z" />
-      </g>
-      <text x="242" y="256" fontFamily="var(--font-paper-mono), monospace" fontSize="15" fill="var(--dimension)">≈25 points</text>
-      <text x="316" y="112" fontSize="14" fill="var(--dim)">Made in China</text>
-      <text x="312" y="160" fontFamily="var(--font-paper-mono), monospace" fontSize="56" fontWeight="300" fill="var(--fail)">≈41.7%</text>
-      <text x="316" y="342" fontSize="14" fill="var(--dim)">Made in Thailand</text>
-      <text x="312" y="390" fontFamily="var(--font-paper-mono), monospace" fontSize="56" fontWeight="300" fill="var(--ok)">≈16.7%</text>
-    </svg>
-  );
-}

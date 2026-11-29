@@ -583,3 +583,26 @@
    clear of the sticky Next */
 .biz-ch .biz-actions { left: var(--pad-l); right: auto; }
 .biz-shell.anim .biz-ch .biz-actions { animation: none; }
+
+/* Chapter 4 (canvas 4G): the tax on the heat gun, today and after, in plain
+   words; the year's example amounts as a short list with thin bars */
+.biz-taxcard-wrap { align-self: center; justify-self: center; width: min(100%, 500px); }
+.biz-taxcard { box-sizing: border-box; padding: 24px; border-radius: 12px; background: #ffffff; box-shadow: 0 2px 10px rgba(19, 33, 58, 0.06), inset 0 0 0 1px var(--line); }
+.biz-taxcard header { display: flex; justify-content: space-between; align-items: baseline; font-size: 15px; font-weight: 500; }
+.biz-taxcard header .mono { font-size: 11px; font-weight: 400; color: var(--dim); }
+.biz-taxgrid { margin-top: 18px; display: grid; grid-template-columns: 1fr 120px 130px; gap: 12px; align-items: baseline; font-size: 13px; }
+.biz-taxgrid .h { font-size: 12px; color: var(--dim); }
+.biz-taxgrid .k { color: var(--dim); }
+.biz-taxgrid .big { font-size: 22px; }
+.biz-taxgrid .was { color: var(--dim); text-decoration: line-through; }
+.biz-taxgrid .after { color: var(--ok); }
+.biz-taxcard footer { margin-top: 18px; padding-top: 14px; border-top: 1px dashed var(--line); display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 13px; }
+.biz-taxcard footer b { font-weight: 500; color: var(--ok); }
+.biz-year-h { margin: 20px 0 6px; font-size: 12px; color: var(--dim); }
+.biz-year-row { display: grid; grid-template-columns: 200px 1fr 64px; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--hair); font-size: 12px; color: var(--dim); }
+.biz-year-row:first-child { border-top: 0; }
+.biz-year-row .bar { height: 6px; border-radius: 3px; background: #9fb4d8; }
+.biz-year-row.cost .bar { background: var(--line); }
+.biz-year-row.keep .bar { background: var(--ok); }
+.biz-year-row .mono { text-align: right; font-size: 14px; color: var(--ink); }
+.biz-year-row.keep .mono { color: var(--ok); }
