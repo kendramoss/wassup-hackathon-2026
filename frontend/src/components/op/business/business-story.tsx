@@ -280,7 +280,7 @@ export function BusinessStory() {
                 <dt>Right when UndeLabs is sure</dt>
                 <dd className="mono">96%</dd>
               </dl>
-              <Actions next="Next: for brokers" secondary={<Link href="/accuracy" className="biz-link">See the full test</Link>} />
+              <Actions next="Next: for brokers" secondary={<Link href="/technical/accuracy" className="biz-link">See the full test</Link>} />
             </Text>
             <Decisions />
           </Chapter>

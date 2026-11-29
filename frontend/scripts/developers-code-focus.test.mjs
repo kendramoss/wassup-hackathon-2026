@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-const portal = readFileSync(new URL("../src/app/developers/portal.tsx", import.meta.url), "utf8");
+const portal = readFileSync(new URL("../src/app/technical/developers/portal.tsx", import.meta.url), "utf8");
 
 test("all example types share the labeled, wrapping copy block", () => {
   for (const label of ["JSON input", "Structured output · example", "cURL request", "response · example"]) {

@@ -34,7 +34,7 @@ test("/accuracy gives usmca-v1's 0.95 share as the earlier engine's and usmca-v5
 test("/method connects the Part 102 trace to its evaluation and example", () => {
   const page = read("frontend/src/components/op/screens/method-page.tsx");
   assert.match(page, /docs\/EVALUATION\.md#15-a-held-out-part-102-plan-set/);
-  assert.match(page, /href="\/examples\/part102-plan"/);
+  assert.match(page, /href="\/technical\/examples\/part102-plan"/);
   assert.match(read("docs/NUMBERS.md"), /56 of 57/);
 });
 

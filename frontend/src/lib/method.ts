@@ -1,5 +1,5 @@
 // Data for the /method page ("How it's built and tested"). Every figure here
-// is a row of docs/NUMBERS.md (section "Method page (/method)", the
+// is a row of docs/NUMBERS.md (section "Method page (/technical/method)", the
 // evaluation table and the corpus row); the page fetches the rest from
 // GET /v1/eval/summary. Decision links point at docs/DECISIONS.md headings
 // on GitHub; scripts/method.test.mjs checks each anchor still matches a

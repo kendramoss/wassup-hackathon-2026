@@ -28,7 +28,7 @@ test("the limits sit in a closed disclosure and the evidence link resolves to th
   assert.equal(details.length, 1);
   assert.ok(!/<details[^>]*open/.test(details[0]));
   assert.ok(text(details[0]).startsWith("Limits"));
-  assert.ok(markup.includes('href="/accuracy#market-evidence"'));
+  assert.ok(markup.includes('href="/technical/accuracy#market-evidence"'));
 });
 
 test("each market names what was shown and invents no Canada or Japan score", () => {
@@ -53,7 +53,7 @@ test("the landing page renders the market block", () => {
 });
 
 test("the evidence link is at least 44px tall", () => {
-  assert.ok(/<a href="\/accuracy#market-evidence" class="judge-source mkt-cta">/.test(markup));
+  assert.ok(/<a href="\/technical\/accuracy#market-evidence" class="judge-source mkt-cta">/.test(markup));
   const css = read("../src/components/op/landing/market-evidence.css");
   const rule = css.match(/\.lp \.judge-source\.mkt-cta \{([^}]*)\}/);
   assert.ok(rule);

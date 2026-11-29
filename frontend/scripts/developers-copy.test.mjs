@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { filterTools, rates, toolGroups, tools } from "../src/app/developers/catalog.ts";
-import { endpoints, keyHeader, mcpEndpoint, setupExamples, toolExamples } from "../src/app/developers/examples.ts";
+import { filterTools, rates, toolGroups, tools } from "../src/app/technical/developers/catalog.ts";
+import { endpoints, keyHeader, mcpEndpoint, setupExamples, toolExamples } from "../src/app/technical/developers/examples.ts";
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
-const page = read("../src/app/developers/page.tsx");
-const portal = read("../src/app/developers/portal.tsx");
+const page = read("../src/app/technical/developers/page.tsx");
+const portal = read("../src/app/technical/developers/portal.tsx");
 const mcp = read("../../docs/MCP.md");
 const openapi = read("../../docs/api/openapi.yaml");
 const documented = [...mcp.matchAll(/^\| `([a-z_]+)` \| `[A-Z]+ [^`]+`[^|]*\| ([^|]+) \|/gm)].map(([, name, cls]) => [name, cls.trim()]);

@@ -41,10 +41,10 @@ export function AppBar({ active = "cases", sticky = false }: { active?: "cases" 
             back to the top instead; elsewhere it goes home as usual. The path
             is read on click, so the bar still prerenders. */}
         <Link
-          href="/"
+          href="/technical"
           className="flex shrink-0 items-center gap-2.5 text-[19px] font-semibold tracking-[-0.03em] max-sm:min-h-11 max-sm:shrink max-sm:leading-tight"
           onClick={(e) => {
-            if (window.location.pathname !== "/") return;
+            if (window.location.pathname !== "/technical") return;
             e.preventDefault();
             const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
             window.scrollTo({ top: 0, behavior: reduce ? "auto" : "smooth" });
@@ -68,15 +68,15 @@ export function AppBar({ active = "cases", sticky = false }: { active?: "cases" 
           <Link href="/cases" aria-current={active === "cases" ? "page" : undefined} className={item(active === "cases")}>
             {copy.nav.cases}
           </Link>
-          <Link href="/accuracy" aria-current={active === "accuracy" ? "page" : undefined} className={item(active === "accuracy")}>
+          <Link href="/technical/accuracy" aria-current={active === "accuracy" ? "page" : undefined} className={item(active === "accuracy")}>
             {/* Below lg the short label, so four sections fit beside the logo (390 to 1023 px). */}
             <span className="lg:hidden">{copy.nav.accuracyShort}</span>
             <span className="hidden lg:inline">{copy.nav.accuracy}</span>
           </Link>
-          <Link href="/method" aria-current={active === "method" ? "page" : undefined} className={item(active === "method")}>
+          <Link href="/technical/method" aria-current={active === "method" ? "page" : undefined} className={item(active === "method")}>
             {copy.nav.method}
           </Link>
-          <Link href="/developers" aria-current={active === "api" ? "page" : undefined} className={item(active === "api")}>
+          <Link href="/technical/developers" aria-current={active === "api" ? "page" : undefined} className={item(active === "api")}>
             {copy.nav.api}
           </Link>
         </div>

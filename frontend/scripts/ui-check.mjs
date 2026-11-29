@@ -23,10 +23,10 @@ const draftPath = `/cases/${reflowId}/draft`;
 const newCasePath = "/cases/new";
 const paths = args.filter((a) => a.startsWith("/"));
 if (paths.length === 0) {
-  paths.push("/", "/cases", "/accuracy", "/triage", newCasePath, draftPath, "/examples/rule-check");
+  paths.push("/", "/technical", "/cases", "/technical/accuracy", "/triage", newCasePath, draftPath, "/technical/examples/rule-check");
   // #596: the judge-tour entry to that example has a query string; checking
   // it by default also covers the file-safe screenshot slug on Windows.
-  paths.push("/examples/rule-check?tour=1&from=case_878d76540b91");
+  paths.push("/technical/examples/rule-check?tour=1&from=case_878d76540b91");
 }
 const out = ".ui-check";
 
