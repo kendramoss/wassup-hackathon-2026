@@ -537,3 +537,8 @@
 /* One Next for the whole story: pinned bottom right, outside the chapters */
 .biz-next-sticky { position: absolute; z-index: 4; right: 64px; bottom: 14px; height: 28px; padding: 0 10px; font-size: 12px; gap: 4px; }
 .biz-ch .biz-actions { right: 140px; }
+/* Chapter 3: the heat gun grows into the room it has (more when the side
+   panel is closed), never taller than the screen allows */
+.biz-after { top: 110px; width: clamp(600px, calc(100% - var(--pad-l) - 521px - 96px), 900px); }
+.biz-after .biz-gun3d { width: 100%; height: auto; aspect-ratio: 600 / 410; max-height: calc(100vh - 67px - 110px - 116px); }
+.biz-after figcaption { position: static; width: auto; margin: 16px 0 0 13px; }
