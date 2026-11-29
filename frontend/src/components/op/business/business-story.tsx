@@ -137,7 +137,7 @@ export function BusinessStory() {
           </Chapter>
 
           <Chapter i={2}>
-            <Text n={3} title="Make 4 parts in Thailand" sub="Then it likely counts as made in Thailand. A past official decision on a similar product says so" />
+            <Text n={3} title="Make all parts in Thailand" sub="Then it likely counts as made in Thailand. A similar product got this answer in a past official decision" />
             <Actions next="Next: the savings" />
             <div className="biz-move">
               <span className="biz-move-h">Today · from China</span>
