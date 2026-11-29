@@ -15,11 +15,12 @@ import (
 
 type japanPromptKey struct{}
 type japanPromptProof struct {
-	op        *Operation
-	scope     confidential.Scope
-	recipient string
-	digest    [32]byte
-	publicEnd int
+	op                          *Operation
+	scope                       confidential.Scope
+	recipient                   string
+	digest                      [32]byte
+	publicEnd                   int
+	primaryModel, fallbackModel string
 }
 type promptSpan struct{ start, end int }
 type promptLiterals map[int][]promptSpan
@@ -29,7 +30,17 @@ var japanHeader = regexp.MustCompile(`^TRADE AGREEMENT: ([^\r\n]+)\nFINISHED GOO
 // BindJapanPrompt is called only by the server-owned Japan prompt producer.
 // publicEnd is recorded by that builder before appending any customer facts.
 // The AST contract restricts producers; this is not a request/header API.
-func BindJapanPrompt(ctx context.Context, req llm.Request, publicEnd int) (context.Context, error) {
+func BindJapanPrompt(ctx context.Context, req llm.Request, publicEnd int, configuredStack ...llm.Model) (context.Context, error) {
+	if len(configuredStack) > 1 {
+		return nil, errProtocol
+	}
+	fallbackModel := ""
+	if len(configuredStack) == 1 {
+		fallbackModel = llm.ConfiguredFallbackModel(configuredStack[0])
+	}
+	if fallbackModel != "" && !modelShape.MatchString(fallbackModel) {
+		return nil, errProtocol
+	}
 	detached, err := snapshotRequest(req)
 	if err != nil {
 		return nil, err
@@ -48,7 +59,7 @@ func BindJapanPrompt(ctx context.Context, req llm.Request, publicEnd int) (conte
 	if err != nil {
 		return nil, errProtocol
 	}
-	proof := japanPromptProof{op: op, scope: op.Scope(), recipient: op.rt.policy.Recipient, digest: d, publicEnd: publicEnd}
+	proof := japanPromptProof{op: op, scope: op.Scope(), recipient: op.rt.policy.Recipient, digest: d, publicEnd: publicEnd, primaryModel: detached.Model, fallbackModel: fallbackModel}
 	return context.WithValue(ctx, japanPromptKey{}, proof), nil
 }
 
@@ -104,7 +115,23 @@ func boundJapanLiterals(ctx context.Context, op *Operation, req llm.Request, d [
 		return nil, d, nil
 	}
 	proof, ok := value.(japanPromptProof)
-	if !ok || proof.op != op || proof.scope != op.Scope() || proof.recipient != op.rt.policy.Recipient || proof.digest != d {
+	if !ok || proof.op != op || proof.scope != op.Scope() || proof.recipient != op.rt.policy.Recipient {
+		return nil, d, errProtocol
+	}
+	selectedDigest := d
+	if req.Model != proof.primaryModel {
+		if proof.fallbackModel == "" || req.Model != proof.fallbackModel {
+			return nil, d, errProtocol
+		}
+		original := req
+		original.Model = proof.primaryModel
+		var err error
+		selectedDigest, err = digest(original)
+		if err != nil {
+			return nil, d, errProtocol
+		}
+	}
+	if selectedDigest != proof.digest {
 		return nil, d, errProtocol
 	}
 	spans, err := japanLiterals(req, proof.publicEnd)

@@ -20,7 +20,7 @@ func TestJapanPromptForgedProofMetadataRefuses(t *testing.T) {
 	for _, kind := range []string{"flag", "scope", "policy", "recipient", "digest", "negative", "out-of-range", "source-delimiter"} {
 		t.Run(kind, func(t *testing.T) {
 			op := &Operation{rt: &Runtime{policy: confidential.Policy{Recipient: "processor-one"}}}
-			proof := japanPromptProof{op: op, scope: op.Scope(), recipient: "processor-one", digest: d, publicEnd: boundary}
+			proof := japanPromptProof{op: op, scope: op.Scope(), recipient: "processor-one", digest: d, publicEnd: boundary, primaryModel: req.Model}
 			var value any = proof
 			switch kind {
 			case "flag":

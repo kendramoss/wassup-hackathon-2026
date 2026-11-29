@@ -212,7 +212,7 @@ func (e *Engine) Predict(ctx context.Context, c domain.Case) (engine.Result, err
 		Model: e.modelID, System: e.system(), SchemaName: "jp_preference", JSONSchema: answerSchema, MaxOutputTokens: 8192,
 		Messages: []llm.Message{{Role: llm.RoleUser, Content: prompt}},
 	}
-	ctx, err := enforce.BindJapanPrompt(ctx, req, publicEnd)
+	ctx, err := enforce.BindJapanPrompt(ctx, req, publicEnd, e.model)
 	if err != nil {
 		return result, err
 	}
