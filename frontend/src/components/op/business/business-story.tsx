@@ -42,18 +42,27 @@ export function BusinessStory() {
       <BusinessBar />
 
       <div className={`biz-shell${sideOpen ? "" : " side-closed"}`}>
-        <aside aria-label="About UndeLabs" className="biz-side">
+        <button
+          type="button"
+          className="biz-side-toggle"
+          aria-expanded={sideOpen}
+          aria-controls="biz-side"
+          aria-label={sideOpen ? "Hide the side panel" : "Show the side panel"}
+          onClick={() => setSideOpen((o) => !o)}
+        >
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6"><path d={sideOpen ? "M10 3 5 8l5 5" : "M6 3l5 5-5 5"} /></svg>
+        </button>
+        <nav aria-label="Chapters" className="biz-rail" aria-hidden={sideOpen}>
+          {chapters.map((t, i) => (
+            <a key={t} href={`#ch${i + 1}`} tabIndex={sideOpen ? -1 : undefined} aria-current={active === i ? "step" : undefined}>
+              <span className="mono">0{i + 1}</span>
+              <span className="biz-rail-tip">{t}</span>
+            </a>
+          ))}
+        </nav>
+        <aside id="biz-side" aria-label="About UndeLabs" className="biz-side" inert={!sideOpen}>
           <div className="biz-side-head">
             <span className="biz-side-label">How it works</span>
-            <button
-              type="button"
-              className="biz-side-toggle"
-              aria-expanded={sideOpen}
-              aria-label={sideOpen ? "Hide the side panel" : "Show the side panel"}
-              onClick={() => setSideOpen((o) => !o)}
-            >
-              <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6"><path d={sideOpen ? "M10 3 5 8l5 5" : "M6 3l5 5-5 5"} /></svg>
-            </button>
           </div>
           <nav aria-label="Chapters" className="biz-chapters">
             {chapters.map((t, i) => (
