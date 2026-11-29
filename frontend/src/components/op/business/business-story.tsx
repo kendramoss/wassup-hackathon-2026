@@ -200,6 +200,16 @@ export function BusinessStory() {
 
           <Chapter i={5}>
             <Text n={6} title="Each team gets its answer" sub="Your customs broker gets a ready request to send">
+              <section className="biz-gets" aria-label="What each team gets">
+                <p>From the same check, each team gets</p>
+                <dl>
+                  <dt>Supply chain</dt><dd>Tax saved vs extra cost</dd>
+                  <dt>Trade compliance</dt><dd>The likely country and the past decisions behind it</dd>
+                  <dt>U.S. importer</dt><dd>A warning when a change saves nothing</dd>
+                  <dt>Factory</dt><dd>Which parts to start making</dd>
+                </dl>
+                <p className="broker"><b>Your broker</b> starts from a filled draft, not a blank form</p>
+              </section>
               <p className="biz-fine">Made for these roles. No customers yet.</p>
             </Text>
             <Actions next="Next: try it" />
