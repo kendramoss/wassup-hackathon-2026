@@ -111,6 +111,7 @@ func newStudyGateway(c studyGatewayConfig) (*studyGateway, error) {
 func (*studyGateway) Provider() string { return "litellm-privacy-study-recording" }
 
 var studyJSONEscapes = regexp.MustCompile(`(?:\\u[0-9a-fA-F]{4}|\\["\\/])+`)
+var studyPercentEscapes = regexp.MustCompile(`(?:%[0-9a-fA-F]{2})+`)
 
 func (g *studyGateway) containsOperational(s string) bool {
 	for layer := 0; layer < 8; layer++ {
@@ -124,9 +125,10 @@ func (g *studyGateway) containsOperational(s string) bool {
 			}
 		}
 		next := html.UnescapeString(s)
-		if decoded, err := url.PathUnescape(next); err == nil {
-			next = decoded
-		}
+		next = studyPercentEscapes.ReplaceAllStringFunc(next, func(escaped string) string {
+			decoded, _ := url.PathUnescape(escaped)
+			return decoded
+		})
 		next = studyJSONEscapes.ReplaceAllStringFunc(next, func(escaped string) string {
 			var decoded string
 			if json.Unmarshal([]byte(`"`+escaped+`"`), &decoded) == nil {
