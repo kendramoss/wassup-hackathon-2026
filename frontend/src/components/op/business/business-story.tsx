@@ -7,7 +7,7 @@
 // p50 4.6 s. The money row is the illustrative fixture ($500k / $180k).
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { BusinessBar } from "./business-bar";
 import { BusinessGun3D } from "./business-gun-3d";
 import { useDemoLinks } from "../demo-links";
@@ -32,15 +32,31 @@ export function BusinessStory() {
     const pick = () =>
       [...document.querySelectorAll<HTMLElement>(".biz-story > .biz-ch")]
         .filter((c) => { const r = c.getBoundingClientRect(); return r.bottom > 0 && r.top < window.innerHeight; })
-        .flatMap((c) => [...c.querySelectorAll<HTMLElement>("*")])
-        .filter((e) => e instanceof HTMLElement && !e.querySelector(".biz-gun3d") && !e.closest(".biz-gun3d, .biz-actions, .biz-ch1-acts"));
-    const mid = (e: HTMLElement) => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+        .flatMap((c) => [...c.querySelectorAll<HTMLElement | SVGSVGElement>("*")])
+        .filter((e) => (e instanceof HTMLElement || e instanceof SVGSVGElement) && !e.querySelector(".biz-gun3d") && !e.closest(".biz-gun3d, .biz-ch1-acts"))
+        // A tag inside a line of text moves with its text, not on its own
+        // (in a flex or grid box each piece is laid out on its own, so it can).
+        .filter((e) => {
+          const up = e.parentElement;
+          if (!up || /flex|grid/.test(getComputedStyle(up).display)) return true;
+          return ![...up.childNodes].some((n) => n.nodeType === 3 && n.textContent?.trim());
+        });
+    const mid = (e: Element) => { const r = e.getBoundingClientRect(); return [r.left, r.left + r.width / 2, r.top]; };
+    // A box that changes width glides by the point its content hangs from:
+    // its middle when the content is centred, its left edge otherwise, and
+    // its top edge.
+    const centred = (e: Element) => {
+      const cs = getComputedStyle(e);
+      return cs.textAlign === "center" || (cs.display.includes("flex") ? (cs.flexDirection.startsWith("column") ? cs.alignItems === "center" : cs.justifyContent === "center") : false);
+    };
+    let pending: (() => void) | null = null;
+    const onAfter = () => { const p = pending; pending = null; p?.(); };
     const onBefore = () => {
       if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
       const els = pick();
       const was = new Map(els.map((e) => { e.getAnimations().forEach((a) => { if (a.id === "biz-flip") a.cancel(); }); return [e, mid(e)] as const; }));
-      requestAnimationFrame(() => {
-        const moved = new Map<HTMLElement, [number, number]>();
+      pending = () => {
+        const moved = new Map<Element, [number, number]>();
         const now = new Map(els.map((e) => [e, mid(e)] as const));
         for (const e of els) {
           const o = was.get(e), n = now.get(e)!;
@@ -48,18 +64,22 @@ export function BusinessStory() {
           // Subtract what the nearest moved ancestor already contributes.
           let up = e.parentElement, px = 0, py = 0;
           while (up) { const m = moved.get(up); if (m) { [px, py] = m; break; } up = up.parentElement; }
-          const dx = o[0] - n[0], dy = o[1] - n[1];
+          const dx = centred(e) ? o[1] - n[1] : o[0] - n[0], dy = o[2] - n[2];
           moved.set(e, [dx, dy]);
           const kx = dx - px, ky = dy - py;
           if (Math.abs(kx) < 1 && Math.abs(ky) < 1) continue;
           const a = e.animate([{ translate: `${kx}px ${ky}px` }, { translate: "0 0" }], { duration: 600, easing: "cubic-bezier(0.65, 0, 0.35, 1)" });
           a.id = "biz-flip";
         }
-      });
+      };
     };
     window.addEventListener("biz-before-layout", onBefore);
-    return () => window.removeEventListener("biz-before-layout", onBefore);
+    window.addEventListener("biz-after-layout", onAfter);
+    return () => { window.removeEventListener("biz-before-layout", onBefore); window.removeEventListener("biz-after-layout", onAfter); };
   }, []);
+
+  // Tell the glides the new layout is in, before the browser paints it.
+  useLayoutEffect(() => { window.dispatchEvent(new Event("biz-after-layout")); }, [sideOpen]);
 
   // "[" opens and closes the side panel (not while typing in a field).
   useEffect(() => {

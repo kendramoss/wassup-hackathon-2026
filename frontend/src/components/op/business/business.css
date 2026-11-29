@@ -513,9 +513,9 @@
 /* Things pinned to the right edge stay still while the chapter glides */
 @keyframes biz-hold-close { from { transform: translateX(calc(72px - var(--side-w))); } to { transform: none; } }
 @keyframes biz-hold-open { from { transform: translateX(calc(var(--side-w) - 72px)); } to { transform: none; } }
-.biz-shell.anim.side-closed .biz-ch .biz-actions, .biz-shell.anim.side-closed .biz-ch1-acts > button { animation: biz-hold-close var(--slide) both; }
-.biz-shell.anim:not(.side-closed) .biz-ch .biz-actions, .biz-shell.anim:not(.side-closed) .biz-ch1-acts > button { animation: biz-hold-open var(--slide) both; }
-@media (prefers-reduced-motion: reduce) { .biz-shell.anim .biz-ch .biz-actions, .biz-shell.anim .biz-ch1-acts > button { animation: none; } }
+.biz-shell.anim.side-closed .biz-ch1-acts > button { animation: biz-hold-close var(--slide) both; }
+.biz-shell.anim:not(.side-closed) .biz-ch1-acts > button { animation: biz-hold-open var(--slide) both; }
+@media (prefers-reduced-motion: reduce) { .biz-shell.anim .biz-ch1-acts > button { animation: none; } }
 
 /* Chapter 6 (canvas 6L): one check -> the ready request -> your broker */
 .biz-handoff { display: flex; flex-direction: column; align-items: center; gap: 6px; align-self: center; }
@@ -581,7 +581,6 @@
 /* A chapter's secondary link (chapter 5: See the full test) sits bottom left,
    clear of the sticky Next */
 .biz-ch .biz-actions { left: var(--pad-l); right: auto; }
-.biz-shell.anim .biz-ch .biz-actions { animation: none; }
 
 /* Chapter 4 (canvas 4G): the tax on the heat gun, today and after, in plain
    words; the year's example amounts as a short list with thin bars */
