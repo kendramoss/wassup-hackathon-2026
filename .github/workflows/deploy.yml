@@ -45,8 +45,10 @@ jobs:
           filters: |
             backend:
               - 'backend/**'
+              - '.github/workflows/deploy.yml'
             frontend:
               - 'frontend/**'
+              - '.github/workflows/deploy.yml'
 
   # Deploy flags mirror the README, minus --allow-unauthenticated /
   # --no-allow-unauthenticated: the deployer can't change IAM, and leaving the
