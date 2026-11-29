@@ -873,7 +873,7 @@ export function AccuracyPage() {
                   <p>
                     In the Part 102 plan candidate comparison, 6 of 18 rulings had a plan template with usmca-v1, which agreed with the rule on 3 of 6 decided moves.
                     The pass with usmca-v5 and 20 families found 8 of 18 templates and 6 of 6 agreements. Five of those six moves keep the country CBP held. Each pass showed one move that the rule says shifts origin. The second pass is a candidate comparison on cases this engine had already been scored on.{" "}
-                    <Link href="/examples/rule-check" className="text-ok underline underline-offset-2">See the recorded rule check →</Link>
+                    <Link href="/technical/examples/rule-check" className="text-ok underline underline-offset-2">See the recorded rule check →</Link>
                   </p>
                 )}
                 {allReg && (
@@ -990,7 +990,7 @@ export function AccuracyPage() {
 
       <nav aria-label="Explore the evidence" className="mt-8 flex flex-wrap gap-3 border-t border-line pt-5">
         <ButtonLink href="#misses" onClick={openFailures} className="max-sm:min-h-11">See all {misses.length} known failures →</ButtonLink>
-        <ButtonLink href="/method" variant="ghost" className="max-sm:min-h-11">How it is built →</ButtonLink>
+        <ButtonLink href="/technical/method" variant="ghost" className="max-sm:min-h-11">How it is built →</ButtonLink>
       </nav>
       <details ref={failures} id="misses" className="group mt-4 scroll-mt-20 border-b border-line">
         <summary className="flex min-h-11 list-none items-center gap-2 text-sm text-ink hover:text-ok [&::-webkit-details-marker]:hidden">

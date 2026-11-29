@@ -52,7 +52,7 @@ function MethodGuardrails() {
             <p>19 CFR 102.20</p>
             <p className="read mi-note">Checks whether tariff codes change as the rule requires. Missing inputs leave it undetermined.</p>
           </div>
-          <Link className="mi-link" href="/examples/rule-check">Recorded rule check <span aria-hidden="true">→</span></Link>
+          <Link className="mi-link" href="/technical/examples/rule-check">Recorded rule check <span aria-hidden="true">→</span></Link>
         </article>
       </div>
       <p className="read mi-footnote">A move needs eligible support to clear the gate. Only CBP’s ruling binds.</p>
@@ -81,13 +81,13 @@ export function MethodPage() {
       <section id="check" className="mi-section mi-sources" aria-labelledby="mi-sources">
         <header className="mi-section-title"><h2 id="mi-sources">Check the evidence</h2></header>
         <div className="mi-source-grid">
-          <Link className="mi-link" href="/accuracy">Benchmarks and known failures <span aria-hidden="true">→</span></Link>
+          <Link className="mi-link" href="/technical/accuracy">Benchmarks and known failures <span aria-hidden="true">→</span></Link>
           <a className="mi-link" href={blob("docs/EVALUATION.md#15-a-held-out-part-102-plan-set-22-nov-2026-d570-d571")}>Part 102 evaluation <span aria-hidden="true">↗</span></a>
           <a className="mi-link" href={blob("docs/ARCHITECTURE.md")}>Architecture and source <span aria-hidden="true">↗</span></a>
-          <Link className="mi-link" href="/examples/plan-rule-check">Move rule check <span aria-hidden="true">→</span></Link>
-          <Link className="mi-link" href="/examples/part102-plan">Part 102 plan <span aria-hidden="true">→</span></Link>
-          <Link className="mi-link" href="/examples/revocation-alert">Revocation alert <span aria-hidden="true">→</span></Link>
-          <Link className="mi-link" href="/examples/blind-plan">Blind test, plywood <span aria-hidden="true">→</span></Link>
+          <Link className="mi-link" href="/technical/examples/plan-rule-check">Move rule check <span aria-hidden="true">→</span></Link>
+          <Link className="mi-link" href="/technical/examples/part102-plan">Part 102 plan <span aria-hidden="true">→</span></Link>
+          <Link className="mi-link" href="/technical/examples/revocation-alert">Revocation alert <span aria-hidden="true">→</span></Link>
+          <Link className="mi-link" href="/technical/examples/blind-plan">Blind test, plywood <span aria-hidden="true">→</span></Link>
           <a className="mi-link" href={blob("docs/NUMBERS.md#market-and-time-from-hackathon-researchevidencefeesledgermd")}>Fig. 4 before figures <span aria-hidden="true">↗</span></a>
           <a className="mi-link" href={blob("eval/results/plan-heatgun-2022-local-litellm.json")}>Recorded heat-gun plan, 33 s (proxy run, demo fixture) <span aria-hidden="true">↗</span></a>
           <a className="mi-link" href={blob("docs/NUMBERS.md#evaluation-results-page--served-by-get-v1evalsummary")}>Cost per prediction, $0.0078 promo ($0.0157 list) <span aria-hidden="true">↗</span></a>

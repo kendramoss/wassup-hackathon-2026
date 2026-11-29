@@ -7,7 +7,7 @@ import { chromium } from "playwright-core";
 import { reportInteractionResult } from "./lib/interaction-result.mjs";
 const base = (process.argv[2] ?? "http://localhost:8100").replace(/\/$/, "");
 const C = process.argv[3] ?? "case_354b8919d82e";
-const pages = ["/cases", "/cases/new", `/cases/${C}/origin`, `/cases/${C}/scenarios`, `/cases/${C}/plan`, `/cases/${C}/draft`, "/accuracy"];
+const pages = ["/cases", "/cases/new", `/cases/${C}/origin`, `/cases/${C}/scenarios`, `/cases/${C}/plan`, `/cases/${C}/draft`, "/technical/accuracy"];
 const b = await chromium.launch({ channel: process.env.BROWSER ?? "chrome" });
 const issues = [];
 for (const [vp, viewport] of Object.entries({ desktop: { width: 1366, height: 768 }, mobile: { width: 390, height: 844 } })) {

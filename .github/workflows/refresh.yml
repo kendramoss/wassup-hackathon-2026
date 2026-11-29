@@ -1,0 +1,90 @@
+# Scheduled ruling refresh (D931, #943). On the 1st and 15th it runs
+# `make refresh` (CBP and Japan Customs, network only, no model calls).
+# On the 1st it also runs `make rescore-build`, which labels and freezes the
+# month's new CBP rulings (no model calls). The results go to a branch
+# `refresh/<date>` and an issue links to it.
+#
+# Scoring is NOT done here. docs/REFRESH.md requires a person to pre-register
+# the month in docs/DECISIONS.md and then run `make rescore-run` through the
+# gateway. Adding rulings to the production precedent pool also stays by hand
+# (#943: keep the old corpus for reproduction, freeze a new window first).
+name: Ruling refresh
+
+on:
+  schedule:
+    - cron: '0 2 1,15 * *'
+  workflow_dispatch:
+
+concurrency:
+  group: ruling-refresh
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    # The first run downloads every Japan detail page (about 3,600 at
+    # 1.1 s apart); later runs restore them from the cache.
+    timeout-minutes: 300
+    permissions:
+      contents: write
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      - name: Restore Japan raw pages
+        uses: actions/cache@v4
+        with:
+          path: .cache/jp-raw
+          key: jp-raw-${{ github.run_id }}
+          restore-keys: jp-raw-
+
+      - name: Refresh
+        run: |
+          DATE=$(date -u +%F)
+          echo "DATE=$DATE" >> "$GITHUB_ENV"
+          echo "MONTH=$(date -u +%Y-%m)" >> "$GITHUB_ENV"
+          make refresh DATE="$DATE" JP_RAW="$GITHUB_WORKSPACE/.cache/jp-raw"
+
+      - name: Label and freeze the month's set (1st only)
+        if: github.event_name == 'workflow_dispatch' || env.DATE == format('{0}-01', env.MONTH)
+        run: |
+          if [ -e "eval/rescore/$MONTH/splits.json" ]; then
+            echo "eval/rescore/$MONTH is already frozen; not rebuilding it."
+          else
+            make rescore-build MONTH="$MONTH" REFRESH="$DATE" FROZEN_AT="$(date -u +%FT%TZ)"
+          fi
+
+      - name: Push the results and open an issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git add eval/refresh eval/rescore
+          if git diff --cached --quiet; then
+            echo "Nothing changed."
+            exit 0
+          fi
+          BRANCH="refresh/$DATE"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$BRANCH"
+          git commit -m "Ruling refresh $DATE (D931)"
+          git push origin "$BRANCH"
+          {
+            echo "The scheduled refresh ran on $DATE. Results are on branch \`$BRANCH\`:"
+            echo "https://github.com/${GITHUB_REPOSITORY}/compare/main...$BRANCH"
+            echo
+            echo "- Reports: \`eval/refresh/$DATE/\` (\`cbp_report.json\`, \`jp_report.json\`)"
+            echo "- Frozen set, if built: \`eval/rescore/$MONTH/\`"
+            echo
+            echo "To finish (docs/REFRESH.md): open a PR from the branch, pre-register the month in docs/DECISIONS.md, then run \`make rescore-run MONTH=$MONTH\` through the gateway."
+            echo
+            echo "Run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          } > body.md
+          gh issue create --title "Ruling refresh $DATE: review and pre-register" --body-file body.md

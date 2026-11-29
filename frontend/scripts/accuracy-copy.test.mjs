@@ -81,7 +81,7 @@ test("the first render shows the official counts before the API loaded", async (
     assert.equal([...markup.matchAll(new RegExp(`data-outcome="${key}"`, "g"))].length, count, key);
   }
   assert.match(markup, /href="#misses"[^>]*>See all 37 known failures/);
-  assert.match(markup, /href="\/method"[^>]*>How it is built/);
+  assert.match(markup, /href="\/technical\/method"[^>]*>How it is built/);
   const failures = markup.match(/<section[^>]*aria-labelledby="miss-h"[\s\S]*?<\/section>/)?.[0];
   assert.ok(failures, "known failures section");
   assert.equal((failures.match(/<tbody>/g) || []).length, 1);

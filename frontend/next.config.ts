@@ -51,6 +51,18 @@ const nextConfig: NextConfig = {
       },
     },
   },
+  // The business story is the home page and the technical view lives under
+  // /technical. Old addresses keep working (shared links, docs, the MCP
+  // server's pointers); temporary so they can still change before the demo.
+  async redirects() {
+    return [
+      { source: "/business", destination: "/", permanent: false },
+      { source: "/accuracy", destination: "/technical/accuracy", permanent: false },
+      { source: "/method", destination: "/technical/method", permanent: false },
+      { source: "/developers", destination: "/technical/developers", permanent: false },
+      { source: "/examples/:path*", destination: "/technical/examples/:path*", permanent: false },
+    ];
+  },
   async headers() {
     // The broker review page holds a secret token (in the URL fragment, which
     // is never sent, and then in memory): no referrer leaves it and it is

@@ -9,7 +9,7 @@ import { chromium } from "playwright-core";
 
 const base = (process.argv[2] ?? "http://localhost:8100").replace(/\/$/, "");
 const C = process.argv[3] ?? "case_354b8919d82e";
-const pages = ["/cases", "/cases/new", `/cases/${C}/product`, `/cases/${C}/origin`, `/cases/${C}/scenarios`, `/cases/${C}/plan`, `/cases/${C}/compare`, `/cases/${C}/draft`, "/accuracy"];
+const pages = ["/cases", "/cases/new", `/cases/${C}/product`, `/cases/${C}/origin`, `/cases/${C}/scenarios`, `/cases/${C}/plan`, `/cases/${C}/compare`, `/cases/${C}/draft`, "/technical/accuracy"];
 const viewports = { desktop: { width: 1366, height: 768 }, mobile: { width: 390, height: 844 } };
 
 // Runs in the page: returns "covered" findings for everything currently laid out.

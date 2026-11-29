@@ -36,14 +36,14 @@
 /* Shell: left panel is a fifth of the page */
 .biz-shell { flex: 1; min-height: 0; display: grid; grid-template-columns: 20% minmax(0, 1fr); }
 .biz-side { box-sizing: border-box; padding: 24px; display: flex; flex-direction: column; border-right: 1px solid var(--hair); min-height: 0; }
-.biz-side-label { font-size: 13px; color: var(--dim); margin-bottom: 8px; }
-.biz-chapters { display: flex; flex-direction: column; gap: 2px; }
-.biz-chapters a { height: 36px; display: flex; align-items: center; gap: 12px; padding: 0 12px; border-radius: 8px; font-size: 14px; color: var(--dim); transition: color 150ms var(--ease), background-color 150ms var(--ease); }
+.biz-side-label { font-size: 13px; color: var(--dim); }
+.biz-chapters { display: flex; flex-direction: column; gap: 4px; }
+.biz-chapters a { height: min(32px, calc((50vh - 144px) / 7)); display: flex; align-items: center; gap: 12px; padding: 0 12px; border-radius: 8px; font-size: 14px; color: var(--dim); transition: color 150ms var(--ease), background-color 150ms var(--ease); }
 .biz-chapters a:hover { color: var(--ink); }
 .biz-chapters a[aria-current="step"] { background: var(--sheet); color: var(--ink); font-weight: 500; box-shadow: 0 1px 2px var(--hair-soft), inset 0 0 0 1px var(--hair); }
 .biz-chapters .n { width: 20px; font-size: 12px; color: var(--dim); }
 .biz-side h1 { margin: auto 0 0; font-size: 24px; line-height: 1.2; font-weight: 500; letter-spacing: -0.01em; }
-.biz-side .for { margin: 12px 0 0; font-size: 14px; line-height: 20px; color: var(--dim); }
+.biz-side .for { margin: 12px 0 0; font-size: 12px; line-height: 18px; color: var(--dim); }
 .biz-side dl { margin: 24px 0 0; padding-top: 16px; border-top: 1px solid var(--hair); display: grid; gap: 12px; font-size: 13px; }
 .biz-side dt { color: var(--dim); }
 .biz-side dd { margin: 4px 0 0; font-size: 15px; }
@@ -177,6 +177,7 @@
 .biz-check .biz-btn.soft { height: 40px; border: 1px solid rgba(19, 33, 58, 0.2); background: #fff; color: var(--ink); }
 .biz-check .biz-btn.soft:hover { border-color: rgba(19, 33, 58, 0.4); }
 .biz-check .biz-link.plain { border: 0; padding: 0; background: none; font: inherit; font-size: 15px; font-weight: 500; cursor: pointer; }
+.biz-proof summary { min-height: 0; line-height: 18px; }
 .biz-check .biz-tools { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
 .biz-check .biz-problem { margin: 0; padding: 12px 14px; border-radius: 8px; background: #fdf0ee; color: #8a2a1c; font-size: 14px; line-height: 20px; }
 .biz-check .biz-ptable { width: 100%; border-collapse: collapse; table-layout: fixed; }
@@ -304,3 +305,320 @@
   .biz-check .biz-skel .sk { animation: biz-pulse 1.2s ease-in-out infinite alternate; }
 }
 @keyframes biz-pulse { from { opacity: 1; } to { opacity: 0.55; } }
+
+/* Chapters 1 and 3: the 3D heat gun (business-gun-3d.tsx) */
+.biz-gun3d { position: relative; width: 100%; aspect-ratio: 5 / 4; max-height: 62vh; }
+.biz-gun3d-canvas { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: block; outline: none; }
+.biz-gun3d-canvas { cursor: grab; } .biz-gun3d-canvas:active { cursor: grabbing; }
+.biz-gun3d-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.biz-gun3d-label { position: absolute; left: 0; top: 0; pointer-events: none; background: var(--sheet); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px 7px; font-size: 12px; color: var(--dim); white-space: nowrap; box-shadow: 0 1px 2px var(--hair-soft); }
+.biz-gun3d-label b { display: block; font-weight: 500; font-size: 13px; color: var(--ink); margin-bottom: 3px; }
+.biz-gun3d-label .biz-tag { margin-right: 6px; padding: 1px 6px; font-size: 11px; }
+
+/* Chapter 1 (canvas mock B): tax under the text, actions bottom right; accuracy in the side panel */
+.biz-tax { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+.biz-tax .mono { font-size: 56px; line-height: 1; color: var(--fail); }
+.biz-tax span:last-child { font-size: 14px; color: var(--dim); }
+#ch1 { position: relative; }
+.biz-ch1-acts { position: absolute; z-index: 3; left: 64px; right: 64px; bottom: 14px; display: flex; justify-content: space-between; align-items: center; }
+.biz-ch1-acts .biz-btn { height: 28px; padding: 0 10px; font-size: 12px; }
+.biz-btn.outline { background: var(--sheet); color: var(--ok); font-weight: 400; box-shadow: inset 0 0 0 0.5px rgba(29, 79, 196, 0.45), 0 0 0 0.5px rgba(29, 79, 196, 0.15); }
+.biz-btn.outline:hover { background: var(--ok-wash); }
+.biz-proof { margin-top: 12px; padding-top: 4px; border-top: 1px solid var(--hair); display: flex; flex-direction: column; gap: 8px; }
+.biz-proof-k { font-size: 12px; color: var(--dim); }
+.biz-proof-t { font-size: 13px; color: var(--dim); }
+.biz-proof-fine { font-size: 11px; color: var(--dim); }
+
+/* Chapter 1: the 3D gun takes 70% of the panel */
+#ch1 .biz-tax .mono { font-size: 44px; }
+#ch1 .biz-text { grid-column: 1; }
+#ch1 .biz-visual { grid-column: 2; }
+/* As placed on the free-layout canvas: the model box spans most of the
+   chapter and sits behind the text and the buttons. */
+#ch1 .biz-text { position: relative; z-index: 2; }
+#ch1 .biz-visual { grid-column: 2; align-self: center; position: relative; z-index: 1; top: 32px; height: calc(100vh - 67px - 128px - 48px); min-height: 360px; }
+#ch1 .biz-gun3d { aspect-ratio: auto; width: 100%; height: 100%; max-height: none; }
+
+/* Side panel accuracy: an accordion, "Accuracy 96% >"; the % grows when open */
+.biz-proof summary { list-style: none; display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; }
+.biz-proof summary::-webkit-details-marker { display: none; }
+.biz-proof summary .biz-proof-k { font-size: 13px; color: var(--ink); }
+.biz-proof-pct { margin-left: auto; font-size: 14px; font-weight: 500; color: var(--ok); transition: font-size 150ms var(--ease); }
+.biz-proof[open] .biz-proof-pct { font-size: 34px; }
+.biz-proof-chev { color: var(--dim); transition: transform 150ms var(--ease); }
+.biz-proof[open] .biz-proof-chev { transform: rotate(90deg); }
+.biz-proof summary:focus-visible { outline: 2px solid var(--ok); outline-offset: 2px; border-radius: 4px; }
+
+/* Side panel: collapsible from the button beside "How it works" */
+.biz-side-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+/* Closed: the chapter numbers stay, each with its name as a tooltip */
+/* Accuracy, open: the big number with its line right under it */
+.biz-proof summary { flex-wrap: wrap; }
+.biz-proof[open] summary { row-gap: 0; }
+.biz-proof[open] .biz-proof-pct { order: 3; flex-basis: 100%; margin-left: 0; line-height: 1.1; }
+.biz-proof[open] .biz-proof-chev { margin-left: auto; }
+.biz-proof[open] .biz-proof-t { margin-top: -8px; }
+/* Closed panel: the numbers sit in the vertical middle, spaced out */
+
+/* No scrollbar on the story; a column of dots shows the chapter instead */
+.biz-shell { position: relative; }
+.biz-story { scrollbar-width: none; }
+.biz-story::-webkit-scrollbar { display: none; }
+.biz-dots { position: absolute; right: 20px; top: 50%; transform: translateY(-50%); z-index: 4; display: flex; flex-direction: column; gap: 4px; }
+.biz-dots a { width: 20px; height: 20px; display: grid; place-items: center; }
+.biz-dots a::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--edge); transition: height 150ms var(--ease), background-color 150ms var(--ease); }
+.biz-dots a:hover::before { background: var(--dim); }
+.biz-dots a[aria-current="step"]::before { height: 18px; border-radius: 3px; background: var(--ok); }
+.biz-dots a:focus-visible { outline: 2px solid var(--ok); outline-offset: 2px; border-radius: 4px; }
+#ch1 .biz-visual { left: 0; }
+
+/* Every chapter: Next in the same place, bottom right, as on chapter 1 */
+.biz-ch { position: relative; }
+.biz-ch .biz-actions { position: absolute; z-index: 3; right: 64px; bottom: 14px; margin: 0; gap: 16px; }
+.biz-btn.biz-next { height: 28px; padding: 0 10px; font-size: 12px; gap: 4px; }
+/* Chapter 2: text | parts split by country */
+#ch2 .biz-text { grid-column: 1; }
+.biz-count { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+.biz-count .mono { font-size: 40px; line-height: 1; color: var(--fail); }
+.biz-count span:last-child { font-size: 13px; color: var(--dim); }
+.biz-split { grid-column: 2; display: grid; grid-template-columns: 2fr 1fr; gap: 32px; align-self: center; max-width: 860px; justify-self: center; width: 100%; }
+.biz-split h3 { margin: 0 0 10px; display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 400; color: var(--dim); }
+.biz-split-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.biz-split-grid.one { grid-template-columns: minmax(0, 1fr); }
+.biz-part3d { margin: 0; aspect-ratio: 4 / 3; max-height: calc((100vh - 67px - 220px) / 2); box-sizing: border-box; padding: 12px; border-radius: 12px; background: var(--sheet); display: flex; flex-direction: column; }
+.biz-part3d.cn { box-shadow: inset 0 0 0 1px #f1c9c6; }
+.biz-part3d.th { box-shadow: inset 0 0 0 1px #c9d7f3; }
+.biz-part3d img { flex: 1; min-height: 0; width: 100%; object-fit: contain; }
+.biz-part3d figcaption { margin-top: 8px; display: flex; align-items: center; justify-content: space-between; font-size: 13px; }
+.biz-step { margin: 12px 0 0; padding: 10px 12px; border-radius: 10px; border: 1px dashed #c9d7f3; font-size: 12px; line-height: 18px; color: var(--dim); }
+.biz-step .biz-tag { margin-right: 6px; }
+
+/* One text width for every chapter: wide enough that the headline breaks
+   as "This product pays / China's import tax"; the visual takes the rest. */
+.biz-ch:not(.stack) { grid-template-columns: minmax(0, 470px) minmax(0, 1fr); column-gap: 32px; }
+.biz-ch:not(.stack) > .biz-text { grid-column: 1; }
+.biz-ch:not(.stack) > .biz-visual, .biz-ch:not(.stack) > .biz-split { grid-column: 2; }
+.biz-ch h2 { font-size: clamp(36px, 3vw, 46px); text-wrap: balance; }
+.biz-proof:not([open]) { gap: 0; }
+
+/* Side panel: slides open and shut; its text fades instead of flashing */
+/* Visual drawings never taller than the screen, so each chapter snaps centred */
+.biz-ch .biz-visual > svg { display: block; width: auto; max-width: 100%; height: auto; max-height: calc(100vh - 67px - 170px); margin: 0 auto; }
+#ch4 .biz-visual { align-self: center; }
+
+/* 3D gun skeleton: a soft outline until the first frame is drawn */
+.biz-gun3d-skel { pointer-events: none; position: absolute; inset: 15%; width: 70%; height: 70%; fill: var(--wash); stroke: var(--line); stroke-width: 1.5; animation: biz-skel 1.4s ease-in-out infinite; transition: opacity 300ms ease; }
+.biz-gun3d[data-ready] .biz-gun3d-skel { opacity: 0; animation: none; }
+@keyframes biz-skel { 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .biz-gun3d-skel { animation: none; } }
+/* Chapter 3 (canvas 3G): text across the top; parts move on the left; the
+   after-gun with its stamp on the right */
+.biz-stamp-th { padding: 6px 12px; border: 2px solid var(--ok); border-radius: 6px; font-weight: 600; font-size: 13px; letter-spacing: .08em; color: var(--ok); white-space: nowrap; }
+
+.biz-seg { align-self: flex-start; display: flex; padding: 3px; border-radius: 8px; background: var(--wash); }
+.biz-seg button { height: 28px; padding: 0 12px; border-radius: 6px; font-size: 12px; color: var(--dim); }
+.biz-seg button[aria-pressed="true"] { background: var(--sheet); color: var(--ink); box-shadow: 0 1px 2px var(--hair-soft), inset 0 0 0 1px var(--hair); }
+.biz-seg button:focus-visible { outline: 2px solid var(--ok); outline-offset: 2px; }
+.biz-stamp-th.cn { border-color: var(--fail); color: var(--fail); }
+
+/* Side panel (canvas mock "Side panel slide"): the panel slides as one sheet
+   with transform only. Closing: it slides out to the left, then the story
+   widens and the chapter numbers fade in at the left middle. Opening: the
+   numbers fade out, the story narrows, the panel slides in. */
+.biz-shell { position: relative; --side-w: 20vw; --slide: 600ms cubic-bezier(0.65, 0, 0.35, 1); transition: grid-template-columns 0s; }
+.biz-side { position: relative; z-index: 3; width: var(--side-w); background: var(--paper); transform: translateX(0); transition: transform var(--slide), visibility 0s; }
+.side-closed .biz-side { transform: translateX(-100%); visibility: hidden; transition: transform var(--slide), visibility 0s linear 600ms; box-shadow: 8px 0 24px rgba(19, 33, 58, 0.06); }
+.biz-side-toggle { position: absolute; z-index: 5; top: 18px; left: 0; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; background: var(--sheet); color: var(--dim); box-shadow: 0 1px 2px var(--hair-soft), inset 0 0 0 1px var(--line); transform: translateX(calc(var(--side-w) - 16px)); transition: transform var(--slide); }
+.side-closed .biz-side-toggle { transform: translateX(16px); }
+.biz-side-toggle:hover { color: var(--ink); background: #ffffff; }
+.biz-side-toggle:focus-visible { outline: 2px solid var(--ok); outline-offset: 2px; }
+.biz-rail { position: absolute; z-index: 4; left: 12px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 8px; opacity: 0; pointer-events: none; transition: opacity 200ms ease-out; }
+.side-closed .biz-rail { opacity: 1; pointer-events: auto; transition: opacity 200ms ease-out 600ms; }
+.biz-rail a { position: relative; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 10px; font-size: 13px; color: var(--dim); }
+.biz-rail a:hover { color: var(--ink); }
+.biz-rail a[aria-current="step"] { background: var(--sheet); color: var(--ink); box-shadow: inset 0 0 0 1px rgba(19, 33, 58, 0.12); }
+.biz-rail a:focus-visible { outline: 2px solid var(--ok); outline-offset: 2px; }
+.biz-rail-tip { position: absolute; left: calc(100% + 8px); top: 50%; transform: translateY(-50%); white-space: nowrap; padding: 4px 8px; border-radius: 6px; background: var(--ink); color: var(--sheet); font-size: 12px; opacity: 0; pointer-events: none; transition: opacity 120ms ease-out; }
+.biz-rail a:hover .biz-rail-tip, .biz-rail a:focus-visible .biz-rail-tip { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .biz-side, .biz-side-toggle, .biz-rail { transition: none; } }
+
+/* Content inset: further from the left edge when the side panel is closed */
+.biz-story { --pad-l: calc(var(--side-w, 20vw) + 64px); }
+.side-closed .biz-story { --pad-l: 136px; }
+.biz-story .biz-ch { padding-left: var(--pad-l); }
+.biz-ch1-acts { left: var(--pad-l); }
+/* The blueprint grid belongs to the page, not the moving content */
+.biz-shell { background-color: var(--paper); background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px); background-size: 20px 20px; }
+.biz-story { background: none; }
+/* Chapter 3, built to canvas 3I (positions from the top-left of the chapter) */
+#ch3 { display: block; padding: 0; }
+#ch3 > .biz-text { position: absolute; left: var(--pad-l); top: 56px; width: 560px; gap: 0; }
+#ch3 > .biz-text h2 { margin-top: 8px; white-space: nowrap; font-size: 46px; }
+#ch3 > .biz-text .biz-sub { margin-top: 11px; max-width: 520px; }
+.biz-move { position: absolute; left: var(--pad-l); top: 228px; width: 448px; display: grid; grid-template-columns: 196px 56px 196px; gap: 8px 0; align-items: center; }
+.biz-move-h { font-size: 13px; color: var(--dim); }
+.biz-move-row { display: flex; align-items: center; gap: 8px; height: 60px; padding: 0 10px; border-radius: 10px; background: var(--sheet); box-shadow: inset 0 0 0 1px #c9d7f3; font-size: 12px; }
+.biz-move-row.was { opacity: .55; box-shadow: inset 0 0 0 1px #f1c9c6; }
+.biz-move-row img { width: 44px; height: 44px; object-fit: contain; }
+.biz-move-row span:first-of-type { flex: 1; }
+.biz-move-arrow { justify-self: center; }
+.biz-move-note { grid-column: 1 / -1; margin: 15px 0 0; font-size: 12px; line-height: 18px; color: var(--dim); }
+.biz-after { position: absolute; left: calc(var(--pad-l) + 521px); top: 140px; width: 600px; margin: 0; }
+.biz-after .biz-gun3d { aspect-ratio: auto; height: 410px; max-height: none; }
+.biz-after-hint { margin: 4px 0 0; text-align: center; font-size: 11px; color: var(--faint); }
+.biz-after figcaption { position: absolute; left: 13px; top: 440px; width: 520px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; font-size: 14px; color: var(--dim); }
+.biz-after-tax .mono { font-size: 24px; color: var(--ok); }
+.biz-after-tax .mono.cn { color: var(--fail); }
+.biz-after-note { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.biz-gun3d.clickable .biz-gun3d-canvas { cursor: pointer; }
+.biz-gun3d.compact .biz-gun3d-label { padding: 4px 8px; font-size: 11px; line-height: 14px; display: flex; align-items: center; gap: 8px; }
+.biz-gun3d.compact .biz-gun3d-label b { display: inline; margin: 0; font-size: 11px; font-weight: 400; }
+.biz-gun3d.compact .biz-gun3d-label .where { display: none; }
+.biz-gun3d.compact .biz-gun3d-label .biz-tag { margin: 0; }
+.biz-after figcaption > * { white-space: nowrap; flex-shrink: 0; }
+.biz-after-note { flex-basis: 100%; }
+
+/* Content glides with the panel (canvas frames A1-A3): the layout switches
+   at once, and the story starts where it was and moves to its new place on
+   the panel's curve, with transform only, so nothing jumps or reflows. */
+@keyframes biz-glide-close { from { transform: translateX(calc(var(--side-w) - 72px)); } to { transform: none; } }
+@keyframes biz-glide-open { from { transform: translateX(calc(72px - var(--side-w))); } to { transform: none; } }
+.biz-shell.anim.side-closed .biz-story > .biz-ch { animation: biz-glide-close var(--slide) both; }
+.biz-shell.anim:not(.side-closed) .biz-story > .biz-ch { animation: biz-glide-open var(--slide) both; }
+@media (prefers-reduced-motion: reduce) { .biz-shell.anim .biz-story > .biz-ch { animation: none; } }
+
+/* The gun scooches and resizes with the side panel (same 600 ms curve) */
+.biz-gun3d-labs { position: absolute; inset: 0; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .biz-gun3d.gliding .biz-gun3d-canvas { transition: none; } }
+/* Chapter 5 (canvas 5C): two official decisions, one in front of the other */
+.biz-decisions { position: relative; height: 470px; }
+.biz-dec { position: absolute; left: 0; top: 0; width: 320px; box-sizing: border-box; padding: 18px 20px; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; text-align: left; border-radius: 12px; background: #ffffff; box-shadow: 0 1px 2px rgba(19, 33, 58, 0.06), inset 0 0 0 1px var(--line); transition: transform 450ms cubic-bezier(0.65, 0, 0.35, 1), opacity 450ms ease, background-color 450ms ease; }
+.biz-dec.front { z-index: 2; transform: translate(150px, 60px) rotate(2deg); cursor: default; }
+.biz-dec.back { z-index: 1; transform: rotate(-4deg); opacity: 0.8; background: #f3f6fb; cursor: pointer; }
+.biz-dec.back:hover { transform: translate(-4px, -6px) rotate(-5deg); opacity: 0.95; }
+.biz-dec:focus-visible { outline: 2px solid var(--ok); outline-offset: 3px; }
+.biz-dec-ref { font-size: 11px; color: var(--dim); }
+.biz-dec img { display: block; width: 100%; height: 150px; object-fit: contain; }
+.biz-dec-fact { font-size: 13px; line-height: 19px; color: var(--ink); }
+.biz-dec-hint { position: absolute; left: 150px; top: 440px; margin: 0; font-size: 11px; color: var(--faint); }
+/* Closed accuracy row sits level with chapter 1's Open example (bottom 14 px, 28 px tall) */
+.biz-shell .biz-side { padding-bottom: 14px; }
+.biz-proof summary { min-height: 28px; }
+
+/* The story always spans the full width; the side panel slides over it.
+   Only the content inset changes, so nothing is clipped by a moving edge. */
+.biz-shell { grid-template-columns: minmax(0, 1fr); }
+.biz-shell > .biz-side { grid-area: 1 / 1; justify-self: start; align-self: stretch; }
+.biz-shell > .biz-story { grid-area: 1 / 1; overflow-x: hidden; }
+/* Things pinned to the right edge stay still while the chapter glides */
+@keyframes biz-hold-close { from { transform: translateX(calc(72px - var(--side-w))); } to { transform: none; } }
+@keyframes biz-hold-open { from { transform: translateX(calc(var(--side-w) - 72px)); } to { transform: none; } }
+.biz-shell.anim.side-closed .biz-ch1-acts > button { animation: biz-hold-close var(--slide) both; }
+.biz-shell.anim:not(.side-closed) .biz-ch1-acts > button { animation: biz-hold-open var(--slide) both; }
+@media (prefers-reduced-motion: reduce) { .biz-shell.anim .biz-ch1-acts > button { animation: none; } }
+
+/* Chapter 6 (canvas 6L): one check -> the ready request -> your broker */
+.biz-handoff { display: flex; flex-direction: column; align-items: center; gap: 6px; align-self: center; }
+.biz-hand-node { display: flex; flex-direction: column; gap: 2px; padding: 10px 14px; border-radius: 10px; background: var(--sheet); box-shadow: inset 0 0 0 1px var(--line); font-size: 12px; color: var(--dim); }
+.biz-hand-node b { font-size: 13px; font-weight: 500; color: var(--ink); }
+.biz-hand-node.strong b { color: var(--ok); }
+.biz-hand-row { display: flex; align-items: center; gap: 20px; }
+.biz-hand-then { font-size: 12px; color: var(--dim); }
+.biz-request { width: 340px; box-sizing: border-box; padding: 22px 24px; border-radius: 10px; background: #ffffff; box-shadow: 0 6px 24px rgba(19, 33, 58, 0.1), inset 0 0 0 1px var(--line); }
+.biz-request-kicker { font-size: 11px; color: var(--dim); }
+.biz-request h3 { margin: 12px 0 0; font-size: 16px; line-height: 1.3; font-weight: 500; }
+.biz-request dl { margin: 14px 0 0; display: grid; grid-template-columns: 92px 1fr; gap: 8px 12px; font-size: 12px; line-height: 17px; }
+.biz-request dt { color: var(--dim); }
+.biz-request dd { margin: 0; }
+.biz-request-sign { margin: 16px 0 14px; padding-top: 12px; border-top: 1px dashed var(--line); font-size: 11px; color: var(--dim); }
+.biz-request-sign span { color: var(--ink); }
+/* One Next for the whole story: pinned bottom right, outside the chapters */
+.biz-next-sticky { position: absolute; z-index: 4; right: 64px; bottom: 14px; height: 28px; padding: 0 10px; font-size: 12px; gap: 4px; }
+.biz-ch .biz-actions { right: 140px; }
+/* Chapter 3: the heat gun grows into the room it has (more when the side
+   panel is closed), never taller than the screen allows */
+.biz-after { top: 110px; width: clamp(600px, calc(100% - var(--pad-l) - 521px - 96px), 900px); }
+.biz-after .biz-gun3d { width: 100%; height: auto; aspect-ratio: 600 / 410; max-height: calc(100vh - 67px - 110px - 116px); }
+.biz-after figcaption { position: static; width: auto; margin: 16px 0 0 13px; }
+/* Chapter 5: keep the two cards centred in their column at any width */
+.biz-decisions { justify-self: center; width: 470px; }
+/* Chapter 5: the decision cards grow a little when the side panel closes,
+   on the panel's curve, and shrink back when it opens */
+.biz-decisions { transform-origin: 50% 40%; transition: transform 600ms cubic-bezier(0.65, 0, 0.35, 1); }
+.side-closed .biz-decisions { transform: scale(1.18); }
+@media (prefers-reduced-motion: reduce) { .biz-decisions { transition: none; } }
+
+/* Chapter 6 (canvas 6O): what each team gets, on a solid panel */
+.biz-gets { box-sizing: border-box; max-width: 460px; padding: 16px 18px; border-radius: 12px; background: var(--sheet); box-shadow: inset 0 0 0 1px var(--line); }
+.biz-gets > p { margin: 0 0 8px; font-size: 12px; color: var(--dim); }
+.biz-gets dl { margin: 0; display: grid; grid-template-columns: 130px 1fr; }
+.biz-gets dt, .biz-gets dd { margin: 0; padding: 8px 0; border-top: 1px solid var(--hair); font-size: 13px; }
+.biz-gets dt { font-weight: 500; }
+.biz-gets dd { color: var(--dim); }
+.biz-gets dt:first-of-type, .biz-gets dd:first-of-type { border-top: 0; }
+.biz-gets .broker { margin: 4px 0 0; padding-top: 10px; border-top: 1px solid var(--hair); font-size: 13px; color: var(--dim); }
+.biz-gets .broker b { font-weight: 500; color: var(--ok); }
+
+/* Chapter 7 (canvas 7A): the first step of the check */
+.biz-ch7-cta { display: flex; align-items: center; gap: 20px; margin-top: 8px; }
+.biz-ch7-cta .biz-btn { height: 44px; padding: 0 20px; font-size: 15px; }
+.biz-start { align-self: center; justify-self: center; width: min(100%, 460px); box-sizing: border-box; padding: 24px; border-radius: 12px; background: #ffffff; box-shadow: 0 2px 10px rgba(19, 33, 58, 0.06), inset 0 0 0 1px var(--line); }
+.biz-start-step { font-size: 11px; color: var(--dim); }
+.biz-start h3 { margin: 8px 0 0; font-size: 16px; font-weight: 500; }
+.biz-start-field { display: block; margin: 14px 0 0; padding: 0; border: 0; }
+.biz-start-field > span, .biz-start-field legend { display: block; margin-bottom: 6px; padding: 0; font-size: 12px; color: var(--dim); }
+.biz-start-field input { box-sizing: border-box; width: 100%; height: 40px; padding: 0 12px; border-radius: 8px; border: 0; box-shadow: inset 0 0 0 1px var(--line); font: inherit; font-size: 13px; color: var(--ink); background: #ffffff; }
+.biz-start-field input:focus-visible { outline: 2px solid var(--ok); outline-offset: 1px; }
+.biz-start-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.biz-start-chips button, .biz-start-chips a { height: 32px; padding: 0 12px; display: inline-flex; align-items: center; border-radius: 8px; font-size: 13px; color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); background: #ffffff; }
+.biz-start-chips button[aria-pressed="true"] { background: var(--ok-wash); color: var(--ok); box-shadow: inset 0 0 0 1px var(--ok); }
+.biz-start-drop { width: 100%; height: 92px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; border-radius: 10px; border: 1.5px dashed var(--line); background: transparent; font-size: 13px; color: var(--dim); cursor: pointer; }
+.biz-start-drop small { font-size: 12px; }
+.biz-start-drop:hover { border-color: var(--ok); color: var(--ink); }
+.biz-start-foot { margin-top: 18px; display: flex; justify-content: flex-end; }
+.biz-start-foot .biz-btn { height: 36px; padding: 0 16px; font-size: 13px; }
+
+/* A chapter's secondary link (chapter 5: See the full test) sits bottom left,
+   clear of the sticky Next */
+.biz-ch .biz-actions { left: var(--pad-l); right: auto; }
+
+/* Chapter 4 (canvas 4G): the tax on the heat gun, today and after, in plain
+   words; the year's example amounts as a short list with thin bars */
+.biz-taxcard-wrap { align-self: center; justify-self: center; width: min(100%, 500px); }
+.biz-taxcard { box-sizing: border-box; padding: 24px; border-radius: 12px; background: #ffffff; box-shadow: 0 2px 10px rgba(19, 33, 58, 0.06), inset 0 0 0 1px var(--line); }
+.biz-taxcard header { display: flex; justify-content: space-between; align-items: baseline; font-size: 15px; font-weight: 500; }
+.biz-taxcard header .mono { font-size: 11px; font-weight: 400; color: var(--dim); }
+.biz-taxgrid { margin-top: 18px; display: grid; grid-template-columns: 1fr 120px 130px; gap: 12px; align-items: baseline; font-size: 13px; }
+.biz-taxgrid .h { font-size: 12px; color: var(--dim); }
+.biz-taxgrid .k { color: var(--dim); }
+.biz-taxgrid .big { font-size: 22px; }
+.biz-taxgrid .was { color: var(--dim); text-decoration: line-through; }
+.biz-taxgrid .after { color: var(--ok); }
+.biz-taxcard footer { margin-top: 18px; padding-top: 14px; border-top: 1px dashed var(--line); display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 13px; }
+.biz-taxcard footer b { font-weight: 500; color: var(--ok); }
+.biz-year-h { margin: 20px 0 6px; font-size: 12px; color: var(--dim); }
+.biz-year-row { display: grid; grid-template-columns: 200px 1fr 64px; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--hair); font-size: 12px; color: var(--dim); }
+.biz-year-row:first-child { border-top: 0; }
+.biz-year-row .bar { height: 6px; border-radius: 3px; background: #9fb4d8; }
+.biz-year-row.cost .bar { background: var(--line); }
+.biz-year-row.keep .bar { background: var(--ok); }
+.biz-year-row .mono { text-align: right; font-size: 14px; color: var(--ink); }
+.biz-year-row.keep .mono { color: var(--ok); }
+
+/* Chapter 2 (motion A): the parts keep their open-panel size and grow as one
+   picture when the panel closes, like chapter 5, instead of reflowing. */
+.biz-split { width: min(100%, 860px, calc(80vw - 630px)); transform-origin: 50% 50%; transition: transform 600ms cubic-bezier(0.65, 0, 0.35, 1); }
+.side-closed .biz-split { transform: scale(1.18); }
+@media (prefers-reduced-motion: reduce) { .biz-split { transition: none; } }
+
+/* No side panel (30 Nov): the chapter numbers show from the start. */
+.side-closed .biz-rail { transition: none; }
+
+/* Loading skeleton for the story ((home)/loading.tsx): chapter 1's layout
+   in grey blocks, so the page shows at once and nothing slides in. */
+.biz-skel-page { box-sizing: border-box; height: 100%; display: grid; grid-template-columns: minmax(0, 470px) minmax(0, 1fr); column-gap: 32px; align-items: center; padding: 64px 64px 64px 136px; }
+.biz-skel-page .sk { display: block; border-radius: 8px; background: #e3eaf4; animation: biz-skel-pulse 1.2s ease-in-out infinite alternate; }
+.biz-skel-page .sk-text { display: flex; flex-direction: column; gap: 10px; }
+.biz-skel-page .sk-visual { height: min(520px, 70vh); border-radius: 16px; }
+@keyframes biz-skel-pulse { from { opacity: 1; } to { opacity: 0.55; } }
+@media (prefers-reduced-motion: reduce) { .biz-skel-page .sk { animation: none; } }

@@ -17,7 +17,7 @@ test("the heat-gun plan links to its before, comparison, and after CBP rulings",
 
 test("the animated proof points to the accuracy page", () => {
   assert.match(landing, /className="track" data-k="track"/);
-  assert.match(landing, /href="\/accuracy#plan-checks"/);
+  assert.match(landing, /href="\/technical\/accuracy#plan-checks"/);
   assert.match(copy, /claimAccuracy: .*63\.4%/);
   assert.match(copy, /claimAuto: .*The rest go to a person/);
 });
@@ -33,6 +33,6 @@ test("the developer tab uses the hosted MCP endpoint", () => {
 });
 
 test("the benchmark link reaches the method evidence section", () => {
-  assert.match(proof, /href="\/method#check"/);
+  assert.match(proof, /href="\/technical\/method#check"/);
   assert.match(readFileSync(new URL("../src/components/op/screens/method-page.tsx", import.meta.url), "utf8"), /<section id="check"/);
 });

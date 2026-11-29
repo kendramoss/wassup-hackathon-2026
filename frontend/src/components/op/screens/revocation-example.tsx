@@ -34,7 +34,7 @@ export function RevocationExample() {
         <p className="eyebrow">{E.eyebrow}</p>
         <h1 className="mt-1 text-[28px] tracking-[-0.05em]">{E.title}</h1>
         <p className="duo mt-2 max-w-[72ch] text-[13.5px]">{E.lede}</p>
-        <ExampleTour at="/examples/revocation-alert" />
+        <ExampleTour at="/technical/examples/revocation-alert" />
       </div>
 
       <section aria-labelledby="rx-answer" className={sheet}>

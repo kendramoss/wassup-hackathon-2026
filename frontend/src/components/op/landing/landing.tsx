@@ -391,13 +391,13 @@ export function Landing() {
                       <p className="read">{L.planCheck.foot}</p>
                     </details>
                     <p className="pcfoot dimn">
-                      <Link href="/accuracy#plan-checks">{L.planCheck.link}</Link>
+                      <Link href="/technical/accuracy#plan-checks">{L.planCheck.link}</Link>
                     </p>
                   </div>
                   <div className="testfoot">
                     <span>{copy.name} · test sheet 01</span>
                     <span className="endcta" data-k="endcta">
-                      <Link href="/accuracy">{L.more}</Link>
+                      <Link href="/technical/accuracy">{L.more}</Link>
                       <ButtonLink href="/cases">{L.cta}</ButtonLink>
                     </span>
                   </div>
@@ -417,8 +417,8 @@ export function Landing() {
         <nav aria-label="More about UndeLabs">
           <a href={L.repo} target="_blank" rel="noreferrer">GitHub</a>
           <a href={`${L.repo}/blob/main/docs/ROADMAP.md`} target="_blank" rel="noreferrer">{L.roadmap}</a>
-          <Link href="/method">{copy.method.footer}</Link>
-          <Link href="/developers">{copy.nav.api}</Link>
+          <Link href="/technical/method">{copy.method.footer}</Link>
+          <Link href="/technical/developers">{copy.nav.api}</Link>
           <Link href="/privacy">{copy.legal.footer.privacy}</Link>
           <Link href="/terms">{copy.legal.footer.terms}</Link>
         </nav>

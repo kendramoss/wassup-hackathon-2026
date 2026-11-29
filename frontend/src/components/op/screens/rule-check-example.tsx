@@ -40,7 +40,7 @@ export function RuleCheckExample() {
         <p className="eyebrow">{E.eyebrow}</p>
         <h1 className="mt-1 text-[28px] tracking-[-0.05em]">{E.title}</h1>
         <p className="duo mt-2 max-w-[72ch] text-[13.5px]">{E.lede}</p>
-        <ExampleTour at="/examples/rule-check" />
+        <ExampleTour at="/technical/examples/rule-check" />
       </div>
 
       <section aria-labelledby="ex-product" className={sheet}>
