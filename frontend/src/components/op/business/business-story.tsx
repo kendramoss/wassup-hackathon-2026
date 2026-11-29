@@ -191,26 +191,36 @@ export function BusinessStory() {
 
           <Chapter i={5}>
             <Text n={6} title="Each team gets its answer" sub="Your customs broker gets a ready request to send">
-              <Actions next="Next: try it" />
               <p className="biz-fine">Made for these roles. No customers yet.</p>
             </Text>
-            <section aria-label="The heat gun check, by role" className="biz-visual biz-card biz-roles">
-              <header>
-                <span>Heat gun check</span>
-                <span className="mono" style={{ fontSize: 12 }}>1 answer</span>
-              </header>
-              <Role n="01" who="Supply chain manager" gets="Tax saved vs extra cost" show={<span className="mono" style={{ fontSize: 15 }}><s style={{ color: "var(--dim)" }}>≈41.7%</s>  ≈16.7%</span>} />
-              <Role n="02" who="Trade compliance manager" gets="The likely country, and changes past decisions support" show={<span className="biz-stamp" style={{ color: "var(--ok)", fontSize: 12, padding: "4px 10px", borderWidth: 1.5 }}>MADE IN THAILAND</span>} />
-              <Role n="03" who="U.S. importer" gets="Avoids paying for a change that saves nothing" show={<span style={{ fontSize: 13, color: "var(--fail)" }}>Warning: this change saves nothing</span>} />
-              <Role n="04" who="Factory in Thailand" gets="Which parts to start making" show={<span className="mono" style={{ fontSize: 15 }}>4 parts to start making</span>} />
-              <footer>
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--dim)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
-                  <path d="M14 2v4a2 2 0 0 0 2 2h4" />
-                </svg>
-                <span>Your broker gets a ready request to send</span>
-              </footer>
-            </section>
+            <Actions next="Next: try it" />
+            <div className="biz-visual biz-handoff">
+              <div className="biz-hand-node">
+                <b>One check</b>
+                <span>Heat gun, 12.5 A</span>
+              </div>
+              <svg className="biz-hand-arrow" width="14" height="28" viewBox="0 0 14 28" aria-hidden="true" fill="none" stroke="var(--ok)" strokeWidth="1.5"><path d="M7 0v22M2 17l5 6 5-6" /></svg>
+              <article className="biz-request" aria-label="Draft request for a ruling">
+                <span className="biz-request-kicker mono">Draft · 19 CFR Part 177</span>
+                <h3>Request for a ruling on country of origin</h3>
+                <dl>
+                  <dt>Product</dt><dd>Heat gun, 12.5 A, 120 V</dd>
+                  <dt>Parts made in</dt><dd>Thailand: motor and fan, circuit board, switch, power cord, housing</dd>
+                  <dt>Asked origin</dt><dd>Thailand</dd>
+                  <dt>Supported by</dt><dd className="mono">N345938</dd>
+                </dl>
+                <p className="biz-request-sign">Importer name and signature: <span>[your client]</span></p>
+                <span className="biz-stamp-th">LIKELY MADE IN THAILAND</span>
+              </article>
+              <svg className="biz-hand-arrow" width="14" height="28" viewBox="0 0 14 28" aria-hidden="true" fill="none" stroke="var(--ok)" strokeWidth="1.5"><path d="M7 0v22M2 17l5 6 5-6" /></svg>
+              <div className="biz-hand-row">
+                <div className="biz-hand-node strong">
+                  <b>Your broker</b>
+                  <span>Checks it, signs, sends it to U.S. Customs</span>
+                </div>
+                <span className="biz-hand-then">Then: an official decision</span>
+              </div>
+            </div>
           </Chapter>
 
           <Chapter i={6} stack>
@@ -412,17 +422,6 @@ function PartTile({ k, name, cn }: { k: string; name: string; cn: boolean }) {
         <span className={`biz-tag ${cn ? "cn" : "th"}`}>{cn ? "CN" : "TH"}</span>
       </figcaption>
     </figure>
-  );
-}
-
-function Role({ n, who, gets, show }: { n: string; who: string; gets: string; show: ReactNode }) {
-  return (
-    <div className="biz-role">
-      <span className="mono" style={{ fontSize: 12, color: "var(--dim)" }}>{n}</span>
-      <span className="who">{who}</span>
-      {show}
-      <span className="gets">{gets}</span>
-    </div>
   );
 }
 
