@@ -139,7 +139,7 @@ export function BusinessStory() {
                 <div className="biz-split-grid one">
                   {parts3d.filter((p) => !p.cn).map((p) => <PartTile key={p.k} {...p} />)}
                 </div>
-                <p className="biz-step"><span className="biz-tag th">TH</span>Put together in Thailand. That is a step, not a part, so it does not change the count</p>
+                <p className="biz-step"><span className="biz-tag th">TH</span>Put together in Thailand</p>
               </section>
             </div>
           </Chapter>
@@ -186,10 +186,7 @@ export function BusinessStory() {
               </dl>
               <Actions next="Next: for brokers" secondary={<Link href="/accuracy" className="biz-link">See the full test</Link>} />
             </Text>
-            <div className="biz-visual biz-letters">
-              <Letter cls="a" refText="Official decision N328954 · 2022" fact="Motor, circuit board, switch and cord from China" stamp="MADE IN: CHINA" color="var(--fail)" />
-              <Letter cls="b" refText="Official decision N357771 · 2026" fact="Motor, fan, circuit board and cord now made in Thailand" stamp="MADE IN: THAILAND" color="var(--ok)" />
-            </div>
+            <Decisions />
           </Chapter>
 
           <Chapter i={5}>
@@ -429,15 +426,38 @@ function Role({ n, who, gets, show }: { n: string; who: string; gets: string; sh
   );
 }
 
-function Letter({ cls, refText, fact, stamp, color }: { cls: string; refText: string; fact: string; stamp: string; color: string }) {
+// Chapter 5 (canvas 5C): the 2026 official decision in front of the 2022
+// one. Clicking the card behind brings it to the front.
+const decisions = [
+  { year: "2026", ref: "Official decision N357771 · 2026", fact: "Motor, fan, circuit board and cord now made in Thailand", stamp: "MADE IN: THAILAND", th: true },
+  { year: "2022", ref: "Official decision N328954 · 2022", fact: "Motor, circuit board, switch and cord from China", stamp: "MADE IN: CHINA", th: false },
+];
+
+function Decisions() {
+  const [front, setFront] = useState("2026");
   return (
-    <article aria-label={refText} className={`biz-letter ${cls}`}>
-      <span className="ref mono">{refText}</span>
-      {[70, 90, 82, 60].map((w) => <span key={w} className="line" style={{ width: `${w}%` }} />)}
-      <span className="fact">{fact}</span>
-      {[88, 76].map((w) => <span key={w} className="line" style={{ width: `${w}%` }} />)}
-      <span className="biz-stamp" style={{ color, transform: "rotate(-3deg)" }}>{stamp}</span>
-    </article>
+    <div className="biz-visual biz-decisions">
+      {decisions.map((d) => {
+        const isFront = d.year === front;
+        return (
+          <button
+            key={d.year}
+            type="button"
+            className={`biz-dec ${isFront ? "front" : "back"}`}
+            aria-pressed={isFront}
+            aria-label={isFront ? `${d.ref}: ${d.stamp}` : `Bring the ${d.year} decision to the front`}
+            onClick={() => setFront(d.year)}
+          >
+            <span className="biz-dec-ref mono">{d.ref}</span>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={`/biz/parts/gun-${d.th ? "th" : "cn"}.png`} alt="" />
+            <span className="biz-dec-fact">{d.fact}</span>
+            <span className={`biz-stamp-th${d.th ? "" : " cn"}`}>{d.stamp}</span>
+          </button>
+        );
+      })}
+      <p className="biz-dec-hint">Click the card behind to compare</p>
+    </div>
   );
 }
 
