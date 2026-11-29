@@ -19,6 +19,7 @@ const chapters = ["The problem", "The main parts", "The change", "The savings", 
 export function BusinessStory() {
   const story = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(0);
+  const [sideOpen, setSideOpen] = useState(true);
   // Both "Open the heat gun example" links go straight to the pinned case's
   // plan tour, as on the landing (#892).
   const { tour } = useDemoLinks();
@@ -40,9 +41,20 @@ export function BusinessStory() {
     <div className="biz">
       <BusinessBar />
 
-      <div className="biz-shell">
+      <div className={`biz-shell${sideOpen ? "" : " side-closed"}`}>
         <aside aria-label="About UndeLabs" className="biz-side">
-          <span className="biz-side-label">How it works</span>
+          <div className="biz-side-head">
+            <span className="biz-side-label">How it works</span>
+            <button
+              type="button"
+              className="biz-side-toggle"
+              aria-expanded={sideOpen}
+              aria-label={sideOpen ? "Hide the side panel" : "Show the side panel"}
+              onClick={() => setSideOpen((o) => !o)}
+            >
+              <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6"><path d={sideOpen ? "M10 3 5 8l5 5" : "M6 3l5 5-5 5"} /></svg>
+            </button>
+          </div>
           <nav aria-label="Chapters" className="biz-chapters">
             {chapters.map((t, i) => (
               <a key={t} href={`#ch${i + 1}`} aria-current={active === i ? "step" : undefined}>
@@ -59,7 +71,7 @@ export function BusinessStory() {
               <b className="biz-proof-pct mono">96%</b>
               <svg className="biz-proof-chev" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M6 3l5 5-5 5" /></svg>
             </summary>
-            <span className="biz-proof-t">right when it says it is sure</span>
+            <span className="biz-proof-t">of its confident answers were right</span>
             <svg width="240" height="28" viewBox="0 0 240 28" role="img" aria-label="100 bars: 96 right, 4 wrong">
               {Array.from({ length: 100 }, (_, i) => (
                 <rect key={i} x={i * 2.4} y="0" width="1.6" height="28" fill={i < 96 ? "var(--ok)" : "var(--fail)"} />

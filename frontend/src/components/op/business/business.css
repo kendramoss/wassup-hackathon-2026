@@ -34,9 +34,9 @@
 .biz :focus-visible { outline: 2px solid var(--ok); outline-offset: 2px; border-radius: 6px; }
 
 /* Shell: left panel is a fifth of the page */
-.biz-shell { flex: 1; min-height: 0; display: grid; grid-template-columns: 20% minmax(0, 1fr); }
+.biz-shell { flex: 1; min-height: 0; display: grid; grid-template-columns: 20% minmax(0, 1fr); transition: grid-template-columns 200ms var(--ease); }
 .biz-side { box-sizing: border-box; padding: 24px; display: flex; flex-direction: column; border-right: 1px solid var(--hair); min-height: 0; }
-.biz-side-label { font-size: 13px; color: var(--dim); margin-bottom: 8px; }
+.biz-side-label { font-size: 13px; color: var(--dim); }
 .biz-chapters { display: flex; flex-direction: column; gap: 0; }
 .biz-chapters a { height: min(30px, calc((50vh - 120px) / 7)); display: flex; align-items: center; gap: 12px; padding: 0 12px; border-radius: 8px; font-size: 14px; color: var(--dim); transition: color 150ms var(--ease), background-color 150ms var(--ease); }
 .biz-chapters a:hover { color: var(--ink); }
@@ -344,3 +344,18 @@
 .biz-proof-chev { color: var(--dim); transition: transform 150ms var(--ease); }
 .biz-proof[open] .biz-proof-chev { transform: rotate(90deg); }
 .biz-proof summary:focus-visible { outline: 2px solid var(--ok); outline-offset: 2px; border-radius: 4px; }
+
+/* Side panel: collapsible from the button beside "How it works" */
+.biz-side-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.biz-side-toggle { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 8px; color: var(--dim); flex-shrink: 0; }
+.biz-side-toggle:hover { background: var(--sheet); color: var(--ink); }
+.biz-side-toggle:focus-visible { outline: 2px solid var(--ok); outline-offset: 2px; }
+.biz-shell.side-closed { grid-template-columns: 64px minmax(0, 1fr); }
+.side-closed .biz-side { padding: 24px 16px; overflow: hidden; }
+.side-closed .biz-side > :not(.biz-side-head), .side-closed .biz-side-label { display: none; }
+/* Accuracy, open: the big number with its line right under it */
+.biz-proof summary { flex-wrap: wrap; }
+.biz-proof[open] summary { row-gap: 0; }
+.biz-proof[open] .biz-proof-pct { order: 3; flex-basis: 100%; margin-left: 0; line-height: 1.1; }
+.biz-proof[open] .biz-proof-chev { margin-left: auto; }
+.biz-proof[open] .biz-proof-t { margin-top: -8px; }
