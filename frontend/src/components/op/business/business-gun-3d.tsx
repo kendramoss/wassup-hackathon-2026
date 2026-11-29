@@ -174,7 +174,7 @@ export function BusinessGun3D({ after }: { after: boolean }) {
       gun.traverse((o) => {
         const pos = (o as unknown as { geometry?: { attributes?: { position?: { count: number; getX(i: number): number; getY(i: number): number; getZ(i: number): number } } } }).geometry?.attributes?.position;
         if (!pos) return;
-        const step = Math.max(1, Math.floor(pos.count / 400));
+        const step = Math.max(1, Math.floor(pos.count / 150));
         for (let i = 0; i < pos.count; i += step) {
           const p = new THREE.Vector3(pos.getX(i), pos.getY(i), pos.getZ(i)).applyMatrix4(o.matrixWorld);
           pts.push(p);
@@ -186,27 +186,44 @@ export function BusinessGun3D({ after }: { after: boolean }) {
       const sphere = new THREE.Sphere(mid, Math.max(...pts.map((q) => q.distanceTo(mid))));
       sphere.radius *= 1.02;
       ctl.target.copy(sphere.center);
+      // Fit for the angle being viewed: the closest distance at which every
+      // point of the gun is inside the frame. Recomputed as it turns, so it
+      // fills the box at rest and is never cut off from any angle.
+      const off = pts.map((q) => q.clone().sub(ctl.target));
+      const d = new THREE.Vector3(), right = new THREE.Vector3(), up = new THREE.Vector3();
+      const need = () => {
+        const tv = Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2) * 0.96, th = tv * cam.aspect;
+        d.copy(cam.position).sub(ctl.target).normalize();
+        right.crossVectors(cam.up, d).normalize();
+        up.crossVectors(d, right);
+        let dist = 0;
+        for (const q of off) {
+          const z = q.dot(d);
+          dist = Math.max(dist, z + Math.abs(q.dot(right)) / th, z + Math.abs(q.dot(up)) / tv);
+        }
+        return dist;
+      };
+      const setDist = (dist: number) => {
+        cam.position.copy(ctl.target).add(d.copy(cam.position).sub(ctl.target).normalize().multiplyScalar(dist));
+        cam.near = Math.max(0.05, dist - sphere.radius * 2);
+        cam.far = dist + sphere.radius * 2;
+        cam.updateProjectionMatrix();
+      };
       const resize = () => {
         const w = el.clientWidth, h = el.clientHeight;
         if (!w || !h) return;
         renderer.setSize(w, h, false);
         cam.aspect = w / h;
-        // Turns freely in every direction, so fit the sphere around the gun:
-        // nothing leaves the frame from any angle.
-        const vFov = THREE.MathUtils.degToRad(cam.fov) / 2;
-        const hFov = Math.atan(Math.tan(vFov) * cam.aspect);
-        const dist = sphere.radius / Math.sin(Math.min(vFov, hFov));
-        const now = cam.position.clone().sub(ctl.target);
-        cam.position.copy(ctl.target).add(now.normalize().multiplyScalar(dist));
-        cam.near = Math.max(0.1, dist - sphere.radius * 2);
-        cam.far = dist + sphere.radius * 2;
         cam.updateProjectionMatrix();
+        setDist(need());
       };
       const ro = new ResizeObserver(resize);
       ro.observe(el);
       resize();
       const tick = () => {
         ctl.update();
+        const now = cam.position.distanceTo(ctl.target), want = need();
+        if (Math.abs(want - now) > 1e-3) setDist(now + (want - now) * 0.25);
         renderer.render(scene, cam);
         place();
         raf = requestAnimationFrame(tick);
