@@ -19,7 +19,9 @@ const PARTS: Part[] = [
 
 export function BusinessGun3D({ after, showLabels = true, compact = false, onToggle }: { after: boolean; showLabels?: boolean; compact?: boolean; onToggle?: () => void }) {
   const toggleRef = useRef(onToggle);
-  toggleRef.current = onToggle;
+  useEffect(() => {
+    toggleRef.current = onToggle;
+  }, [onToggle]);
   const stage = useRef<HTMLDivElement>(null);
   const lines = useRef<SVGSVGElement>(null);
   const labels = useRef<HTMLDivElement>(null);
