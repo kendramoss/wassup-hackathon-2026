@@ -111,7 +111,7 @@ def read_committed_selection(root,commit,path,expected_sha256):
         record=json.loads(raw)
     except (ValueError,UnicodeError):
         raise ValueError('selection JSON invalid') from None
-    if not isinstance(record,dict) or record.get('schema_version')!=2 or record.get('split')!='dev' or record.get('mode') not in ('automatic_tokenization','stronger_minimization'):
+    if not isinstance(record,dict) or type(record.get('schema_version')) is not int or record['schema_version']!=2 or record.get('split')!='dev' or record.get('mode') not in ('automatic_tokenization','stronger_minimization'):
         raise ValueError('selection does not identify a protected development choice')
     if 'committed_selection' in record:
         raise ValueError('selection file must not claim its own commit')
@@ -139,13 +139,18 @@ def _timestamp(value):
     return result
 
 
+def _sibling(name):
+    spec=importlib.util.spec_from_file_location(name,pathlib.Path(__file__).resolve().parent/(name+'.py'))
+    module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+    return module
+
+
 def plan_cost_bound(proof,*,now,ends_by,max_raw_attempts,input_upper,max_output):
-    if isinstance(proof,dict) and proof.get('schema_version')==2:
-        spec=importlib.util.spec_from_file_location('absolute_pricing',pathlib.Path(__file__).resolve().parent/'absolute_pricing.py')
-        module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+    if isinstance(proof,dict) and type(proof.get('schema_version')) is int and proof['schema_version']==2:
+        module=_sibling('absolute_pricing')
         return module.absolute_plan_cost_bound(proof,now=now,ends_by=ends_by,max_raw_attempts=max_raw_attempts,
                                                input_upper=input_upper,max_output=max_output,timestamp=_timestamp)
-    if not isinstance(proof,dict) or set(proof)!=_PRICE_KEYS or proof.get('schema_version')!=1:
+    if not isinstance(proof,dict) or set(proof)!=_PRICE_KEYS or type(proof.get('schema_version')) is not int or proof['schema_version']!=1:
         raise ValueError('complete closed pricing proof required')
     if not isinstance(proof.get('model'),str) or not re.fullmatch(r'[A-Za-z0-9_./-]{1,160}',proof['model']):
         raise ValueError('priced alias invalid')
@@ -161,13 +166,7 @@ def plan_cost_bound(proof,*,now,ends_by,max_raw_attempts,input_upper,max_output)
         raise ValueError('price proof does not cover the whole run')
     values=[]
     for key in ('input_usd_per_million','output_usd_per_million'):
-        try:
-            x=decimal.Decimal(str(proof[key]))
-        except decimal.InvalidOperation:
-            raise ValueError('price invalid') from None
-        if not x.is_finite() or not 0<x<=1000 or x.as_tuple().exponent < -9:
-            raise ValueError('price invalid')
-        values.append(x)
+        values.append(_sibling('absolute_pricing').strict_price(proof[key]))
     for value,bound in ((max_raw_attempts,64),(input_upper,1_000_000),(max_output,32768)):
         if type(value) is not int or not 0<value<=bound:
             raise ValueError('raw attempt/token bound invalid')
@@ -177,7 +176,67 @@ def plan_cost_bound(proof,*,now,ends_by,max_raw_attempts,input_upper,max_output)
     per=sum((v*n/1_000_000).quantize(nano,rounding=decimal.ROUND_CEILING) for v,n in zip(values,(input_upper,max_output)))+decimal.Decimal('.001')
     return {'logical_cells':logical,'max_raw_attempts':attempts,'worst_case_usd':format((per*attempts).normalize(),'f'),
             'per_raw_attempt_usd':format(per.normalize(),'f'),'budget_status':'UNRESERVED_NOT_AUTHORIZED',
+            'forecast_scope':'synthetic_scalar_compat_not_final_admission_authority',
             'pricing_sha256':sha256(json.dumps(proof,sort_keys=True,separators=(',',':')).encode())}
+
+
+def profile_sha256(profile):
+    checked=_sibling('study_profile').validate_profile(profile)
+    return sha256(json.dumps(checked,sort_keys=True,separators=(',',':')).encode())
+
+
+def profile_plan_forecast(profile,proofs,floors,charge_rates,*,now,ends_by):
+    """Profile-bound full worst-case SUM. Forecast only: no reservation, funding or inference authority.
+
+    Every raw attempt is priced at the dearest alias reserve bound, which dominates any per-route alias mix.
+    The numeric policy floor is a minimum check, not proof of authenticated price provenance."""
+    profile_module=_sibling('study_profile')
+    checked=profile_module.validate_profile(profile)
+    bounds=profile_module.raw_call_bounds(checked)
+    aliases=set(checked['models'].values())
+    if not all(isinstance(x,dict) for x in (proofs,floors,charge_rates)) or any(set(x)!=aliases for x in (proofs,floors,charge_rates)):
+        raise ValueError('pricing proof, policy floor and charge rate required for exactly the profile aliases')
+    pricing=_sibling('absolute_pricing')
+    quality=checked['quality']
+    need_cap=max(v for k,v in quality.items() if k.endswith('_output_tokens'))
+    per_alias={}
+    for alias in sorted(aliases):
+        proof=proofs[alias]
+        if not isinstance(proof,dict) or proof.get('model')!=alias:
+            raise ValueError('pricing proof does not name the profile alias')
+        bound=plan_cost_bound(proof,now=now,ends_by=ends_by,max_raw_attempts=1,input_upper=1,max_output=1)
+        if proof['outbound_output_cap']<need_cap:
+            raise ValueError('pricing proof outbound cap is below the profile quality settings')
+        rates={}
+        for label,source in (('floor',floors[alias]),('charge',charge_rates[alias])):
+            if not isinstance(source,dict) or set(source)!={'input_usd_per_million','output_usd_per_million'}:
+                raise ValueError('closed rate pair required')
+            rates[label]=tuple(pricing.strict_price(source[k]) for k in ('input_usd_per_million','output_usd_per_million'))
+        reserve=tuple(pricing.strict_price(proof[k]) for k in ('input_usd_per_million','output_usd_per_million'))
+        if any(r<f for r,f in zip(reserve,rates['floor'])):
+            raise ValueError('reservation rate is below the applicable policy floor')
+        if any(c>r for c,r in zip(rates['charge'],reserve)):
+            raise ValueError('charge rate exceeds the reservation rate')
+        text=lambda pair:tuple(format(v,'f') for v in pair)
+        per_alias[alias]={'pricing_sha256':bound['pricing_sha256'],'per_raw_attempt_usd':bound['per_raw_attempt_usd'],
+            'reservation_input_usd_per_million':proof['input_usd_per_million'],'reservation_output_usd_per_million':proof['output_usd_per_million'],
+            'policy_floor_input_usd_per_million':text(rates['floor'])[0],'policy_floor_output_usd_per_million':text(rates['floor'])[1],
+            'charge_input_usd_per_million':text(rates['charge'])[0],'charge_output_usd_per_million':text(rates['charge'])[1],
+            'billed_input_upper':bound['billed_input_upper'],'billed_output_and_thinking_upper':bound['billed_output_and_thinking_upper'],
+            'outbound_output_cap':proof['outbound_output_cap']}
+    dominating=max(per_alias,key=lambda a:(decimal.Decimal(per_alias[a]['per_raw_attempt_usd']),a))
+    per=decimal.Decimal(per_alias[dominating]['per_raw_attempt_usd'])
+    attempts=bounds['whole_plan_raw_attempts']
+    return {'forecast_kind':'profile_bound_full_worst_case_sum','profile_id':checked['profile_id'],'profile_sha256':profile_sha256(checked),
+            'raw_call_bounds':bounds,'whole_plan_raw_attempts':attempts,'aliases':per_alias,'dominating_alias':dominating,
+            'dominating_per_raw_attempt_usd':format(per.normalize(),'f'),
+            'full_worst_case_basis':'whole_plan_raw_attempts_x_dominating_alias_reserve_bound',
+            'full_worst_case_sum_usd':format((per*attempts).normalize(),'f'),
+            'expected_spend_usd':None,'expected_spend_status':'NOT_ESTIMATED',
+            'simultaneous_holds':{'whole_plan_hold_required':False,'max_in_flight':quality['max_in_flight'],
+                                  'max_in_flight_hold_usd':format((per*quality['max_in_flight']).normalize(),'f')},
+            'budget_status':'UNRESERVED_NOT_AUTHORIZED','completion_affordability_guaranteed':False,
+            'price_provenance':'numeric_floor_check_only_not_authenticated_provenance','b2_must_verify_fresh_metadata_and_tiers':True}
 
 
 def authorize_live(_manifest):

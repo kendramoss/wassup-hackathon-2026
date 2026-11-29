@@ -13,11 +13,19 @@ _BOUND_KEYS={'basis','input_tokens','output_and_thinking_tokens','max_upstream_c
              'source_sha256','reasoning_included','multiplication_policy'}
 _HASH=re.compile('[0-9a-f]{64}')
 _MODEL=re.compile('[A-Za-z0-9_./-]{1,160}')
+_PRICE=re.compile(r'[0-9]{1,4}(?:\.[0-9]{1,9})?')
 _DOC_HOSTS={'aistudio.google.com','ai.google.dev','docs.cloud.google.com','cloud.google.com','docs.litellm.ai'}
 
 
+def strict_price(value):
+    if type(value) is not str or not _PRICE.fullmatch(value):raise ValueError('price invalid')
+    price=decimal.Decimal(value)
+    if not 0<price<=1000:raise ValueError('price invalid')
+    return price
+
+
 def absolute_plan_cost_bound(proof,*,now,ends_by,max_raw_attempts,input_upper,max_output,timestamp):
-    if not isinstance(proof,dict) or set(proof)!=_KEYS or proof.get('schema_version')!=2:
+    if not isinstance(proof,dict) or set(proof)!=_KEYS or type(proof.get('schema_version')) is not int or proof['schema_version']!=2:
         raise ValueError('closed absolute-billing pricing proof required')
     if not isinstance(proof['model'],str) or not _MODEL.fullmatch(proof['model']):
         raise ValueError('priced alias invalid')
@@ -47,10 +55,7 @@ def absolute_plan_cost_bound(proof,*,now,ends_by,max_raw_attempts,input_upper,ma
         raise ValueError('pricing proof does not cover whole run')
     prices=[]
     for key in ('input_usd_per_million','output_usd_per_million'):
-        try:value=decimal.Decimal(str(proof[key]))
-        except decimal.InvalidOperation:raise ValueError('price invalid') from None
-        if not value.is_finite() or not 0<value<=1000 or value.as_tuple().exponent < -9:raise ValueError('price invalid')
-        prices.append(value)
+        prices.append(strict_price(proof[key]))
     for value,limit in ((max_raw_attempts,8192),(input_upper,bound['input_tokens']),(max_output,proof['outbound_output_cap'])):
         if type(value) is not int or not 0<value<=limit:raise ValueError('raw attempt or outbound token bound invalid')
     nano=decimal.Decimal('.000000001')
@@ -60,6 +65,6 @@ def absolute_plan_cost_bound(proof,*,now,ends_by,max_raw_attempts,input_upper,ma
             'worst_case_usd':format((per*attempts).normalize(),'f'),'budget_status':'UNRESERVED_NOT_AUTHORIZED',
             'outbound_output_cap':proof['outbound_output_cap'],'billed_input_upper':bound['input_tokens'],
             'billed_output_and_thinking_upper':bound['output_and_thinking_tokens'],
-            'completion_affordability_guaranteed':False,
+            'completion_affordability_guaranteed':False,'forecast_scope':'synthetic_scalar_compat_not_final_admission_authority',
             'bound_scope':'documented_single_model_call_not_unverified_gateway_internal_multiplication',
             'pricing_sha256':hashlib.sha256(json.dumps(proof,sort_keys=True,separators=(',',':')).encode()).hexdigest()}

@@ -60,6 +60,8 @@ type studyWireAttempt struct {
 	RequestedOutputTokens           int    `json:"requested_output_tokens"`
 	CostNanos                       int64  `json:"cost_nanos"`
 	ReportedCostNanos               *int64 `json:"reported_cost_nanos,omitempty"`
+	EstimatedUsageNanos             int64  `json:"estimated_usage_nanos"`
+	ChargeBasis                     string `json:"charge_basis"`
 	LatencyMS                       int64  `json:"latency_ms"`
 	Sent                            bool   `json:"sent"`
 }
@@ -72,6 +74,9 @@ type studyGatewayConfig struct {
 	BillingMaxInputTokens, BillingMaxOutputTokens    int
 	ProfileAttemptCeiling                            bool
 	InputNanosPerMillion, OutputNanosPerMillion      int64
+	ChargeInputNanosPerMillion                       int64
+	ChargeOutputNanosPerMillion                      int64
+	RequireExplicitChargeRates                       bool
 	Capture                                          func(studyWireAttempt) error
 }
 type studyGateway struct {
@@ -117,6 +122,12 @@ func newStudyGateway(c studyGatewayConfig) (*studyGateway, error) {
 		return nil, errStudyGateway
 	}
 	if (c.BillingMaxInputTokens != 0 || c.BillingMaxOutputTokens != 0) && (c.BillingMaxInputTokens < c.MaxInputTokens || c.BillingMaxOutputTokens < c.MaxOutputTokens || c.BillingMaxInputTokens > 1_048_576 || c.BillingMaxOutputTokens > 1_048_576) {
+		return nil, errStudyGateway
+	}
+	if c.ChargeInputNanosPerMillion == 0 && c.ChargeOutputNanosPerMillion == 0 && !c.RequireExplicitChargeRates {
+		c.ChargeInputNanosPerMillion, c.ChargeOutputNanosPerMillion = c.InputNanosPerMillion, c.OutputNanosPerMillion
+	}
+	if c.ChargeInputNanosPerMillion <= 0 || c.ChargeOutputNanosPerMillion <= 0 || c.ChargeInputNanosPerMillion > c.InputNanosPerMillion || c.ChargeOutputNanosPerMillion > c.OutputNanosPerMillion {
 		return nil, errStudyGateway
 	}
 	c.AllowedResolved = append([]string(nil), c.AllowedResolved...)
@@ -174,6 +185,26 @@ func studyUsageCost(input, output, inputPrice, outputPrice int64) (int64, bool) 
 		total.Add(&total, &component)
 	}
 	return total.Int64(), total.IsInt64() && total.Sign() >= 0
+}
+
+// Receipt labels. CostNanos is the conservative amount booked, never a claimed
+// provider bill unless ChargeBasis is studyBasisReported.
+const (
+	studyBasisReserveUncertain           = "reserve_bound_uncertain"
+	studyBasisNotSent                    = "not_sent_zero"
+	studyBasisUsageEstimate              = "usage_estimate_charge_tariff"
+	studyBasisUsageEstimateAboveReported = "usage_estimate_exceeds_reported"
+	studyBasisReported                   = "reported_bill"
+	studyBasisReportedOverReserve        = "reported_bill_exceeds_reserve"
+	studyBasisEstimateOverReserve        = "usage_estimate_exceeds_reserve"
+	studyBasisTokenOverrun               = "reserve_bound_token_overrun"
+)
+
+func studyOverReserveBasis(actual string) string {
+	if actual == studyBasisReported {
+		return studyBasisReportedOverReserve
+	}
+	return studyBasisEstimateOverReserve
 }
 
 type studyGatewayTimeout struct{}
@@ -240,7 +271,7 @@ func (g *studyGateway) Generate(ctx context.Context, req llm.Request) (response 
 		g.latch()
 		return response, errStudyGateway
 	}
-	a := studyWireAttempt{ID: id, CellID: cell, ProgrammeReservationID: reservation.LedgerID, Status: "error", RequestBody: g.scrub(string(body)), ReservedNanos: worst, CostNanos: worst, ReservedInputTokens: billedInput, ReservedOutputAndThinkingTokens: billedOutput, RequestedOutputTokens: req.MaxOutputTokens}
+	a := studyWireAttempt{ID: id, CellID: cell, ProgrammeReservationID: reservation.LedgerID, Status: "error", RequestBody: g.scrub(string(body)), ReservedNanos: worst, CostNanos: worst, ReservedInputTokens: billedInput, ReservedOutputAndThinkingTokens: billedOutput, RequestedOutputTokens: req.MaxOutputTokens, ChargeBasis: studyBasisReserveUncertain}
 	started := time.Now()
 	incidentReason := ""
 	defer func() {
@@ -269,6 +300,7 @@ func (g *studyGateway) Generate(ctx context.Context, req llm.Request) (response 
 	}()
 	if ctx.Err() != nil {
 		a.CostNanos = 0
+		a.ChargeBasis = studyBasisNotSent
 		a.ErrorClass = "canceled_before_send"
 		return response, errStudyGateway
 	}
@@ -281,6 +313,7 @@ func (g *studyGateway) Generate(ctx context.Context, req llm.Request) (response 
 	hr, e := http.NewRequestWithContext(callCtx, http.MethodPost, g.endpoint, bytes.NewReader(body))
 	if e != nil {
 		a.CostNanos = 0
+		a.ChargeBasis = studyBasisNotSent
 		a.ErrorClass = "request_rejected"
 		return response, errStudyGateway
 	}
@@ -316,6 +349,7 @@ func (g *studyGateway) Generate(ctx context.Context, req llm.Request) (response 
 		a.ReportedCostNanos = &value
 		if value > worst {
 			a.CostNanos = value
+			a.ChargeBasis = studyBasisReportedOverReserve
 			a.ErrorClass = "cost_bound_exceeded"
 			incidentReason = a.ErrorClass
 			g.latch()
@@ -394,15 +428,27 @@ func (g *studyGateway) Generate(ctx context.Context, req llm.Request) (response 
 	}
 	a.InputTokens = out.Usage.Prompt
 	a.OutputTokens = readinessgateway.BilledOutput(out.Usage.Prompt, out.Usage.Completion, out.Usage.Total, out.Usage.Details.Reasoning)
-	actual, costOK := studyUsageCost(int64(a.InputTokens), int64(a.OutputTokens), g.cfg.InputNanosPerMillion, g.cfg.OutputNanosPerMillion)
-	if a.ReportedCostNanos != nil && *a.ReportedCostNanos > actual {
-		actual = *a.ReportedCostNanos
+	estimate, costOK := studyUsageCost(int64(a.InputTokens), int64(a.OutputTokens), g.cfg.ChargeInputNanosPerMillion, g.cfg.ChargeOutputNanosPerMillion)
+	if costOK {
+		a.EstimatedUsageNanos = estimate
+	}
+	actual := estimate
+	actualBasis := studyBasisUsageEstimate
+	if a.ReportedCostNanos != nil {
+		actualBasis = studyBasisUsageEstimateAboveReported
+		if *a.ReportedCostNanos >= actual {
+			actual = *a.ReportedCostNanos
+			actualBasis = studyBasisReported
+		}
 	}
 	if !costOK || int64(a.InputTokens) > billedInput || int64(a.OutputTokens) > billedOutput {
 		a.ErrorClass = "token_bound_exceeded"
 		incidentReason = a.ErrorClass
 		if costOK && actual > worst {
 			a.CostNanos = actual
+			a.ChargeBasis = studyOverReserveBasis(actualBasis)
+		} else {
+			a.ChargeBasis = studyBasisTokenOverrun
 		}
 		g.latch()
 		return response, errStudyGateway
@@ -412,11 +458,13 @@ func (g *studyGateway) Generate(ctx context.Context, req llm.Request) (response 
 		incidentReason = a.ErrorClass
 		if actual > worst {
 			a.CostNanos = actual
+			a.ChargeBasis = studyOverReserveBasis(actualBasis)
 		}
 		g.latch()
 		return response, errStudyGateway
 	}
 	a.CostNanos = actual
+	a.ChargeBasis = actualBasis
 	capture, captureErr := json.Marshal(out)
 	if captureErr != nil || g.containsOperational(string(capture)) {
 		a.ErrorClass = "operational_data_in_answer"
