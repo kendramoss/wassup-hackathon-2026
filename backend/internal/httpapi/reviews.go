@@ -229,6 +229,10 @@ type createReviewRequest struct {
 // createReview is POST /v1/cases/{id}/reviews: a new link for one draft.
 // The token is returned once and never stored.
 func (a *api) createReview(w http.ResponseWriter, r *http.Request) {
+	if a.d.Privacy != nil && modelView(r, a.principalOf(r)) {
+		writeError(w, http.StatusForbidden, "forbidden", "create human-only review links in the signed-in application", nil)
+		return
+	}
 	c, err := a.loadCase(r)
 	if err != nil {
 		a.fail(w, r, err)

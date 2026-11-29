@@ -38,12 +38,13 @@ test("catalog search accepts the tool name and task, and intersects the category
 
 test("the three setup examples follow the hosted endpoint and repository instructions", () => {
   assert.equal(mcpEndpoint, "https://undelabs.dev/mcp");
-  assert.equal(setupExamples.gemini.code, mcp.match(/^gemini mcp add --transport http unde\s+\S+/m)[0]);
-  // The relay is published (#562, #758): the example runs it with npx, as docs/MCP.md does.
-  const relay = JSON.parse(setupExamples.claude.code).mcpServers.unde;
-  assert.equal(relay.command, "npx");
-  assert.deepEqual(relay.args, ["-y", "@undelabs/mcp"]);
-  assert.match(mcp, /npx -y @undelabs\/mcp/);
+  assert.ok(mcp.includes(setupExamples.gemini.code));
+  assert.match(setupExamples.gemini.code, /Authorization: Bearer op_/);
+  const remote = JSON.parse(setupExamples.claude.code).mcpServers.unde;
+  assert.equal(remote.type, "http");
+  assert.equal(remote.url, mcpEndpoint);
+  assert.equal(remote.headers.Authorization, "Bearer op_...");
+  assert.equal(remote.command, undefined);
   assert.match(setupExamples.adk.code, /mcp\.StreamableClientTransport/);
   assert.match(setupExamples.adk.note, /Illustrative/);
 });
@@ -74,27 +75,18 @@ test("the playground labels responses as examples and sends no real calls", () =
   assert.doesNotMatch(page + portal, /LiteLLM|\bD\d{2,3}\b|op_visitor|X-Visitor-ID|HttpOnly/);
 });
 
-test("anonymous MCP examples carry the case access key exactly where the tool schema accepts it", () => {
-  const src = read("../../backend/internal/mcpserver/tools.go");
-  const parts = src.split(/\bName:\s*"([a-z_]+)"/);
-  const accepts = new Set();
-  for (let i = 1; i < parts.length; i += 2) {
-    const body = parts[i + 1].split(/\n\t(?:add|\t*add)\(/)[0];
-    if (body.includes('"case_access_key": accessKey()')) accepts.add(parts[i]);
+test("protected MCP examples use authenticated references without human capabilities", () => {
+  const media = toolExamples.extract_product_from_media;
+  assert.deepEqual(Object.keys(media.input), ["source_id"]);
+  assert.match(media.input.source_id, /^src_[a-f0-9]{40}$/);
+  assert.equal(toolExamples.create_broker_review_link, undefined);
+  for (const [name, example] of Object.entries(toolExamples)) {
+    assert.ok(!JSON.stringify(example).includes("case_access_key"), name);
+    assert.ok(!JSON.stringify(example.input).includes("mime_type"), name);
   }
-  assert.deepEqual([...accepts].sort(), ["compare_target_countries", "create_broker_review_link", "export_ruling_request_draft", "get_broker_review_status", "get_case", "list_cases", "plan_production_moves", "predict_origin"]);
-  for (const rejected of ["extract_product", "search_rulings", "get_ruling", "get_duty_rates"]) assert.ok(!accepts.has(rejected), rejected);
-  const key = toolExamples.get_case.input.case_access_key;
-  assert.match(key, /^[A-Za-z0-9_-]{16,128}$/);
-  assert.equal(key, "mcp_example_not_a_real_key");
-  for (const name of Object.keys(toolExamples)) {
-    const has = "case_access_key" in toolExamples[name].input;
-    assert.equal(has, accepts.has(name) && name !== "predict_origin", name);
-    if (has) assert.equal(toolExamples[name].input.case_access_key, key, name);
-  }
-  assert.equal(toolExamples.predict_origin.output.case_access_key, key);
-  assert.match(toolExamples.predict_origin.note, /private/i);
   assert.match(toolExamples.predict_origin.note, /API key/);
+  assert.match(toolExamples.predict_origin.note, /source_id/);
+  assert.match(setupExamples.adk.code, /UNDE_API_KEY/);
   for (const { command, output } of Object.values(endpoints)) {
     assert.ok(!command.includes("case_access_key") && !("case_access_key" in output));
   }

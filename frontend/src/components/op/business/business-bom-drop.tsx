@@ -8,7 +8,7 @@
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ApiError, api, type ImportResponse } from "@/lib/api/client";
-import { routeFor } from "@/lib/media-upload";
+import { routeFor, isPdf } from "@/lib/media-upload";
 import { PdfTableError, pdfToBomCsv } from "@/lib/pdf-bom";
 
 const SAMPLES = [
@@ -56,7 +56,7 @@ export function BomDrop({
       setProblem(routed.error);
       return;
     }
-    if (routed.route === "media") {
+    if (routed.route === "media" && !(picked.length === 1 && isPdf(picked[0]))) {
       setProblem(
         <>
           Photos and scans are read by AI and need a review table.{" "}
@@ -76,7 +76,12 @@ export function BomDrop({
     setProblem(null);
     try {
       let r: ImportResponse;
-      if (routed.route === "pdf") {
+      if (routed.route === "media") {
+        const form = new FormData(); form.append("file", f); if (name.trim()) form.append("name", name.trim());
+        const draft = await api.extractMedia(form);
+        if (!draft.product) throw new Error("No readable product was found.");
+        r = { product: draft.product, family: draft.product.family ?? "", warnings: draft.warnings ?? [], source_id: draft.source_id, expires_at: draft.expires_at, name_source: "file", family_source: "ai" };
+      } else if (routed.route === "pdf") {
         const { csv } = await pdfToBomCsv(f);
         if (!isLatest()) return;
         r = await api.importCsv({

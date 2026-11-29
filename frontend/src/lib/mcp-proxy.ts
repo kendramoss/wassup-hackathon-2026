@@ -19,8 +19,8 @@ import { clientIP, idToken, logProxyFailure, readCapped } from "./backend";
 // text/event-stream), with the MCP headers, Retry-After and the RateLimit
 // fields (D137). The site's security headers come from next.config.ts.
 
-// MAX_MCP_BODY matches the backend's cap on one MCP request: room for
-// extract_product_from_media's 8 MB of files in base64 and the JSON around it.
+// MAX_MCP_BODY matches the backend's protocol envelope cap. Protected document
+// tools accept source IDs, never original file blocks.
 export const MAX_MCP_BODY = 12 << 20;
 
 const FORWARD = ["content-type", "accept", "mcp-protocol-version", "mcp-session-id", "last-event-id"];

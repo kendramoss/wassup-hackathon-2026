@@ -18,6 +18,7 @@ import {
 } from "@/lib/api/client";
 import { clonedFamily } from "@/lib/clone-family";
 import { copy } from "@/lib/copy";
+import { sourceReference, withSourceReference } from "@/lib/privacy-source";
 import { japanAgreements, japanTariffEditions, supportedJapanAgreements, validJapanHS } from "@/lib/japan-preference";
 import { rememberDemo } from "@/lib/demo-store";
 import { predictBody, productSignature, type Carried } from "@/lib/product-facts-reconcile";
@@ -354,6 +355,7 @@ export function ProductStep() {
   const [familyTouched, setFamilyTouched] = useState(false);
   const [autoFilled, setAutoFilled] = useState<string[] | null>(null);
   const [extra, setExtra] = useState<Carried>({});
+  const [sourceRef, setSourceRef] = useState<string | undefined>();
   const [demoTitle, setDemoTitle] = useState<string | null>(null);
   const [imported, setImported] = useState<ImportResponse | null>(null);
   const [askName, setAskName] = useState(false);
@@ -375,6 +377,7 @@ export function ProductStep() {
       const p = d.predict;
       if (!p) return;
       setDemoTitle(d.title ?? demoId);
+      setSourceRef(sourceReference(d));
       setDate(p.date);
       if (p.family) {
         familyReq.current++;
@@ -422,6 +425,7 @@ export function ProductStep() {
       }
       if (c.product?.components?.length) {
         setProduct(c.product);
+        setSourceRef(sourceReference(c));
         setTab("parts");
         // From the rule check's links: land on the first part's HTS field,
         // the product's code or the plants once the parts table is drawn
@@ -484,6 +488,7 @@ export function ProductStep() {
     try {
       const r = await api.extract({ facts, family: family || undefined, name: name.trim() || undefined });
       if (r.product) {
+        setSourceRef(sourceReference(r));
         setProduct({ ...r.product, name: name.trim() || r.product.name });
         if (!name.trim() && r.product.name) setName(r.product.name);
         setExtra((x) => ({ ...x, facts, baseline: productSignature(r.product!) }));
@@ -508,6 +513,7 @@ export function ProductStep() {
     // Facts and the demo's current origin ride along only while the parts
     // still match what they were taken from (#292).
     const body: PredictRequest = {
+      ...withSourceReference({}, sourceRef),
       ...predictBody({ date, tab, name, hts: japan ? "" : hts, family: japan ? "" : family, facts, product, extra }),
       economics: !japan && hasAnyMoney(economics) ? economics : undefined,
       jurisdiction: marketPicked ? market : undefined,
@@ -557,6 +563,10 @@ export function ProductStep() {
     <ActionSlotProvider>
       <CaseTabs current="product" reached={1} title={name || "New case"} followUps={!japan} />
       <Main>
+        <div className="mb-4 flex flex-wrap items-center gap-4 text-[13px] text-dim">
+          <Link href="/privacy" className="underline underline-offset-4">Privacy on</Link>
+          {sourceRef && <button type="button" className="min-h-10 underline underline-offset-4" onClick={() => navigator.clipboard.writeText(sourceRef)}>Copy source ID for MCP</button>}
+        </div>
         <div className="min-w-0 max-w-[1020px]">
           {viaBusiness ? (
             <BusinessIntro />
@@ -827,6 +837,8 @@ export function ProductStep() {
                 family={!japan && familyTouched ? family : ""}
                 draftFamily={family}
                 onDrafted={(r) => {
+                  setSourceRef(sourceReference(r));
+                  if (r.product.family && !familyTouched) {setFamily(r.product.family);autoFamily.current=true;}
                   // An image or scan was read into a draft (nothing saved, nothing
                   // predicted). It opens in Parts and plants with a note to check it.
                   setProduct(r.product);
@@ -850,6 +862,7 @@ export function ProductStep() {
                   setTab("parts");
                 }}
                 onPicked={(guess) => {
+                  setSourceRef(undefined);
                   // A new file starts clean: what the last import filled goes,
                   // what the user typed or chose stays (18 Oct).
                   if (!name.trim() || name === autoName.current) {
@@ -878,6 +891,7 @@ export function ProductStep() {
                 onFailed={() => setImportFailed(true)}
                 imported={imported}
                 onImported={(r) => {
+                  setSourceRef(sourceReference(r));
                   setImported(r);
                   setProduct(r.product);
                   // Contract (#346): BomImport only calls this for the latest

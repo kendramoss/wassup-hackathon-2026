@@ -272,6 +272,15 @@ export const copy = {
       intro: "This page says what UndeLabs stores when you use it, where that data goes, and how to remove it.",
       sections: [
         {
+          h: "Automatic privacy protection",
+          p: [
+            "Privacy protection is automatic. Detected personal and company identifiers are minimized before model processing. Detection is imperfect: this is not complete anonymity or a guarantee that every identifier is found.",
+            "Necessary manufacturing facts, including countries, materials, processes and values, still reach the configured processor. They may remain commercially confidential. Only submit information you are authorized to process this way.",
+            "Images and PDFs are prepared locally as visible text and layout; original pixels and PDF objects are not sent to a model. English OCR can misread confidently. Check the draft, including missing or unclear values.",
+            "For MCP, upload in the application and use the source ID with your workspace API key. Both model-facing response channels remain minimized; original display and human-only review links stay in the signed-in application. We cannot retroactively protect raw content already pasted into another AI chat.",
+          ],
+        },
+        {
           h: "What you enter",
           p: [
             "The product description, bill of materials, dates and money figures you type or import into a case. UndeLabs stores each case so you can come back to it.",
@@ -296,7 +305,7 @@ export const copy = {
         {
           h: "Where your data goes",
           p: [
-            "The UndeLabs deployment is intended to store cases in Google Cloud Firestore. To predict an origin or search for moves, UndeLabs sends the case's product facts to Gemini on Google Cloud Vertex AI. How Google handles that data is set by Google Cloud's terms for the service, which UndeLabs does not control.",
+            "The hosted deployment stores cases and encrypted privacy maps in Google Cloud Firestore. Minimized product facts go to the configured model processor; the hosted configuration uses Gemini on Google Cloud Vertex AI. Provider processing and retention follow the actual service terms and configuration; minimizing identifiers does not mean no inference or no provider retention.",
             "In the current release, our server logs record the kind of request (the route pattern, such as GET /v1/cases/{id}), its status and how long it took, a request reference, and counts such as model tokens. They are designed not to record your product description, bill of materials, supplier or plant names, costs, questions, answers, case names, email addresses, tokens or API keys. When something fails, the log keeps the kind of failure (for example \"model unavailable\") and a status number, not the text of the error. Model prompts and answers are not written to the logs at any level.",
             "The request reference shown in the X-Request-ID header is generated or derived by the server. If you send your own, it is replaced by a one-way hash, so something you put in that header does not appear in our logs. The hash is not anonymisation.",
             "UndeLabs doesn't sell your data or share it with anyone else.",
@@ -307,7 +316,7 @@ export const copy = {
           p: [
             "Cases are kept until you delete them, from the Cases page, or until UndeLabs shuts down. Clearing your cookies hides an anonymous visitor's cases from that browser for good.",
             "To have your data removed, or to ask what UndeLabs holds about you, email the address below.",
-            "Your case, its history and what you export are stored and shown to you and your workspace as you entered them, with the same accuracy as before. The history keeps the email of the member who made each change and shows it to the people who can see that case, until the case is deleted. History lines written from now on no longer repeat the text of a question or an old case name; lines written earlier are not rewritten. Case history is deleted with its case. Resetting a case clears its chat but not the earlier lines of its history. Cached predictions and precedent-check results are stored separately and are not removed by deleting the case. We do not control copies kept elsewhere, such as any backups or provider-side records.",
+            "Prepared upload references expire after 30 minutes. Cases created from them retain their own encrypted privacy state for the case lifetime. A verified application session can display original identifiers; API-key and MCP views remain minimized. Resetting chat does not erase case history. Deletion revokes privacy-context access and purges linked derived caches; cleanup failures can leave sealed, inaccessible entries. Backups and provider-side copies have their own retention. This is not a promise of universal physical deletion.",
           ],
         },
       ],

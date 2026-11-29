@@ -39,6 +39,8 @@ const (
 
 // routeTable is keyed by the mux pattern, exactly as registered in server.go.
 var routeTable = map[string]routeClass{
+	"POST /v1/sources":                                      noCaseData,
+	"POST /v1/sources/{source}/extract":                     noCaseData,
 	"POST /v1/cases/predict":                                caseCreate,
 	"POST /v1/cases/batch":                                  caseCreate,
 	"GET /v1/cases":                                         caseCreate,

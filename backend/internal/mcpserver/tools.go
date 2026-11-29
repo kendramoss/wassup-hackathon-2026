@@ -21,8 +21,9 @@ import (
 const Disclaimer = "Not a ruling. Confirm with a licensed customs broker or a CBP binding ruling."
 
 type tools struct {
-	api      http.Handler
-	families []string
+	api          http.Handler
+	families     []string
+	privateViews bool
 }
 
 // handler is what each tool implements: build one API call from the input,
@@ -69,10 +70,11 @@ Not a ruling: confirm with a licensed customs broker. REST: POST /v1/cases/predi
 			// anyOf, oneOf or allOf at its root (TestInputSchemasHaveNoRootComposition).
 			Type: "object", AdditionalProperties: &jsonschema.Schema{Not: &jsonschema.Schema{}},
 			Properties: map[string]*jsonschema.Schema{
-				"facts":   str("The product facts in plain language: what it is, each part and the country it is made in, and where it is assembled or processed. Up to 12,000 characters.", 20, 12000),
-				"product": t.product(),
-				"family":  t.family(),
-				"date":    pattern("Case date (YYYY-MM-DD); only earlier rulings are used. Default: today (UTC).", datePattern, 10),
+				"source_id": str("Opaque reference returned by direct authenticated upload or extraction.", 44, 44),
+				"facts":     str("The product facts in plain language: what it is, each part and the country it is made in, and where it is assembled or processed. Up to 12,000 characters.", 20, 12000),
+				"product":   t.product(),
+				"family":    t.family(),
+				"date":      pattern("Case date (YYYY-MM-DD); only earlier rulings are used. Default: today (UTC).", datePattern, 10),
 				"current_origin": object("CBP's actual holding on the current setup, if the user has one.", []string{"country"}, map[string]*jsonschema.Schema{
 					"country": country("Country CBP held."),
 					"ruling":  pattern("The ruling number, e.g. N328954.", `^[NH][0-9]{6}$`, 7),
@@ -217,24 +219,26 @@ Returns the letter text and reviewer notes. It is a draft: a licensed customs br
 		Annotations: readOnly("Draft a ruling request", false),
 	}, t.export)
 
-	add(s, &mcp.Tool{
-		Name: "create_broker_review_link",
-		Description: `Make a link a licensed customs broker opens without an account to review one ruling-request draft of a case, and approve it, request changes or mark it to file as a binding ruling request.
+	if !t.privateViews {
+		add(s, &mcp.Tool{
+			Name: "create_broker_review_link",
+			Description: `Make a link a licensed customs broker opens without an account to review one ruling-request draft of a case, and approve it, request changes or mark it to file as a binding ruling request.
 Use it when the user wants their broker to check the draft. Input: case_id; optional plan_id (or plan_index, counted from 0), or target with plan_id; none of them for the current setup; format; expires_in_days (default 14, 1 to 30).
 Returns review_path (/review#<token> on the Unde web app; the token is the URL fragment, never sent to a server) and the token, shown once: Unde stores only a hash, so it cannot be shown again. Anyone holding the link can read that one draft until it expires or is revoked; share it with the broker only. The draft is frozen when the link is made. Follow up with get_broker_review_status.
 Not a ruling: the broker's answer is their professional view, not CBP's. REST: POST /v1/cases/{id}/reviews (operationId createBrokerReviewLink).`,
-		InputSchema: object("", []string{"case_id"}, map[string]*jsonschema.Schema{
-			"case_id":         caseID(),
-			"format":          enum("markdown (default) or cfr177.", "markdown", "cfr177"),
-			"plan_id":         str("A plan's plan_id as plan_production_moves or compare_target_countries returned it, e.g. motor_fan_assembly@th+pcba@th. Omit plan_id, plan_index and move_key for the current setup.", 1, 300),
-			"plan_index":      integer("0-based position in the latest plan search's shown plans: 0 is the first plan. Prefer plan_id. Not with plan_id.", 0, 100),
-			"target":          country("With plan_id (or move_key): the country of a compare_target_countries search."),
-			"move_key":        str("The same value as plan_id (the older name).", 1, 300),
-			"expires_in_days": integer("Days until the link stops working (default 14).", 1, 30),
-			"case_access_key": accessKey(),
-		}),
-		Annotations: writes("Create a broker review link"),
-	}, t.createReview)
+			InputSchema: object("", []string{"case_id"}, map[string]*jsonschema.Schema{
+				"case_id":         caseID(),
+				"format":          enum("markdown (default) or cfr177.", "markdown", "cfr177"),
+				"plan_id":         str("A plan's plan_id as plan_production_moves or compare_target_countries returned it, e.g. motor_fan_assembly@th+pcba@th. Omit plan_id, plan_index and move_key for the current setup.", 1, 300),
+				"plan_index":      integer("0-based position in the latest plan search's shown plans: 0 is the first plan. Prefer plan_id. Not with plan_id.", 0, 100),
+				"target":          country("With plan_id (or move_key): the country of a compare_target_countries search."),
+				"move_key":        str("The same value as plan_id (the older name).", 1, 300),
+				"expires_in_days": integer("Days until the link stops working (default 14).", 1, 30),
+				"case_access_key": accessKey(),
+			}),
+			Annotations: writes("Create a broker review link"),
+		}, t.createReview)
+	}
 
 	add(s, &mcp.Tool{
 		Name: "get_broker_review_status",
@@ -260,6 +264,7 @@ type knownOrigin struct {
 }
 
 type predictIn struct {
+	SourceID      string             `json:"source_id,omitempty"`
 	Facts         string             `json:"facts,omitempty"`
 	Product       map[string]any     `json:"product,omitempty"`
 	Family        string             `json:"family,omitempty"`
@@ -340,7 +345,7 @@ type createReviewIn struct {
 // ---- handlers ----
 
 func (t tools) predict(ctx context.Context, hdr http.Header, in predictIn) (*mcp.CallToolResult, any, error) {
-	if strings.TrimSpace(in.Facts) == "" && in.Product == nil {
+	if strings.TrimSpace(in.Facts) == "" && in.Product == nil && in.SourceID == "" {
 		return toolError("Give facts (a plain-language description) or a structured product.")
 	}
 	date := in.Date
@@ -348,6 +353,9 @@ func (t tools) predict(ctx context.Context, hdr http.Header, in predictIn) (*mcp
 		date = time.Now().UTC().Format(time.DateOnly)
 	}
 	body := map[string]any{"date": date}
+	if in.SourceID != "" {
+		body["source_id"] = in.SourceID
+	}
 	if in.Facts != "" {
 		body["facts"] = in.Facts
 	}

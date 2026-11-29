@@ -1,6 +1,6 @@
-// Pinned-demo Ask what-if cards and steps across a full reload (#112).
-// A demo's answer is never saved, so its cards (what_ifs) and steps would be
-// lost with the page. This keeps, per tab and per case, a small typed copy of
+// Pinned-demo Ask what-if cards and steps during this tab's lifetime.
+// Refresh discards private overlays rather than persisting them in browser storage.
+// This keeps, per case, a small typed copy of
 // them for the turns the visitor asked (ownership: ask-history, #309), beside
 // the existing per-tab stores. Nothing here reaches the server; the follow-up
 // request still carries only question and answer. The stored value is
@@ -9,7 +9,7 @@
 // so the drawer says so instead of showing a partial card as a verified one.
 
 import type { ChatTurn, WhatIf } from "./api/client";
-import { ASK_HISTORY_MAX, markOwned, ownedMarks, turnMark } from "./ask-history";
+import { ASK_HISTORY_MAX, markOwned, ownedMarks, turnMark, transientAskStore } from "./ask-history";
 
 export type RichStep = { tool?: string; arg?: string };
 export type Rich = { whatIfs: WhatIf[]; steps: RichStep[]; lost?: boolean };
@@ -23,13 +23,7 @@ const STEP_MAX = 500;
 const FIELD_MAX: Record<string, number> = { change: 500, origin: 100, decisive_step: 2000, facts: FACTS_MAX, regime: 100, specialist: 100, scope: 100, route: 100, triage_reason: 1000, provisional: 1000 };
 
 const richKey = (caseId: string) => `op:ask-rich:${caseId}`;
-const defaultStore = (): Store | null => {
-  try {
-    return typeof sessionStorage === "undefined" ? null : sessionStorage;
-  } catch {
-    return null;
-  }
-};
+const defaultStore = (): Store => transientAskStore;
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
 function card(v: unknown): WhatIf | null {

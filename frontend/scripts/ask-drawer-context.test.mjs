@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { html, text } from "./render-support.mjs";
 
-// The real AskDrawer, rendered to static markup (the repo has no DOM test
-// library), over a per-tab sessionStorage stand-in. Ownership of visitor turns
-// lives only in that storage, so a "reload" is: same storage, fresh props.
-const mem = new Map();
-globalThis.sessionStorage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) };
+import { memoryFacade } from "./privacy-store-support.mjs";
+// The real drawer uses fresh props with the same in-tab private memory.
+const { transientAskStore } = await import("../src/lib/ask-history.ts");
+const mem = memoryFacade(transientAskStore);
+globalThis.sessionStorage = { getItem() { throw Error("raw browser persistence"); }, setItem() { throw Error("raw browser persistence"); }, removeItem() { throw Error("raw browser persistence"); } };
 const { AskDrawer } = await import("../src/components/op/ask-drawer.tsx");
 const { markOwned, clearOwned, askRequest } = await import("../src/lib/ask-history.ts");
 

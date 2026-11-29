@@ -9,8 +9,8 @@ test("one CSV or Excel file keeps the BOM import", () => {
   assert.deepEqual(routeFor([f("bom.xlsx")]), { route: "bom" });
 });
 
-test("one PDF tries the table first; images go to the media endpoint", () => {
-  assert.deepEqual(routeFor([f("scan.pdf", "application/pdf")]), { route: "pdf" });
+test("PDF and image originals use local preparation through the media endpoint", () => {
+  assert.deepEqual(routeFor([f("scan.pdf", "application/pdf")]), { route: "media" });
   assert.deepEqual(routeFor([f("IMG_0001.JPG", "image/jpeg")]), { route: "media" });
   assert.deepEqual(routeFor([f("shot.webp")]), { route: "media" });
   assert.deepEqual(routeFor([f("photo.png", "image/png"), f("spec.pdf", "application/pdf")]), { route: "media" });

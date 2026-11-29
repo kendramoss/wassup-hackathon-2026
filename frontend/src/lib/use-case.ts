@@ -3,26 +3,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ACCESS_STALE, api, type CaseResponse } from "./api/client";
 import { localEntry, pickLocal } from "./case-local";
+import { recallCase, rememberCase } from "./privacy-memory";
 
 // Pinned demos are read-only for visitors (backend D57): plan, scenarios,
 // compare, watch and ask answer but don't save. This tab keeps the latest
 // state a screen produced for a demo, so a result doesn't vanish when the
 // next screen loads the case again. Per tab, for this visit only.
-const localKey = (id: string) => `op:local:${id}`;
-
 function readLocal(server: CaseResponse): CaseResponse {
-  try {
-    const s = server.id ? sessionStorage.getItem(localKey(server.id)) : null;
-    return s ? pickLocal(server, JSON.parse(s)) : server;
-  } catch {
-    return server;
-  }
+  const value = server.id ? recallCase(server.id) : undefined;
+  return value ? pickLocal(server, value) : server;
 }
 
 function writeLocal(c: CaseResponse, base: string | null | undefined) {
-  try {
-    if (c.id && c.pinned) sessionStorage.setItem(localKey(c.id), JSON.stringify(localEntry(c, base)));
-  } catch {}
+  if (c.id && c.pinned) rememberCase(c.id, localEntry(c, base));
 }
 
 // Loads one case and lets a screen replace it after a mutation.

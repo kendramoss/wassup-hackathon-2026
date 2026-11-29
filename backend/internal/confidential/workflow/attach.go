@@ -49,6 +49,9 @@ func (a *Authority) Attach(ctx context.Context, p confidential.Principal, s conf
 		if d["pending"] != true {
 			return nil
 		}
+		if e = a.checkImportTx(tx, root); e != nil {
+			return e
+		}
 		exp, valid := number(d, "expires")
 		if !valid || a.now().UnixNano() >= exp {
 			return confidential.ErrStale

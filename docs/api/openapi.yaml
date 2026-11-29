@@ -38,7 +38,7 @@ info:
     buckets). Cheap routes with no model call (case reads, rename, delete, economics,
     export, demos, rulings, duty rates, RCEP check, USMCA origin-rule check, Canada marking check, eval summary, workspaces) 120 a minute; light model
     routes (predict, answers, ask, extract, extract-media, import, money-prefill, hts-suggest,
-    parts-hts-suggest, cost-estimate, family-check, scenarios, watch, bom-version) 20 a minute,
+    parts-hts-suggest, cost-estimate, family-check, scenarios, watch, bom-version, source-extract) 20 a minute. Source upload/preparation has the same per-client rate without a model call;
     and plan estimate and the audit reads take from the same bucket without a model call; heavy
     ones (plan, compare-targets) 4 a minute, and a batch triage takes the whole heavy bucket;
     plus a global cap. A client may
@@ -91,6 +91,60 @@ servers:
   - url: http://localhost:8080
     description: Local (`make run`)
 paths:
+  /v1/sources:
+    post:
+      operationId: uploadPrivateSource
+      summary: Prepare an authenticated upload and return an opaque source reference
+      description: Originals stay in the application. Local preparation and automatic minimization precede model processing. No model is called by this endpoint. A workspace API key can use a source uploaded in the same workspace; an opaque ID alone grants no access. References expire after 30 minutes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                facts: { type: string, maxLength: 12000 }
+                product: { $ref: "#/components/schemas/Product" }
+                family: { type: string }
+                name: { type: string }
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: array, maxItems: 4, items: { type: string, format: binary } }
+                name: { type: string }
+                family: { type: string }
+      responses:
+        "201":
+          description: Opaque authenticated reference, not an original-file capability
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UploadedSource" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /v1/sources/{source}/extract:
+    post:
+      operationId: extractUploadedSource
+      summary: Draft a product from an authenticated prepared source
+      parameters:
+        - { in: path, name: source, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200":
+          description: Sanitized draft and its source reference
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        "403": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
   /health:
     get:
       operationId: getHealth
@@ -1418,6 +1472,8 @@ paths:
                 type: object
                 required: [product, family, warnings]
                 properties:
+                  source_id: { type: string, description: Authenticated draft reference for the next prediction }
+                  expires_at: { type: string, format: date-time }
                   product: { $ref: "#/components/schemas/Product" }
                   family: { type: string }
                   warnings: { type: array, items: { type: string } }
@@ -1696,6 +1752,8 @@ paths:
               schema:
                 type: object
                 properties:
+                  source_id: { type: string, description: Authenticated prepared draft reference for the next prediction }
+                  expires_at: { type: string, format: date-time }
                   product: { $ref: "#/components/schemas/Product" }
                   plants: { type: array, items: { type: object, properties: { id: { type: string }, name: { type: string }, country: { type: string }, capabilities: { type: array, items: { type: string } }, name_guessed: { type: boolean } } } }
                   components: { type: array, items: { $ref: "#/components/schemas/DraftRow" } }
@@ -1712,10 +1770,10 @@ paths:
       operationId: extractProductFromMedia
       summary: Draft an editable structured product from images or scanned PDFs (nothing is saved, nothing is predicted)
       description: |
-        "Import from an image or scanned document". Upload a photo or screenshot of a bill of materials, a scanned BOM or spec-sheet PDF, or a product photo with its spec sheet. The engine model (Gemini, multimodal; ENGINE_MODEL) reads the files once and returns the same draft as POST /v1/products/extract, with rows citing the file and page they were read from instead of a paragraph. Parts printed without a country are listed in one warning, never guessed. Rows the model was not sure it read are marked `unclear`; places it could not read are listed in `unreadable` and in `warnings`.
+        Upload a printed bill of materials or spec sheet directly in the application. Local rendering and English OCR prepare visible text and layout; automatic privacy minimization runs before the configured engine model receives that text. Original image/PDF bytes, hidden layers and file metadata are never model inputs. The response is the same draft as POST /v1/products/extract, with file/page references. OCR can misread confidently; the tested scope is limited. Parts printed without a country are listed in one warning, never guessed. Rows the model was not sure it read are marked `unclear`; places it could not read are listed in `unreadable` and in `warnings`.
         The draft is for review: show it to a person, let them edit it, then send the product to POST /v1/cases/predict. Never predict from it unreviewed.
         A separate endpoint from /v1/products/extract (JSON text) so each has one content type, one size limit and one schema.
-        Limits: 1 to 4 files, 8 MB together; images up to 12,000 pixels a side and 40 megapixels; PDFs up to 10 pages together; encrypted PDFs are refused. The type is sniffed from the bytes (the file name and declared Content-Type are ignored). Files are read into memory, sent to the model and dropped: they are not stored, cached or logged, and the response describes them by type, size and pages only.
+        Limits: 1 to 4 files, 8 MB together; images up to 12,000 pixels a side and 40 megapixels; PDFs up to 10 pages together; encrypted PDFs are refused. The type is sniffed from the bytes (the file name and declared Content-Type are ignored). Original bytes are prepared locally and discarded. A short-lived sealed prepared-source reference and encrypted token maps support the next step; case maps follow case retention. The response describes files by type, size and pages only.
         With LLM_PROVIDER=fake the answer is a fixed example with `simulated: true` and a first warning saying so. Rate-limited as light. Through the web proxy the body limit is 9 MB.
       requestBody:
         required: true
@@ -1742,6 +1800,8 @@ paths:
                 type: object
                 required: [product, components, operations, warnings, source, files, unreadable]
                 properties:
+                  source_id: { type: string, description: Authenticated prepared draft reference for the next prediction }
+                  expires_at: { type: string, format: date-time }
                   product: { $ref: "#/components/schemas/Product" }
                   plants: { type: array, items: { type: object, properties: { id: { type: string }, name: { type: string }, country: { type: string }, capabilities: { type: array, items: { type: string } }, name_guessed: { type: boolean } } } }
                   components: { type: array, items: { $ref: "#/components/schemas/DraftRow" } }
@@ -2885,6 +2945,8 @@ paths:
                 type: object
                 properties:
                   id: { type: string }
+                  source_id: { type: string, description: Short-lived authorized prepared demo reference }
+                  expires_at: { type: string, format: date-time }
                   order: { type: integer }
                   title: { type: string }
                   description: { type: string }
@@ -5835,11 +5897,18 @@ components:
         operations: { type: array, items: { $ref: "#/components/schemas/Operation" } }
         hts: { type: string, example: "8419.89.95", description: "Optional tariff subheading; fills duty rates from the sourced table (GET /v1/duty-rates, D52). Not part of the facts." }
         textile: { $ref: "#/components/schemas/TextileFacts" }
+    UploadedSource:
+      type: object
+      required: [source_id, expires_at]
+      properties:
+        source_id: { type: string, pattern: '^src_[a-f0-9]{40}$' }
+        expires_at: { type: string, format: date-time }
     PredictRequest:
       type: object
       description: Either `facts` (pasted text, max 12,000 characters) or a structured `product` is required. U.S. cases without facts need a planner family. Japan cases can give the agreement and finished-good tariff code in `japan`.
       required: [date]
       properties:
+        source_id: { type: string, pattern: '^src_[a-f0-9]{40}$', description: Authenticated upload or draft reference; carries prepared facts and token context automatically }
         date: { type: string, format: date, description: Case date; only rulings dated strictly before it are used }
         facts: { type: string, maxLength: 12000 }
         product: { $ref: "#/components/schemas/Product" }
@@ -5987,6 +6056,8 @@ components:
         - type: object
           properties:
             id: { type: string }
+            source_id: { type: string, description: Short-lived authorized clone reference, not a raw export capability }
+            expires_at: { type: string, format: date-time }
             date: { type: string, format: date }
             facts: { type: string, description: The facts the engine read (rendered from the product when one was given) }
             product: { $ref: "#/components/schemas/Product" }

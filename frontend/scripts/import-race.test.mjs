@@ -157,7 +157,7 @@ function mountApp({ strict = false } = {}) {
   };
   app.text = () => textOf(parent.tree);
   app.childTree = () => app.child?.tree;
-  app.spinner = () => findAll(app.childTree(), (e) => e.props?.label === "Importing…").length > 0;
+  app.spinner = () => findAll(app.childTree(), (e) => typeof e.type === "function" && e.type.name === "Spinner").length > 0;
   app.errorBox = () => findAll(app.childTree(), (e) => "error" in (e.props ?? {}) && typeof e.type === "function" && e.type.name === "ErrorBox")[0]?.props.error ?? null;
   app.dropLabel = () => textOf(findAll(app.childTree(), (e) => e.type === "span" && /\.(csv|pdf|xlsx)$/.test(textOf(e)))[0]);
   const pickWith = (file) => {
@@ -216,7 +216,7 @@ const deferred = () => {
   return { promise, resolve, reject };
 };
 const reply = (tag) => ({
-  product: { name: tag, components: [{ name: `${tag}-part`, group: "g", plant: "p1", made_in: "VN" }], plants: [{ id: "p1", name: "P1", country: "VN" }], operations: [] },
+  product: { name: tag, family: `family_${tag}`, components: [{ name: `${tag}-part`, group: "g", plant: "p1", made_in: "VN" }], plants: [{ id: "p1", name: "P1", country: "VN" }], operations: [] },
   name_source: "file_name",
   family: `family_${tag}`,
   family_source: "file",
@@ -230,9 +230,10 @@ function boundaries() {
     held.set(key, d);
     return d.promise;
   };
-  const saved = { importBom: api.importBom, importCsv: api.importCsv, moneyPrefill: api.moneyPrefill };
+  const saved = { importBom: api.importBom, importCsv: api.importCsv, extractMedia: api.extractMedia, moneyPrefill: api.moneyPrefill };
   api.importBom = (form) => hold(`bom:${form.get("file").name}`);
   api.importCsv = (body) => hold(`csv:${body.csv}`);
+  api.extractMedia = (form) => hold(`csv:pdf:${form.get("file").name}`);
   const calls = { prefill: 0 };
   api.moneyPrefill = async () => {
     calls.prefill++;
@@ -286,9 +287,11 @@ for (const [label, fa, fb, ka, kb] of kinds) {
       b.ok(ka, "OLDER");
       await settle(app);
       assert.equal(app.spinner(), false);
-      assert.equal(app.dropLabel(), fb.name);
-      assert.match(app.text(), /NEWER/);
-      assert.match(app.text(), /family_NEWER|Product family/i);
+      assert.equal(app.dropLabel(), fb.type === "application/pdf" ? "" : fb.name, "OCR drafts move to the parts review tab");
+      if (fb.type !== "application/pdf") {
+        assert.match(app.text(), /NEWER/);
+        assert.match(app.text(), /family_NEWER|Product family/i);
+      } else assert.match(app.text(), /Check every part/);
       assert.doesNotMatch(app.text(), /OLDER/);
       const body = await app.submit();
       assert.equal(body.product.name, "NEWER");
@@ -396,36 +399,28 @@ test("a stale error cannot overwrite an earlier error that the latest upload cle
     assert.equal(app.errorBox(), null);
   }));
 
-test("a PDF still being read when B is chosen never sends its import", () =>
+test("PDF uses local OCR without browser text extraction; a late result cannot replace B", () =>
   scenario(async (app, b) => {
-    const read = deferred();
-    globalThis.__pdfToBomCsv = (f) => (f.name === "older.pdf" ? read.promise : Promise.resolve({ csv: `pdf:${f.name}` }));
-    app.select(pdf("older.pdf"));
-    await settle(app);
-    app.select(csv("newer.csv"));
-    await settle(app);
-    b.ok("bom:newer.csv", "NEWER");
-    await settle(app);
-    read.resolve({ csv: "pdf:older.pdf" });
-    await settle(app);
-    assert.equal(b.has("csv:pdf:older.pdf"), false);
+    let browserRead = false;
+    globalThis.__pdfToBomCsv = () => { browserRead = true; throw Error("hidden-layer extraction forbidden"); };
+    app.select(pdf("older.pdf")); await settle(app);
+    assert.equal(b.has("csv:pdf:older.pdf"), true);
+    app.select(csv("newer.csv")); await settle(app);
+    b.ok("bom:newer.csv", "NEWER"); await settle(app);
+    b.ok("csv:pdf:older.pdf", "OLDER"); await settle(app);
+    assert.equal(browserRead, false);
     assert.equal(app.spinner(), false);
     assert.equal((await app.submit()).product.name, "NEWER");
   }));
 
-test("a PDF text-only failure from an obsolete upload does not offer its text", () =>
+test("an obsolete PDF OCR failure does not expose text or replace a successful newer upload", () =>
   scenario(async (app, b) => {
-    const read = deferred();
-    globalThis.__pdfToBomCsv = (f) => (f.name === "older.pdf" ? read.promise : Promise.resolve({ csv: `pdf:${f.name}` }));
-    app.select(pdf("older.pdf"));
-    await settle(app);
-    app.select(csv("newer.csv"));
-    await settle(app);
-    b.ok("bom:newer.csv", "NEWER");
-    await settle(app);
-    read.reject(new Error("no table"));
-    await settle(app);
+    app.select(pdf("older.pdf")); await settle(app);
+    app.select(csv("newer.csv")); await settle(app);
+    b.ok("bom:newer.csv", "NEWER"); await settle(app);
+    b.fail("csv:pdf:older.pdf", "unreadable_media"); await settle(app);
     assert.equal(app.errorBox(), null);
+    assert.equal((await app.submit()).product.name, "NEWER");
   }));
 
 // ---- invalidation boundaries -------------------------------------------

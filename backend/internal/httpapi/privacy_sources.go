@@ -1,0 +1,221 @@
+package httpapi
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential/enforce"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential/workflow"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/extract"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/jurisdiction"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/media"
+)
+
+func sourceMediaFacts(prepared media.Prepared) string {
+	var text strings.Builder
+	text.WriteString(prepared.Text)
+	for _, missing := range prepared.Unreadable {
+		fmt.Fprintf(&text, "\nMISSING SOURCE TEXT: FILE %d PAGE %d: %s. Do not infer missing facts.\n", missing.File, missing.Page, missing.What)
+	}
+	return text.String()
+}
+func (a *api) savePrivacySource(r *http.Request, value any) (map[string]any, error) {
+	op, ok := enforce.OperationFrom(r.Context())
+	if !ok {
+		return nil, confidential.ErrDenied
+	}
+	clean, err := a.privacyPrepared(r.Context(), value)
+	if err != nil {
+		return nil, err
+	}
+	b, err := json.Marshal(clean)
+	if err != nil {
+		return nil, confidential.ErrAmbiguousEntity
+	}
+	sealed, err := a.d.Privacy.Service().SealArtifact(r.Context(), op.Principal(), op.Scope(), op.Purpose(), "source", string(b))
+	if err != nil {
+		return nil, err
+	}
+	ws, _ := a.principalOf(r).wsScope()
+	ref, err := a.d.PrivacyAuthority.SaveUpload(r.Context(), op.Principal(), op.Scope(), sealed, ws)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"source_id": ref.ID, "expires_at": ref.Expires}, nil
+}
+func (a *api) uploadSource(w http.ResponseWriter, r *http.Request) {
+	if !a.principalOf(r).Verified() {
+		writeError(w, 401, "unauthorized", "sign in or use an API key to upload a private source", nil)
+		return
+	}
+	var value map[string]any
+	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/") {
+		files, name, family, err := readMedia(w, r)
+		if err != nil {
+			a.fail(w, r, err)
+			return
+		}
+		defer func() {
+			for _, f := range files {
+				clear(f.Data)
+			}
+		}()
+		preparer, ok := a.d.MediaExtractor.(interface {
+			PrepareMedia(context.Context, []extract.File) (media.Prepared, error)
+		})
+		if !ok {
+			a.fail(w, r, &media.PrepareError{Code: media.CodeUnavailable})
+			return
+		}
+		prepared, err := preparer.PrepareMedia(r.Context(), files)
+		if err != nil {
+			a.fail(w, r, err)
+			return
+		}
+		value = map[string]any{"facts": sourceMediaFacts(prepared), "name": name, "family": family, "unreadable": prepared.Unreadable}
+	} else {
+		if err := decode(w, r, &value); err != nil {
+			a.fail(w, r, err)
+			return
+		}
+		facts, _ := value["facts"].(string)
+		if strings.TrimSpace(facts) == "" && value["product"] == nil {
+			writeError(w, 400, "invalid_input", "facts or a product are required", nil)
+			return
+		}
+	}
+	out, err := a.savePrivacySource(r, value)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, 201, out)
+}
+func (a *api) extractSource(w http.ResponseWriter, r *http.Request) {
+	var in map[string]any
+	if err := decode(w, r, &in); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	if in["product"] != nil {
+		writeJSON(w, 200, in)
+		return
+	}
+	if a.d.Extractor == nil {
+		writeError(w, 503, "internal", "product extraction is unavailable", nil)
+		return
+	}
+	facts, _ := in["facts"].(string)
+	name, _ := in["name"].(string)
+	draft, err := a.d.Extractor.Extract(r.Context(), facts, name, nil)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	if metadata, ok := in["source_unreadable"]; ok {
+		raw, _ := json.Marshal(metadata)
+		var missing []extract.Unreadable
+		if json.Unmarshal(raw, &missing) == nil {
+			draft.Unreadable = append(draft.Unreadable, missing...)
+		}
+	}
+	writeJSON(w, 200, draft)
+}
+func (a *api) sourceBody(r *http.Request, body any, ctx context.Context, p confidential.Principal) (any, *workflow.UploadRef, error) {
+	m, ok := body.(map[string]any)
+	if !ok {
+		return body, nil, nil
+	}
+	sourceID, _ := m["source_id"].(string)
+	if sourceID == "" {
+		sourceID = r.PathValue("source")
+	}
+	if sourceID == "" {
+		return body, nil, nil
+	}
+	actual := a.principalOf(r)
+	if !actual.Verified() && actual.Owner == "" {
+		return nil, nil, confidential.ErrDenied
+	}
+	ref, sealed, err := a.d.PrivacyAuthority.ResolveUpload(ctx, p, sourceID)
+	if err != nil {
+		return nil, nil, err
+	}
+	sourcePrincipal := p
+	sourcePrincipal.Tenant = ref.Scope.Tenant
+	sourceContext := a.d.PrivacyAuthority.WithAccess(ctx, sourcePrincipal, a.privacyAccess(r, actual))
+	raw, err := a.d.Privacy.Service().OpenArtifact(sourceContext, sourcePrincipal, ref.Scope, confidential.PurposeCustomerWorkflow, "source", sealed)
+	if err != nil {
+		return nil, nil, err
+	}
+	var stored map[string]any
+	if json.Unmarshal([]byte(raw), &stored) != nil {
+		return nil, nil, confidential.ErrStale
+	}
+	out := map[string]any{}
+	for _, k := range []string{"facts", "product", "family", "name", "date", "current_origin", "jurisdiction", "japan", "economics"} {
+		if v, yes := stored[k]; yes {
+			out[k] = v
+		}
+	}
+	for k, v := range m {
+		if k != "source_id" {
+			out[k] = v
+		}
+	}
+	if strings.HasSuffix(r.URL.Path, "/extract") {
+		if missing, ok := stored["unreadable"]; ok {
+			out["source_unreadable"] = missing
+		}
+	}
+	if r.URL.Path == "/v1/cases/predict" {
+		delete(out, "name")
+	}
+	return out, &ref, nil
+}
+func (a *api) addDraftReference(r *http.Request, b *privacyBuffer) error {
+	if b.status >= 400 {
+		return nil
+	}
+	p := r.URL.Path
+	if p != "/v1/products/extract" && p != "/v1/products/extract-media" && p != "/v1/products/import" && !strings.HasSuffix(p, "/extract") && !(r.Method == "GET" && (strings.HasPrefix(p, "/v1/cases/") || strings.HasPrefix(p, "/v1/demos/")) && r.PathValue("id") != "") {
+		return nil
+	}
+	principal := a.principalOf(r)
+	if !principal.mayCreateCases() {
+		return nil
+	}
+	if !principal.Verified() && principal.Owner == "" {
+		return nil
+	}
+	var draft map[string]any
+	if json.Unmarshal(b.body.Bytes(), &draft) != nil {
+		return confidential.ErrAmbiguousEntity
+	}
+	var payload any = draft
+	if prediction, ok := draft["predict"].(map[string]any); ok {
+		payload = prediction
+	}
+	if state := privacyStateOf(r.Context()); state != nil && state.snapshot != nil && r.Method == "GET" {
+		snapshot := state.snapshot
+		payload = map[string]any{"facts": a.withSupplierFacts(*snapshot, snapshot.Facts), "product": snapshot.Product, "family": snapshot.Family, "date": snapshot.Date, "economics": snapshot.Economics, "jurisdiction": jurisdiction.Of(snapshot.Jurisdiction).Code, "japan": snapshot.Japan}
+	}
+	ref, err := a.savePrivacySource(r, payload)
+	if err != nil {
+		return err
+	}
+	for k, v := range ref {
+		draft[k] = v
+	}
+	raw, err := json.Marshal(draft)
+	if err != nil {
+		return err
+	}
+	b.body = *bytes.NewBuffer(raw)
+	return nil
+}

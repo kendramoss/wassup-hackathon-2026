@@ -4,6 +4,43 @@
  */
 
 export interface paths {
+    "/v1/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Prepare an authenticated upload and return an opaque source reference
+         * @description Originals stay in the application. Local preparation and automatic minimization precede model processing. No model is called by this endpoint. A workspace API key can use a source uploaded in the same workspace; an opaque ID alone grants no access. References expire after 30 minutes.
+         */
+        post: operations["uploadPrivateSource"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/sources/{source}/extract": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Draft a product from an authenticated prepared source */
+        post: operations["extractUploadedSource"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -863,10 +900,10 @@ export interface paths {
         put?: never;
         /**
          * Draft an editable structured product from images or scanned PDFs (nothing is saved, nothing is predicted)
-         * @description "Import from an image or scanned document". Upload a photo or screenshot of a bill of materials, a scanned BOM or spec-sheet PDF, or a product photo with its spec sheet. The engine model (Gemini, multimodal; ENGINE_MODEL) reads the files once and returns the same draft as POST /v1/products/extract, with rows citing the file and page they were read from instead of a paragraph. Parts printed without a country are listed in one warning, never guessed. Rows the model was not sure it read are marked `unclear`; places it could not read are listed in `unreadable` and in `warnings`.
+         * @description Upload a printed bill of materials or spec sheet directly in the application. Local rendering and English OCR prepare visible text and layout; automatic privacy minimization runs before the configured engine model receives that text. Original image/PDF bytes, hidden layers and file metadata are never model inputs. The response is the same draft as POST /v1/products/extract, with file/page references. OCR can misread confidently; the tested scope is limited. Parts printed without a country are listed in one warning, never guessed. Rows the model was not sure it read are marked `unclear`; places it could not read are listed in `unreadable` and in `warnings`.
          *     The draft is for review: show it to a person, let them edit it, then send the product to POST /v1/cases/predict. Never predict from it unreviewed.
          *     A separate endpoint from /v1/products/extract (JSON text) so each has one content type, one size limit and one schema.
-         *     Limits: 1 to 4 files, 8 MB together; images up to 12,000 pixels a side and 40 megapixels; PDFs up to 10 pages together; encrypted PDFs are refused. The type is sniffed from the bytes (the file name and declared Content-Type are ignored). Files are read into memory, sent to the model and dropped: they are not stored, cached or logged, and the response describes them by type, size and pages only.
+         *     Limits: 1 to 4 files, 8 MB together; images up to 12,000 pixels a side and 40 megapixels; PDFs up to 10 pages together; encrypted PDFs are refused. The type is sniffed from the bytes (the file name and declared Content-Type are ignored). Original bytes are prepared locally and discarded. A short-lived sealed prepared-source reference and encrypted token maps support the next step; case maps follow case retention. The response describes files by type, size and pages only.
          *     With LLM_PROVIDER=fake the answer is a fixed example with `simulated: true` and a first warning saying so. Rate-limited as light. Through the web proxy the body limit is 9 MB.
          */
         post: operations["extractProductFromMedia"];
@@ -2898,7 +2935,7 @@ export interface components {
         };
         Error: {
             /** @enum {string} */
-            code: "invalid_input" | "not_found" | "model_unavailable" | "model_bad_response" | "out_of_scope" | "internal" | "rate_limited" | "too_many_in_flight" | "client_budget_reached" | "auth_rate_limited" | "forbidden" | "budget_reached" | "unauthenticated" | "conflict" | "unauthorized" | "quota_exceeded" | "audit_unavailable" | "review_not_found" | "declaration_not_found" | "part_not_found" | "link_revoked" | "link_expired" | "workspace_budget_reached" | "sso_not_configured" | "sso_failed" | "sso_other_workspace" | "sso_unavailable" | "sso_unverified" | "sso_domain_taken" | "sso_limit" | "scim_unverified_domain";
+            code: "invalid_input" | "not_found" | "model_unavailable" | "model_bad_response" | "out_of_scope" | "internal" | "rate_limited" | "too_many_in_flight" | "client_budget_reached" | "auth_rate_limited" | "forbidden" | "budget_reached" | "unauthenticated" | "conflict" | "unauthorized" | "quota_exceeded" | "audit_unavailable" | "review_not_found" | "declaration_not_found" | "part_not_found" | "link_revoked" | "link_expired" | "workspace_budget_reached" | "sso_not_configured" | "sso_failed" | "sso_other_workspace" | "sso_unavailable" | "sso_unverified" | "sso_domain_taken" | "sso_limit" | "scim_unverified_domain" | "privacy_unavailable" | "privacy_blocked";
             message: string;
             details?: unknown;
         };
@@ -3923,8 +3960,15 @@ export interface components {
             hts?: string;
             textile?: components["schemas"]["TextileFacts"];
         };
+        UploadedSource: {
+            source_id: string;
+            /** Format: date-time */
+            expires_at: string;
+        };
         /** @description Either `facts` (pasted text, max 12,000 characters) or a structured `product` is required. U.S. cases without facts need a planner family. Japan cases can give the agreement and finished-good tariff code in `japan`. */
         PredictRequest: {
+            /** @description Authenticated upload or draft reference; carries prepared facts and token context automatically */
+            source_id?: string;
             /**
              * Format: date
              * @description Case date; only rulings dated strictly before it are used
@@ -4109,6 +4153,10 @@ export interface components {
         };
         CaseResponse: components["schemas"]["Meta"] & {
             id?: string;
+            /** @description Short-lived authorized clone reference */
+            source_id?: string;
+            /** Format: date-time */
+            expires_at?: string;
             /** Format: date */
             date?: string;
             /** @description The facts the engine read (rendered from the product when one was given) */
@@ -5249,6 +5297,76 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    uploadPrivateSource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    facts?: string;
+                    product?: components["schemas"]["Product"];
+                    family?: string;
+                    name?: string;
+                };
+                "multipart/form-data": {
+                    file: string[];
+                    name?: string;
+                    family?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Opaque authenticated reference, not an original-file capability */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadedSource"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    extractUploadedSource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description Sanitized draft and its source reference */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            403: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
     getHealth: {
         parameters: {
             query?: {
@@ -6723,6 +6841,10 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        /** @description Authenticated draft reference for the next prediction */
+                        source_id?: string;
+                        /** Format: date-time */
+                        expires_at?: string;
                         product: components["schemas"]["Product"];
                         family: string;
                         warnings: string[];
@@ -7024,6 +7146,10 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        /** @description Authenticated prepared draft reference for the next prediction */
+                        source_id?: string;
+                        /** Format: date-time */
+                        expires_at?: string;
                         product?: components["schemas"]["Product"];
                         plants?: {
                             id?: string;
@@ -7077,6 +7203,10 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        /** @description Authenticated prepared draft reference for the next prediction */
+                        source_id?: string;
+                        /** Format: date-time */
+                        expires_at?: string;
                         product: components["schemas"]["Product"];
                         plants?: {
                             id?: string;
@@ -8339,6 +8469,10 @@ export interface operations {
                 content: {
                     "application/json": {
                         id?: string;
+                        /** @description Short-lived authorized prepared demo reference */
+                        source_id?: string;
+                        /** Format: date-time */
+                        expires_at?: string;
                         order?: number;
                         title?: string;
                         description?: string;

@@ -7,7 +7,7 @@ type PlanResponse = components["schemas"]["PlanResponse"];
 export const mcpEndpoint = "https://undelabs.dev/mcp";
 export const keyHeader = "X-API-Key: op_...";
 const caseId = "case_0123456789ab";
-const accessKey = "mcp_example_not_a_real_key";
+const sourceId = "src_0123456789abcdef0123456789abcdef01234567";
 const rulingId = "N328954";
 const facts = "A heat gun is assembled in Thailand from a motor and control board made in China.";
 const disclaimer = "Not a ruling. Confirm with a licensed customs broker or a CBP binding ruling.";
@@ -16,16 +16,17 @@ export const setupExamples = {
   gemini: {
     label: "Gemini CLI",
     note: "",
-    code: `gemini mcp add --transport http unde ${mcpEndpoint}`,
+    code: `gemini mcp add --transport http --header "Authorization: Bearer op_..." unde ${mcpEndpoint}`,
   },
   claude: {
-    label: "Claude Desktop",
-    note: "Add the URL as a custom connector, or run the published relay with npx.",
+    label: "Claude Code",
+    note: "Remote HTTP connection with an API key; no local connector installation.",
     code: JSON.stringify({
       mcpServers: {
         unde: {
-          command: "npx",
-          args: ["-y", "@undelabs/mcp"],
+          type: "http",
+          url: mcpEndpoint,
+          headers: { Authorization: "Bearer op_..." },
         },
       },
     }, null, 2),
@@ -36,15 +37,25 @@ export const setupExamples = {
     code: `package unde
 
 import (
+    "net/http"
+    "os"
     "github.com/modelcontextprotocol/go-sdk/mcp"
     "google.golang.org/adk/tool"
     "google.golang.org/adk/tool/mcptoolset"
 )
 
+type keyTransport struct{}
+func (keyTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+    r = r.Clone(r.Context())
+    r.Header.Set("X-API-Key", os.Getenv("UNDE_API_KEY"))
+    return http.DefaultTransport.RoundTrip(r)
+}
+
 func Toolset() (tool.Toolset, error) {
     return mcptoolset.New(mcptoolset.Config{
         Transport: &mcp.StreamableClientTransport{
             Endpoint: "${mcpEndpoint}",
+            HTTPClient: &http.Client{Transport: keyTransport{}},
         },
     })
 }`,
@@ -90,22 +101,22 @@ type Example = {
 export const toolExamples: Record<ToolName, Example> = {
   predict_origin: {
     input: caseRequest,
-    output: { ...casePreview, case_access_key: accessKey },
-    note: "Without an API key, pass the returned case_access_key on later calls. Keep it private.",
+    output: casePreview,
+    note: "Use a workspace API key. Upload originals in the application and pass only source_id; no original-data credential is returned.",
   },
   extract_product: { input: { facts }, output: { product, warnings: [] } },
   extract_product_from_media: {
-    input: { files: [{ data: "iVBORw0KGgo=", mime_type: "image/png" }] },
-    output: { product, warnings: [] },
-    note: "Replace the sample data with the complete base64 of your file.",
+    input: { source_id: sourceId },
+    output: { product, warnings: [], source_id: sourceId },
+    note: "Upload directly at /cases/new in the same workspace. Copy its source ID; never paste original files into AI chat.",
   },
   plan_production_moves: {
-    input: { case_id: caseId, case_access_key: accessKey, target_country: "Thailand" },
+    input: { case_id: caseId, target_country: "Thailand" },
     output: planPreview,
     note: "Use a U.S. case with structured parts and a product family.",
   },
   compare_target_countries: {
-    input: { case_id: caseId, case_access_key: accessKey, targets: ["Thailand", "Vietnam"] },
+    input: { case_id: caseId, targets: ["Thailand", "Vietnam"] },
     output: { targets: [{ target: "Thailand", rank: 1 }, { target: "Vietnam", rank: 2 }], disclaimer },
   },
   search_rulings: {
@@ -117,21 +128,17 @@ export const toolExamples: Record<ToolName, Example> = {
     input: { hts: "8516.79.0000", country: "Thailand" },
     output: { hts: "8516.79.0000", rates: [{ origin: "Thailand", unverified: true }] },
   },
-  get_case: { input: { case_id: caseId, case_access_key: accessKey }, output: casePreview },
+  get_case: { input: { case_id: caseId }, output: casePreview },
   list_cases: {
-    input: { case_access_key: accessKey },
+    input: {},
     output: { cases: [{ id: caseId, display_name: "Heat gun", predicted_origin: "China", step: "origin" }] },
   },
   export_ruling_request_draft: {
-    input: { case_id: caseId, case_access_key: accessKey, format: "markdown" },
+    input: { case_id: caseId, format: "markdown" },
     output: { format: "markdown", content: "Draft request for a country-of-origin ruling.", disclaimer },
   },
-  create_broker_review_link: {
-    input: { case_id: caseId, case_access_key: accessKey, expires_in_days: 7 },
-    output: { review_path: "/review#sample-token", review: { status: "pending" } },
-  },
   get_broker_review_status: {
-    input: { case_id: caseId, case_access_key: accessKey },
+    input: { case_id: caseId },
     output: { reviews: [{ status: "pending", decisions: [] }] },
   },
   suggest_part_hts: {

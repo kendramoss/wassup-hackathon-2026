@@ -616,6 +616,11 @@ func (a *api) analyseAndSave(r *http.Request, sc store.Case, c domain.Case, star
 	if a.d.Privacy != nil {
 		if op, ok := enforce.OperationFrom(r.Context()); ok {
 			if err := a.d.PrivacyAuthority.Attach(r.Context(), op.Principal(), op.Scope()); err != nil {
+				_ = a.d.Cases.Delete(context.WithoutCancel(r.Context()), sc.ID)
+				return store.Case{}, err
+			}
+			if err := a.d.PrivacyAuthority.ValidateImportPublication(r.Context(), op.Principal(), op.Scope()); err != nil {
+				_ = a.d.Cases.Delete(context.WithoutCancel(r.Context()), sc.ID)
 				return store.Case{}, err
 			}
 		}

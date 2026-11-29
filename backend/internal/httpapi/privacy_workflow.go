@@ -154,13 +154,16 @@ func (a *api) privacyWorkflow(h http.HandlerFunc) http.HandlerFunc {
 			next.Body = io.NopCloser(bytes.NewReader(b))
 			next.ContentLength = int64(len(b))
 		}
-		h(w, next)
+		a.privacyHandlerOutput(w, next, h)
 	}
 }
 func (a *api) beginPrivacy(r *http.Request, body any) (*http.Request, func(), any, error) {
 	auth := a.d.PrivacyAuthority
 	rt := a.d.Privacy
-	caseID := r.PathValue("id")
+	caseID := ""
+	if strings.HasPrefix(r.URL.Path, "/v1/cases/") {
+		caseID = r.PathValue("id")
+	}
 	var raw *store.Case
 	p := a.principalOf(r)
 	tenant, subject := "", ""
@@ -202,6 +205,11 @@ func (a *api) beginPrivacy(r *http.Request, body any) (*http.Request, func(), an
 	}
 	cp := privacyPrincipal(tenant, subject)
 	ctx := auth.WithAccess(r.Context(), cp, a.privacyAccess(r, p))
+	resolvedBody, sourceCase, sourceErr := a.sourceBody(r, body, ctx, cp)
+	if sourceErr != nil {
+		return r, nil, nil, sourceErr
+	}
+	body = resolvedBody
 	if caseID == "" {
 		caseID = newCaseID()
 	}
@@ -234,11 +242,24 @@ func (a *api) beginPrivacy(r *http.Request, body any) (*http.Request, func(), an
 	if err != nil {
 		return r, nil, nil, err
 	}
-	compiled, projected, err := workflow.CompileValue(ctx, rt, cp, scope, a.privacyGroups(), input)
+	purpose := confidential.PurposeCustomerWorkflow
+	if p.HasKey || confidential.ModelAudience(r.Context()) {
+		purpose = confidential.PurposeMCPModel
+	}
+	var compiled confidential.Compiled
+	var projected any
+	if sourceCase != nil {
+		if err = auth.ClaimImport(ctx, cp, *sourceCase, scope); err != nil {
+			return r, nil, nil, err
+		}
+		compiled, projected, err = workflow.CompileImportedValue(ctx, rt, cp, sourceCase.Scope, scope, a.privacyGroups(), input, purpose)
+	} else {
+		compiled, projected, err = workflow.CompileValue(ctx, rt, cp, scope, a.privacyGroups(), input, purpose)
+	}
 	if err != nil {
 		return r, nil, nil, err
 	}
-	ctx, op, err := rt.BindCompiled(ctx, cp, confidential.PurposeCustomerWorkflow, compiled)
+	ctx, op, err := rt.BindCompiled(ctx, cp, purpose, compiled)
 	if err != nil {
 		return r, nil, nil, err
 	}
@@ -340,6 +361,12 @@ func (a *api) privacyAccess(r *http.Request, initial principal) func(context.Con
 			return confidential.ErrDenied
 		}
 		if h.Pending {
+			if h.Workspace != "" {
+				ws, _ := p.wsScope()
+				if ws != h.Workspace {
+					return confidential.ErrDenied
+				}
+			}
 			if !p.mayCreateCases() {
 				return confidential.ErrDenied
 			}

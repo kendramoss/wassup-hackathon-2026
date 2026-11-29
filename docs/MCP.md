@@ -7,6 +7,17 @@ Status: built. The Unde API is also a [Model Context Protocol](https://modelcont
 
 Every answer is a prediction, not a ruling. Confirm it with a licensed customs broker or a CBP binding ruling. Each tool result says so.
 
+## Automatic privacy and direct upload
+
+The default-on privacy release candidate is implemented locally; final release/activation evidence is tracked separately. Historical transcripts below describe their original versions, not evidence that this candidate is deployed.
+
+1. Connect with an API key. To share browser uploads with MCP, use the same workspace and a workspace editor key.
+2. Upload originals directly at `/cases/new`, review the locally prepared draft and choose **Copy source ID for MCP**. The authenticated REST alternative is `POST /v1/sources`; it prepares locally without calling a model.
+3. Give the assistant only `source_id`. `extract_product_from_media` takes that reference, not base64/image/resource blocks. `predict_origin` accepts the resulting reference; one source may create independent cases for multiple markets.
+4. MCP/API-key results stay minimized in both text and structured channels. Original display and human-only review links remain in the verified application. Source references expire after 30 minutes; saved derived cases retain their own encrypted context.
+
+IDs are references, not authorization. Every lookup checks current source, case, workspace, role and policy state. Necessary manufacturing facts still go to the configured processor. English OCR and identifier detection have measured limits; neither guarantees anonymity or accurate recognition of every cell. Raw content already pasted into another AI chat cannot be retroactively protected. No local connector installation or manual redaction step is required.
+
 ## Set it up
 
 The Gemini CLI and ADK formats below follow their documentation as read on 21 Nov 2026 ([Gemini CLI MCP servers](https://github.com/google-gemini/gemini-cli/blob/main/docs/tools/mcp-server.md), [ADK MCP tools](https://adk.dev/tools-custom/mcp-tools/)). We ran both end to end once on 21 Nov 2026, with the model reached through an OpenAI-compatible LiteLLM gateway to Gemini rather than a Google API key, and the read-only tools `search_rulings` and `get_ruling`: [ADK transcript](mcp-transcripts/adk-search-rulings-2026-11-21.md), [Gemini CLI transcript](mcp-transcripts/gemini-cli-search-rulings-2026-11-21.md). On 22 Nov 2026 an ADK agent ran a whole case through the same endpoint, anonymously: extract, predict, part HTS suggestions, plan and ruling request draft ([full-flow transcript](mcp-transcripts/adk-full-flow.md), D391). The same agent was then scored on 12 products from development-split rulings, once each, with rules written first: 10 of 12 passed every check, no answer named a ruling the tools had not returned, and every answer kept the "Not a ruling" line ([EVALUATION.md §12](EVALUATION.md#12-agent-evaluation-the-adk-agent-on-12-products-22-nov-2026-d450-d451), D450, D451). After the D470 changes it was run again with stricter checks written first: 9 of 12 passed, all 8 runs the live server's anonymous budget did not cut short passed, and the second anonymous run was blocked by production sign-in after the budget reset (D510, D511, D731). Repeatability is unmeasured. The same cases are in ADK's evaluation format (`eval/agent/adk/unde_agent.evalset.json`, run with `adk eval`). They reach the same Streamable HTTP endpoint as Claude Code.
@@ -14,7 +25,7 @@ The Gemini CLI and ADK formats below follow their documentation as read on 21 No
 ### Gemini CLI
 
 ```bash
-gemini mcp add --transport http unde https://undelabs.dev/mcp
+gemini mcp add --transport http --header "Authorization: Bearer op_..." unde https://undelabs.dev/mcp
 ```
 
 Gemini CLI turns MCP servers off in folders it does not trust; trust the folder first (it asks, or see the transcript). With an API key: `gemini mcp add --transport http --header "Authorization: Bearer op_..." unde https://undelabs.dev/mcp`. Or in `~/.gemini/settings.json` (user) or `.gemini/settings.json` (project):
@@ -30,7 +41,7 @@ Gemini CLI turns MCP servers off in folders it does not trust; trust the folder 
 }
 ```
 
-Leave out `headers` for the anonymous tier. Gemini CLI's per-server `timeout` defaults to 600,000 ms (10 minutes), which covers a plan search; to match the ADK setting below, add `"timeout": 900000` beside `httpUrl`.
+Protected connections require the API-key header; do not use the historical anonymous setup. Gemini CLI's per-server `timeout` defaults to 600,000 ms (10 minutes), which covers a plan search; to match the ADK setting below, add `"timeout": 900000` beside `httpUrl`.
 
 ### Google ADK agent (Python)
 
@@ -78,7 +89,7 @@ Check it with `claude mcp get unde`, or `/mcp` inside Claude Code.
 
 ### Claude.ai and Claude Desktop (custom connector)
 
-Add a custom connector from the connector settings ("Add custom connector"), with the URL `https://undelabs.dev/mcp` and no sign-in. Unde has no OAuth: without a key the connector uses the anonymous tier. If your connector settings offer request headers, you can add `Authorization: Bearer op_...` there to use an API key. Menus differ by plan and change over time; Anthropic's help center has the current steps.
+Add a remote MCP connection with URL `https://undelabs.dev/mcp` and `Authorization: Bearer op_...`. Protected connections require an API key; there is no anonymous original-data capability or per-call consent popup. Use a client that supports the API-key header. Menus differ by plan and change over time; Anthropic's help center has the current steps.
 
 ### Claude Desktop with the stdio relay
 
@@ -134,7 +145,6 @@ Each tool runs exactly one REST operation in-process, so it has that operation's
 | `get_case` | `GET /v1/cases/{id}` (`getCase`) | basic | read-only |
 | `list_cases` | `GET /v1/cases` (`listCases`) | basic | read-only |
 | `export_ruling_request_draft` | `POST /v1/cases/{id}/export` with `preview: true` (`exportCase`) | basic | read-only (a preview records nothing) |
-| `create_broker_review_link` | `POST /v1/cases/{id}/reviews` (`createBrokerReviewLink`) | basic | writes a link on the case (D200) |
 | `get_broker_review_status` | `GET /v1/cases/{id}/reviews` (`listBrokerReviewLinks`) | basic | read-only |
 | `suggest_part_hts` | `POST /v1/products/parts-hts-suggest` (`suggestPartsHts`) | light | read-only, open world (listed when the server serves the route; on by default, D380) |
 | `check_rcep_preference` | `POST /v1/rcep/check` (`checkRcepPreference`) | basic | read-only (no model call, nothing saved; D690) |
@@ -145,7 +155,7 @@ Each tool runs exactly one REST operation in-process, so it has that operation's
 | `get_evidence_report` | `GET /v1/cases/{id}/evidence-report` (`getEvidenceReport`) | basic | read-only (no model call; the U.S. answer is the stored one, D803) |
 | `save_case_answers` | `PUT /v1/cases/{id}/family-facts` (`putFamilyFacts`) and `PUT /v1/cases/{id}/origin-facts/{market}` (`putOriginFacts`) | basic | writes the case's supplied answers, never its facts or product (no model call; D816) |
 
-`extract_product_from_media` takes 1 to 4 files, 8 MB together (PNG, JPEG, WebP or scanned PDF), each as `{data, mime_type}` with base64 data, as an MCP image content block (`{type: "image", data, mimeType}`), or as an MCP embedded resource (`{type: "resource", resource: {mimeType, blob}}`). The tool decodes them and sends one multipart upload to the REST route, which checks the bytes and its other limits again. As on the website, the files are not stored and the draft must be reviewed before `predict_origin`.
+`extract_product_from_media` takes `source_id` from a direct authenticated application upload. It accepts no original bytes/base64 through the model. Application uploads accept the existing image/PDF limits, prepare visible pages locally and minimize the resulting text before inference. Original binary buffers are discarded; short-lived prepared-source payloads and retained case vocabularies are sealed. OCR uncertainty and unsupported pages remain explicit coverage loss, not successful recognition.
 
 When the product gives an HTS code for the good (`product.hts`) and for at least one part (`components[].hts`), `predict_origin` and `get_case` add one line for the 19 CFR 102.20 rule check (D363), and the structured result carries `rule_check`. The line says when the check differs from the model and that it changes neither the prediction nor the triage.
 
@@ -194,11 +204,11 @@ Resources: `unde://demos` (the demo products) and `unde://demos/{id}` (one demo 
 
 ## Anonymous use and the case access key
 
-The hosted server is stateless (several instances serve it), so two MCP requests share no session. Without an API key, `predict_origin` returns a `case_access_key` beside the `case_id`. Pass it to `get_case`, `get_evidence_report`, `save_case_answers`, `plan_production_moves`, `compare_target_countries`, `export_ruling_request_draft`, `create_broker_review_link`, `get_broker_review_status` and `list_cases` to reach that case. It works like the website's visitor cookie: whoever holds it can read and change the cases made with it, so keep it private. Pass the same key to later `predict_origin` calls to keep several cases under one key. With an API key, the key owns the cases and no access key is used.
+The hosted MCP transport is stateless. A verified API key supplies authority on every request; case/source IDs alone grant none. Protected responses never return a `case_access_key`, raw export credential or human review link. Browser uploads shared with an MCP connection require the same workspace and a permitted workspace key. Creating a human review link is an application-only action; the protected MCP tool list omits it. Revocation, source changes and expiry invalidate new operations rather than selecting an unprotected fallback.
 
 ## Limits
 
-The same as the REST API ([api/openapi.yaml](api/openapi.yaml), top of the file): per-client buckets (by API key, else by the caller's address), light and heavy classes, a separate ruling-lookup bucket, a global cap and the daily spend cap. Over a limit, the tool result is an error with the API's status, code and message, and when to retry: `rate_limited` (429, the class's per-minute limit), `too_many_in_flight` (429, the client already has 4 model calls running), `quota_exceeded` (429, the API key's daily quota, until the next UTC day), `client_budget_reached` (429, this key or address has spent its tenth of the day's model budget, until 00:00 UTC), `auth_rate_limited` (429, too many invalid API keys came from this address; retry when another key may be tried) or `budget_reached` (503, the day's model budget is spent, until 00:00 UTC). Tools without a model call (`get_case`, `list_cases`, `search_rulings`, the review links and the draft preview) keep working past the budget. One MCP request body is capped at 12 MB (room for 8 MB of files in base64). Plan search and target comparison take as long as on the website, often one to several minutes (see the ADK timeout note above).
+The same as the REST API ([api/openapi.yaml](api/openapi.yaml), top of the file): per-client buckets (by API key, else by the caller's address), light and heavy classes, a separate ruling-lookup bucket, a global cap and the daily spend cap. Over a limit, the tool result is an error with the API's status, code and message, and when to retry: `rate_limited` (429, the class's per-minute limit), `too_many_in_flight` (429, the client already has 4 model calls running), `quota_exceeded` (429, the API key's daily quota, until the next UTC day), `client_budget_reached` (429, this key or address has spent its tenth of the day's model budget, until 00:00 UTC), `auth_rate_limited` (429, too many invalid API keys came from this address; retry when another key may be tried) or `budget_reached` (503, the day's model budget is spent, until 00:00 UTC). Tools without a model call (`get_case`, `list_cases`, `search_rulings`, the review links and the draft preview) keep working past the budget. One MCP protocol request is capped at 12 MB; protected document tools accept references only, not original file blocks. Plan search and target comparison take as long as on the website, often one to several minutes (see the ADK timeout note above).
 
 ## Privacy
 

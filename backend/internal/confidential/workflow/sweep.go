@@ -16,22 +16,25 @@ func (a *Authority) SetPendingCleanup(drop func(context.Context, string, string)
 // FinishDeletion removes value-free source references after context deletion.
 // The root tombstone is permanent and is never removed.
 func (a *Authority) FinishDeletion(ctx context.Context, caseID string) error {
-	for {
-		items, err := a.kv.Find(ctx, heads, "case", caseID, 100)
-		if err != nil {
-			return err
-		}
-		if len(items) == 0 {
-			return nil
-		}
-		ids := make([]string, len(items))
-		for i, item := range items {
-			ids[i] = item.ID
-		}
-		if err = a.kv.DeleteMany(ctx, heads, ids); err != nil {
-			return err
+	for _, collection := range []string{heads, uploads} {
+		for {
+			items, err := a.kv.Find(ctx, collection, "case", caseID, 100)
+			if err != nil {
+				return err
+			}
+			if len(items) == 0 {
+				break
+			}
+			ids := make([]string, len(items))
+			for i, item := range items {
+				ids[i] = item.ID
+			}
+			if err = a.kv.DeleteMany(ctx, collection, ids); err != nil {
+				return err
+			}
 		}
 	}
+	return nil
 }
 
 // SweepExpiredPending is bounded by limit and the caller's deadline. It never
@@ -42,6 +45,19 @@ func (a *Authority) SweepExpiredPending(ctx context.Context, limit int) (int, er
 	}
 	if limit < 1 || limit > 100 {
 		limit = 100
+	}
+	expiredUploads, err := a.kv.FindLE(ctx, uploads, "expires", a.now().UnixNano(), limit)
+	if err != nil {
+		return 0, err
+	}
+	if len(expiredUploads) > 0 {
+		ids := make([]string, len(expiredUploads))
+		for i, item := range expiredUploads {
+			ids[i] = item.ID
+		}
+		if err = a.kv.DeleteMany(ctx, uploads, ids); err != nil {
+			return 0, err
+		}
 	}
 	items, err := a.kv.FindLE(ctx, heads, "gc_after_ns", a.now().UnixNano(), limit)
 	if err != nil {

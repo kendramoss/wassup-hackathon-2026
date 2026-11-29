@@ -30,9 +30,7 @@ export function isPdf(f: { name: string; type: string }): boolean {
 
 // routeFor decides what to do with the picked files:
 // - one CSV or Excel file: the BOM import, as before ("bom");
-// - one PDF: try reading its table in the browser first, and fall back to
-//   the media endpoint when it has none, i.e. a scan ("pdf");
-// - images, or several images and PDFs: the media endpoint ("media").
+// - images and PDFs: local visible-page preparation through the media endpoint.
 // An error message is returned for a mix the import cannot take.
 export function routeFor(files: { name: string; type: string; size: number }[]): { route: Route } | { error: string } {
   if (files.length === 0) return { error: "Pick a file." };
@@ -42,7 +40,6 @@ export function routeFor(files: { name: string; type: string; size: number }[]):
     return { error: "Import a CSV or Excel file on its own. Several files can only be images (PNG, JPEG, WebP) or PDFs." };
   }
   if (files.length > MEDIA_MAX_FILES) return { error: `Pick at most ${MEDIA_MAX_FILES} images or PDFs at once.` };
-  if (files.length === 1 && isPdf(files[0])) return { route: "pdf" };
   return { route: "media" };
 }
 

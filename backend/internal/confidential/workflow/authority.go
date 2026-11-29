@@ -215,6 +215,11 @@ func (a *Authority) authorize(ctx context.Context, p confidential.Principal, s c
 	if root["tenant"] != p.Tenant {
 		return confidential.ErrDenied
 	}
+	if !release {
+		if err = a.checkImport(ctx, p, root); err != nil {
+			return err
+		}
+	}
 	if purpose == confidential.PurposeMaintenance && s.Source == "maintenance" {
 		h, err := a.headers.PrivacyHeader(ctx, s.Case)
 		if err != nil {
@@ -235,10 +240,11 @@ func (a *Authority) authorize(ctx context.Context, p confidential.Principal, s c
 	h, err := a.headers.PrivacyHeader(ctx, s.Case)
 	if errors.Is(err, store.ErrNotFound) && d["pending"] == true {
 		exp, valid := number(d, "expires")
-		if !valid || a.now().UnixNano() >= exp || d["subject"] != p.Subject {
+		workspace, _ := d["workspace"].(string)
+		if !valid || a.now().UnixNano() >= exp || (d["subject"] != p.Subject && workspace == "") {
 			return confidential.ErrStale
 		}
-		h = store.PrivacyHeader{ID: s.Case, Pending: true}
+		h = store.PrivacyHeader{ID: s.Case, Pending: true, Workspace: workspace}
 		err = nil
 	}
 	if err != nil {
@@ -246,6 +252,9 @@ func (a *Authority) authorize(ctx context.Context, p confidential.Principal, s c
 	}
 	if err = g.check(ctx, h, purpose); err != nil {
 		return err
+	}
+	if !release && !h.Pending && root["import_source"] != nil && root["import_finalized"] != true {
+		return confidential.ErrStale
 	}
 	if purpose == confidential.PurposeMaintenance && s.Source == "maintenance" {
 		return nil
