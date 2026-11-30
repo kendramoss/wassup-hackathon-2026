@@ -202,11 +202,20 @@ type studyModelTerminals struct {
 	limits     map[string]int
 	halted     bool
 	haltReason string
+	execution  *studyExecutionLife
 }
 
 func (m *studyModelTerminals) Provider() string { return "litellm-privacy-study" }
 func (m *studyModelTerminals) Generate(ctx context.Context, req llm.Request) (llm.Response, error) {
 	cell, _ := ctx.Value(studyCellKey{}).(string)
+	if m.execution != nil {
+		child, done, err := m.execution.Enter(ctx, cell)
+		if err != nil {
+			return llm.Response{}, err
+		}
+		defer done()
+		ctx = child
+	}
 	m.mu.Lock()
 	gateway, ok := m.byAlias[req.Model]
 	limit, planned := m.limits[cell]

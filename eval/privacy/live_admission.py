@@ -199,7 +199,8 @@ def _decimal_nonnegative(value):
  return result
 
 
-def _programme_receipts(helper,execution,wire):
+def _programme_run_rows(helper,run_id):
+ if not isinstance(run_id,str) or not re.fullmatch(r'[A-Za-z0-9_.-]{1,96}',run_id):raise ValueError(ERROR)
  wrapper=_read(helper).decode()
  commands=[line for line in wrapper.splitlines() if line.startswith('exec python3 -I ')]
  if len(commands)!=1:raise ValueError(ERROR)
@@ -220,9 +221,16 @@ def _programme_receipts(helper,execution,wire):
  with ledger._locked():
   _read(ledger.dbpath,67108864)
   db=sqlite3.connect(ledger.dbpath.as_uri()+'?mode=ro',uri=True)
-  try:rows=db.execute('SELECT id,cell_id,state,actual FROM reservations WHERE run_id=? LIMIT 50001',(execution.get('run_id'),)).fetchall()
+  try:rows=db.execute('SELECT id,cell_id,state,actual,worst FROM reservations WHERE run_id=? LIMIT 50001',(run_id,)).fetchall()
   finally:db.close()
- if len(rows)>50000 or len(rows)!=len(wire):raise ValueError(ERROR)
+ if len(rows)>50000:raise ValueError(ERROR)
+ return [dict(zip(('id','cell_id','state','actual','worst'),row)) for row in rows]
+
+
+def _programme_receipts(helper,execution,wire):
+ entries=_programme_run_rows(helper,execution.get('run_id'))
+ rows=[(entry['id'],entry['cell_id'],entry['state'],entry['actual']) for entry in entries]
+ if len(rows)!=len(wire):raise ValueError(ERROR)
  actual={row[0]:row[1:] for row in rows}
  if len(actual)!=len(rows):raise ValueError(ERROR)
  seen=set()

@@ -198,6 +198,9 @@ func runStudyWorkflowSupplementWith(t *testing.T, row studySupplemental, mode st
 			}
 		}
 		d.Planner = planner.New(d.Templates, actual, check, planOptions)
+		if profile != nil && profile.terminals.execution != nil {
+			d.Planner = studyExecutionPlanner{inner: d.Planner, life: profile.terminals.execution, cell: cell}
+		}
 		d.Agent = caseagent.New(build("agent", false), settings.AgentModel, searcher, NewCasePredictor(*d))
 		d.Extractor = extract.New(build("extract", false), settings.ExtractModel)
 	})

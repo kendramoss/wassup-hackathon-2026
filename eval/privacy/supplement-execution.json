@@ -15,5 +15,13 @@
   "blocked_or_unreadable": "retained_error_zero_coverage_not_synthetic_answer",
   "selection": "never_pool_with_main_utility_or_select_mode_from_supplement",
   "run_binding": "exact_code_config_protocol_adapter_and_contract_sha256_before_paid_scoring",
-  "current_execution": "offline_recording_only_live_factory_disabled"
+  "current_execution": "admitted_source_bound_runner_requires_programme_authority",
+  "case_ids": [
+    "privacy-japan-c0511d1796be6", "privacy-japan-c082b1207e6a7", "privacy-japan-c16450031be3d",
+    "privacy-pharma-c0646dea479fc", "privacy-pharma-c0eb4d8fd2f09", "privacy-pharma-c1386fd804776",
+    "privacy-textile-c07f32b23bd7a", "privacy-textile-c13759c8ec0ed", "privacy-textile-c14a9d8e6267d",
+    "privacy-part102-c006a351c3472", "privacy-part102-c0b79b427da24", "privacy-part102-c0edd54ad27a0",
+    "privacy-planner-heatgun", "privacy-chat-heatgun", "privacy-mcp-source-heatgun",
+    "privacy-media-bom150.png", "privacy-media-bom150.webp", "privacy-media-bom150-rot90.webp"
+  ]
 }
