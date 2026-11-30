@@ -1,0 +1,97 @@
+{
+  "schema": "document-input-v1/manifest/1",
+  "synthetic": true,
+  "note": "Synthetic files, not customer evidence. Bytes are frozen as generated; generation is not claimed to be byte-deterministic (see report).",
+  "entries": [
+    {
+      "id": "xlsx-title-merged-header",
+      "file": "files/vendor-private-bom.xlsx",
+      "format": "xlsx",
+      "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "sha256": "e2cf3549810ae17c430ae683fedc503fefe334ffd815143d53827d999af9a2a8",
+      "bytes": 6663,
+      "generator": "document-input-v1/gen-1",
+      "synthetic": true
+    },
+    {
+      "id": "xlsx-multisheet-economics",
+      "file": "files/multisheet-costs.xlsx",
+      "format": "xlsx",
+      "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "sha256": "4e6387d7d41fc0be30e8a436cd3a82e285d9aa3c26270696edeeb756f642c3d6",
+      "bytes": 6875,
+      "generator": "document-input-v1/gen-1",
+      "synthetic": true
+    },
+    {
+      "id": "xlsx-adjacent-tables-roles",
+      "file": "files/adjacent-tables.xlsx",
+      "format": "xlsx",
+      "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "sha256": "e01a86192fa83e2ae450476421a758a8b6fd431a543288efcf1def74d75dcc28",
+      "bytes": 6392,
+      "generator": "document-input-v1/gen-1",
+      "synthetic": true
+    },
+    {
+      "id": "csv-unknown-columns-multiline",
+      "file": "files/unknown-columns.csv",
+      "format": "csv",
+      "mime": "text/csv",
+      "sha256": "a6536ac24038e0b94b711a60ec24dcb70eb69aa4bf2207987652b54a13d7bded",
+      "bytes": 288,
+      "generator": "document-input-v1/gen-1",
+      "synthetic": true
+    },
+    {
+      "id": "csv-label-variants",
+      "file": "files/label-variants.csv",
+      "format": "csv",
+      "mime": "text/csv",
+      "sha256": "3d3003d081bc2f9461341c90cfc6b4a0666520d2255b5ef69f4af300ae6fabd2",
+      "bytes": 476,
+      "generator": "document-input-v1/gen-1",
+      "synthetic": true
+    },
+    {
+      "id": "pdf-party-columns-native-ocr",
+      "file": "files/party-columns.pdf",
+      "format": "pdf",
+      "mime": "application/pdf",
+      "sha256": "c4c22c24fbabb5108f6a5d81249bdc97df65749c4f956335d450c4221ca4f866",
+      "bytes": 1751,
+      "generator": "document-input-v1/gen-1",
+      "synthetic": true
+    },
+    {
+      "id": "pdf-continuation-repeated-header",
+      "file": "files/continuation-repeated.pdf",
+      "format": "pdf",
+      "mime": "application/pdf",
+      "sha256": "f034e348c6482cea0612ab201d45b0cd381cc56b5913937c4465a1f1b8717e6b",
+      "bytes": 2335,
+      "generator": "document-input-v1/gen-1",
+      "synthetic": true
+    },
+    {
+      "id": "pdf-continuation-headerless",
+      "file": "files/continuation-headerless.pdf",
+      "format": "pdf",
+      "mime": "application/pdf",
+      "sha256": "01586fdcd684729ba881dcf945bd1301dbda3b1356150d6db828f36b94a069a7",
+      "bytes": 2147,
+      "generator": "document-input-v1/gen-1",
+      "synthetic": true
+    },
+    {
+      "id": "refusal-truncated-xlsx",
+      "file": "files/truncated.xlsx",
+      "format": "xlsx",
+      "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "sha256": "d5ad863dc1cbbdd63fc1dd4d1e6c09a2916f91f8f87242f88d1e339b9bdaa318",
+      "bytes": 3664,
+      "generator": "document-input-v1/gen-1",
+      "synthetic": true
+    }
+  ]
+}
