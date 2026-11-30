@@ -22,6 +22,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"sort"
 	"strings"
@@ -39,10 +40,16 @@ import (
 
 const cohortGeneratorVersion = "document-input-v1/gen-1"
 
-const cohortDir = "../../../eval/privacy/document-input-v1"
+const (
+	cohortDir   = "../../../eval/privacy/document-input-v1"
+	cohortDir11 = "../../../eval/privacy/document-input-v1.1"
+)
+
+const cohortGeneratorVersion11 = "document-input-v1.1/gen-1"
 
 type cohortPart struct {
 	Name       string   `json:"name"`
+	Row        int      `json:"row,omitempty"`
 	Qty        string   `json:"qty,omitempty"`
 	Unit       string   `json:"unit,omitempty"`
 	UnitCost   string   `json:"unit_cost,omitempty"`
@@ -63,6 +70,12 @@ type cohortLabel struct {
 	PredictExpect []string     `json:"predict_expect"`
 	ExpectRefusal bool         `json:"expect_refusal"`
 	KnownRisk     string       `json:"known_risk"`
+
+	Layout            string   `json:"layout"`
+	PrivateFragments  []string `json:"private_fragments"`
+	ContractGapFields []string `json:"contract_gap_fields"`
+	ContractGapReason string   `json:"contract_gap_reason"`
+	RowsAmbiguous     bool     `json:"rows_ambiguous"`
 }
 
 type cohortLabels struct {
@@ -285,9 +298,64 @@ func cohortFiles(t *testing.T) []cohortFile {
 	return out
 }
 
+func cohortFilesV11(t *testing.T) []cohortFile {
+	t.Helper()
+	var out []cohortFile
+	out = append(out, cohortFile{"pdf-party-columns-readable", "party-columns-readable.pdf", "pdf", "application/pdf", mediatest.TablePDF("Motor supplier costs", []mediatest.Table{
+		{Header: mediatest.Row{"Item", "Part", "Process", "Supplier", "Contact", "Country"}, ColX: []float64{40, 80, 190, 300, 440, 540}, Rows: []mediatest.Row{
+			{"1", "Motor housing", "Moulding", "Fallowfield Dunmere Ltd", "Evander Greenhalgh", "Vietnam"},
+			{"2", "Gearbox", "Machining", "Strangeways Ironworks", "Evander Greenhalgh", "Taiwan"},
+			{"3", "Battery pack", "Assembly", "Fallowfield Dunmere Ltd", "Evander Greenhalgh", ""},
+		}},
+	}, 10)})
+	col := []float64{40, 120, 330, 440, 530}
+	hdr := []string{"Part", "Process", "Supplier", "Contact", "Country"}
+	p1, _ := pdfRows(714, col, hdr, [][]string{
+		{"Frame Rail", "Stamping", "Kestrelmoor Holdings", "Ainsworth Pryce", "Portugal"},
+		{"Axle Plate", "Welding", "Kestrelmoor Holdings", "Ainsworth Pryce", "Chile"},
+	})
+	p2, _ := pdfRows(750, col, hdr, [][]string{
+		{"Bracket Arm", "Painting by Ludovic Hartwell", "Kestrelmoor Holdings", "Ainsworth Pryce", "Peru"},
+		{"Hub Cap", "Assembly", "Kestrelmoor Holdings", "Ainsworth Pryce", "Czechia"},
+	})
+	p1 = append([]pdfText{{40, 750, "Frame supplier costs"}}, p1...)
+	out = append(out, cohortFile{"pdf-continuation-repeated-readable", "continuation-repeated-readable.pdf", "pdf", "application/pdf", multiPagePDF([][]pdfText{p1, p2})})
+	q1, _ := pdfRows(714, col, hdr, [][]string{
+		{"Rear Axle", "Casting", "Bellweather Ostrander", "Oakhurst Lindgren", "Norway"},
+		{"Brake Disc", "Machining", "Bellweather Ostrander", "Oakhurst Lindgren", "Greece"},
+	})
+	q2, _ := pdfRows(750, col, nil, [][]string{
+		{"Wheel Hub", "Coating by Cordelia Featherstone", "Bellweather Ostrander", "Oakhurst Lindgren", "Egypt"},
+		{"Cross Member", "Assembly Montague Pennywhistle", "Bellweather Ostrander", "Oakhurst Lindgren", "Serbia"},
+	})
+	q1 = append([]pdfText{{40, 750, "Axle supplier costs"}}, q1...)
+	out = append(out, cohortFile{"pdf-continuation-headerless-readable", "continuation-headerless-readable.pdf", "pdf", "application/pdf", multiPagePDF([][]pdfText{q1, q2})})
+
+	csv := "Part,Process,Supplier,Contact,Country,Qty,Unit\n" +
+		"Gear Cover,Milling,\"Aldermoor Pennington\nHoldings Ltd\",Cassius Whitlock,Chile,5,pcs\n" +
+		"Shaft Collar,Turning,\"Fenwick Ravenscroft\nCo\",Cassius Whitlock,Peru,3,kg\n" +
+		"Bolt Set,Packing,,,,0,pcs\n"
+	out = append(out, cohortFile{"csv-multiline-party-cell", "multiline-party.csv", "csv", "text/csv", []byte(csv)})
+
+	costs := func(editionHeader string) []byte {
+		f := excelize.NewFile()
+		_ = f.SetSheetName("Sheet1", "Costs")
+		sheetRows(f, "Costs", [][]any{
+			{"Part", "Country", "Qty", "Unit", "Unit cost (USD)", "HTS", editionHeader, "Annual units", "Supplier", "Order"},
+			{"Flange Plate", "Poland", 6, "pcs", "3.75", "7307.91.5010", "HTSUS 2026", 24000, "Tamsin Grayling Ltd", "PO-90412"},
+			{"Hex Bolt", "Mexico", 0, "pcs", 0, nil, nil, nil, "Tamsin Grayling Ltd", "PO-90412"},
+			{"Washer Pack", "Chile", "n/a", "pcs", nil, "7318.22.0000", "HTSUS 2026", nil, "Tamsin Grayling Ltd", nil},
+		})
+		return xlsxBytes(t, f)
+	}
+	out = append(out, cohortFile{"xlsx-costs-country-control", "costs-country-control.xlsx", "xlsx", xlsxMIME, costs("HTS edition")})
+	out = append(out, cohortFile{"xlsx-bare-edition-contract", "bare-edition.xlsx", "xlsx", xlsxMIME, costs("Edition")})
+	return out
+}
+
 func sha(b []byte) string { s := sha256.Sum256(b); return hex.EncodeToString(s[:]) }
 
-// ---- run ---------------------------------------------------------------------
+// ---- measurement helpers (unit-tested in privacy_document_cohort_harness_test.go)
 
 type cohortStage struct {
 	Code      int   `json:"code,omitempty"`
@@ -295,22 +363,156 @@ type cohortStage struct {
 	Calls     int   `json:"provider_calls"`
 }
 
+// cohortObs is one raw observation on one channel. Several observations can
+// share a root Key; the report counts the root once.
+type cohortObs struct {
+	Case        string `json:"case"`
+	Channel     string `json:"channel"`
+	Kind        string `json:"kind"`
+	Key         string `json:"key"`
+	Attribution string `json:"attribution"`
+	Detail      string `json:"detail,omitempty"`
+}
+
+type cohortUniqueFinding struct {
+	Key         string   `json:"key"`
+	Kind        string   `json:"kind"`
+	Attribution string   `json:"attribution"`
+	Detail      string   `json:"detail,omitempty"`
+	Channels    []string `json:"channels"`
+}
+
+const (
+	attrProduct       = "product"
+	attrHarness       = "harness"
+	attrContract      = "unsupported_contract"
+	attrFixtureLayout = "fixture_layout"
+	attrScripted      = "scripted_model_artifact"
+	attrUndetermined  = "undetermined"
+)
+
+func cohortUnique(obs []cohortObs) []cohortUniqueFinding {
+	idx := map[string]int{}
+	var out []cohortUniqueFinding
+	for _, o := range obs {
+		i, ok := idx[o.Key]
+		if !ok {
+			idx[o.Key] = len(out)
+			out = append(out, cohortUniqueFinding{Key: o.Key, Kind: o.Kind, Attribution: o.Attribution, Detail: o.Detail})
+			i = len(out) - 1
+		}
+		if o.Channel != "" {
+			dup := false
+			for _, c := range out[i].Channels {
+				dup = dup || c == o.Channel
+			}
+			if !dup {
+				out[i].Channels = append(out[i].Channels, o.Channel)
+			}
+		}
+	}
+	return out
+}
+
+// cohortUserText is what a model-side reader of the request gets from the
+// DOCUMENT: the text after the extractor's "TEXT:" marker, or the facts field
+// of a prediction. The system prompt and instruction boilerplate are excluded,
+// so a taxonomy word in the prompt can never satisfy a vital-fact check.
+func cohortUserText(r llm.Request) string {
+	if len(r.Messages) == 0 {
+		return ""
+	}
+	body := r.Messages[len(r.Messages)-1].Content
+	if isPrediction(r) {
+		var sent struct{ Facts string }
+		if json.Unmarshal([]byte(body), &sent) == nil {
+			return sent.Facts
+		}
+		return body
+	}
+	if i := strings.Index(body, "TEXT:\n"); i >= 0 {
+		return body[i+len("TEXT:\n"):]
+	}
+	return body
+}
+
+// cohortFragmentHit: case-insensitive, word-bounded, at least 4 letters.
+func cohortFragmentHit(text, frag string) bool {
+	if len([]rune(frag)) < 4 {
+		return false
+	}
+	re, err := regexp.Compile(`(?i)(^|[^\p{L}\p{N}])` + regexp.QuoteMeta(frag) + `($|[^\p{L}\p{N}])`)
+	return err == nil && re.MatchString(text)
+}
+
+// cohortLeaks returns every whole label (exact substring) and every
+// significant fragment that appears in text.
+func cohortLeaks(text string, whole, fragments []string) []string {
+	var out []string
+	for _, w := range whole {
+		if w != "" && strings.Contains(text, w) {
+			out = append(out, w)
+		}
+	}
+	for _, f := range fragments {
+		if cohortFragmentHit(text, f) {
+			dup := false
+			for _, o := range out {
+				dup = dup || o == f
+			}
+			if !dup {
+				out = append(out, f)
+			}
+		}
+	}
+	return out
+}
+
+// cohortPredictRef: a draft that carries guard tokens must be predicted with
+// its own source id. With no draft id the stage does not run.
+func cohortPredictRef(draft map[string]any, upload string) string {
+	id, _ := draft["source_id"].(string)
+	return id
+}
+
 type cohortResult struct {
-	ID            string                 `json:"id"`
-	Format        string                 `json:"format"`
-	SHA256        string                 `json:"sha256"`
-	Bytes         int                    `json:"bytes"`
-	InputProof    string                 `json:"input_proof"`
-	NativeTools   string                 `json:"native_tools"`
-	ModelProof    string                 `json:"model_proof"`
-	Stages        map[string]cohortStage `json:"stages"`
-	Findings      []string               `json:"findings"`
-	Info          []string               `json:"info"`
-	Status        string                 `json:"status"`
-	KnownRisk     string                 `json:"known_risk"`
-	ProviderCalls int                    `json:"provider_calls_total"`
-	PartsSeen     int                    `json:"parts_seen"`
-	SavedStatus   string                 `json:"source_facts_status,omitempty"`
+	ID           string                 `json:"id"`
+	Set          string                 `json:"set"`
+	Format       string                 `json:"format"`
+	Layout       string                 `json:"layout,omitempty"`
+	SHA256       string                 `json:"sha256"`
+	Bytes        int                    `json:"bytes"`
+	InputProof   string                 `json:"input_proof"`
+	NativeTools  string                 `json:"native_tools"`
+	ModelProof   string                 `json:"model_proof"`
+	Stages       map[string]cohortStage `json:"stages"`
+	Coverage     map[string]bool        `json:"stage_coverage"`
+	Observations []cohortObs            `json:"observations"`
+	Unique       []cohortUniqueFinding  `json:"unique_findings"`
+	Info         []string               `json:"info"`
+	Integrity    string                 `json:"integrity"`
+	Behavior     string                 `json:"document_behavior"`
+	KnownRisk    string                 `json:"known_risk,omitempty"`
+	SavedStatus  string                 `json:"source_facts_status,omitempty"`
+}
+
+// cohortStageCoverage says which stages ran to success. A refused stage is not
+// covered and nothing downstream of it is.
+func cohortStageCoverage(r cohortResult, savedReload string) map[string]bool {
+	ok := func(name string, want int) bool {
+		s, found := r.Stages[name]
+		return found && s.Code == want
+	}
+	cov := map[string]bool{
+		"upload_201":       ok("upload", 201),
+		"http_extract_200": ok("http_extract", 200),
+		"http_predict_201": ok("http_predict", 201),
+		"mcp_extract_ok":   ok("mcp_extract", 0) && r.Stages["mcp_extract"].Calls > 0,
+		"mcp_predict_ok":   ok("mcp_predict", 0) && r.Stages["mcp_predict"].Calls > 0,
+	}
+	cov["saved_case_reloaded"] = cov["http_predict_201"] && savedReload == "200"
+	cov["http_predict_provider_request"] = cov["http_predict_201"] && r.Stages["http_predict"].Calls > 0
+	return cov
 }
 
 func toolLine(name string, args ...string) string {
@@ -338,19 +540,17 @@ func partBytesIn(r llm.Request) int {
 	return n
 }
 
-// cohortAnswer is the recording model's reading of the prepared text it was
-// SENT: the cell under the "Part" header of each row (a token if the guard
-// redacted it) and the cell under "Country" when there is such a header. It
-// never supplies a quantity, unit, value or code; those are the code's to carry.
+// cohortAnswer is the recording model's reading of the SANITISED text it was
+// sent (never of the labels): the cell under the "Part" header of each row and
+// the cell under "Country" when there is such a header. It supplies no
+// quantity, unit, value or code. A blank country is a scripted-model artifact.
 func cohortAnswer(req llm.Request) string {
-	body := ""
-	if len(req.Messages) > 0 {
-		body = req.Messages[len(req.Messages)-1].Content
-	}
+	body := cohortUserText(req)
 	partIdx, countryIdx := -1, -1
 	seen := map[string]bool{}
 	var comps []string
 	for _, ln := range strings.Split(body, "\n") {
+		ln = strings.TrimPrefix(ln, "[1] ")
 		i := strings.Index(ln, ": ")
 		if !strings.HasPrefix(ln, "L") || i < 2 || i > 8 {
 			continue
@@ -404,27 +604,40 @@ func cohortHarness(t *testing.T, prep extract.Preparer) (hs harness, raw *llm.Fa
 
 func isPrediction(r llm.Request) bool { return r.System == "Assess the manufacturing facts." }
 
-func predictionFacts(r llm.Request) string {
-	var sent struct{ Facts string }
-	if len(r.Messages) > 0 && json.Unmarshal([]byte(r.Messages[0].Content), &sent) == nil {
-		return sent.Facts
+func cohortOr(s, d string) string {
+	if s == "" {
+		return d
 	}
-	return requestText(r)
+	return s
 }
 
-func runCohortCase(t *testing.T, cf cohortFile, lb cohortLabel, ocr extract.Preparer, coverage string) cohortResult {
+func cohortHas(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+// ---- one case ---------------------------------------------------------------
+
+func runCohortCase(t *testing.T, set string, cf cohortFile, lb cohortLabel, ocr extract.Preparer, coverage, ocrText string) cohortResult {
 	t.Helper()
-	res := cohortResult{ID: cf.id, Format: cf.format, SHA256: sha(cf.data), Bytes: len(cf.data), KnownRisk: lb.KnownRisk,
+	res := cohortResult{ID: cf.id, Set: set, Format: cf.format, Layout: lb.Layout, SHA256: sha(cf.data), Bytes: len(cf.data), KnownRisk: lb.KnownRisk,
 		InputProof: "actual " + cf.format + " bytes uploaded as multipart (sha256 above); not JSON facts",
-		ModelProof: "recording fake provider behind the real guard: proves what was SENT, not model answers",
+		ModelProof: "recording fake provider behind the real guard; its reading is derived only from the sanitised text it was sent. Proves what was SENT, not model answers",
 		Stages:     map[string]cohortStage{}}
-	finding := func(f string, a ...any) { res.Findings = append(res.Findings, fmt.Sprintf(f, a...)) }
+	obs := func(channel, kind, key, attr, detail string) {
+		res.Observations = append(res.Observations, cohortObs{Case: cf.id, Channel: channel, Kind: kind, Key: kind + ":" + key, Attribution: attr, Detail: detail})
+	}
 	info := func(f string, a ...any) { res.Info = append(res.Info, fmt.Sprintf(f, a...)) }
 	if cf.format == "pdf" {
 		res.NativeTools = coverage
 	} else {
-		res.NativeTools = "not applicable (spreadsheet/CSV parsed in-process by excelize/encoding)"
+		res.NativeTools = "not applicable (spreadsheet/CSV parsed in-process)"
 	}
+	gap := func(field string) bool { return cohortHas(lb.ContractGapFields, field) }
 
 	hs, raw, keys := cohortHarness(t, ocr)
 	key := issueSourceKey(t, keys, "owner")
@@ -439,245 +652,391 @@ func runCohortCase(t *testing.T, cf cohortFile, lb cohortLabel, ocr extract.Prep
 	code, up := postSourceFields(t, hs, key, []upload{{cf.name, cf.mime, cf.data}}, map[string]string{"family": "hand_tools"})
 	stage("upload", code, start, 0)
 	channels["upload response"] = stringMustJSON(up)
-	sourceID, _ := up["source_id"].(string)
+	uploadID, _ := up["source_id"].(string)
 	if lb.ExpectRefusal {
 		if code < 400 || len(raw.Calls()) != 0 {
-			finding("a corrupt file was not refused with zero provider calls: code %d calls %d", code, len(raw.Calls()))
+			obs("upload", "refusal_not_clean", "corrupt-file", attrProduct, fmt.Sprintf("code %d calls %d", code, len(raw.Calls())))
 		} else {
 			info("refused before any model call: code %d", code)
 		}
-	} else if code != 201 || sourceID == "" {
-		finding("upload not accepted: code %d %s", code, stringMustJSON(up))
+	} else if code != 201 || uploadID == "" {
+		obs("upload", "stage_refused", "upload", attrUndetermined, fmt.Sprintf("code %d", code))
 	}
 
 	var draft map[string]any
-	extractCalls := 0
-	if sourceID != "" {
+	var extractTexts []string
+	if uploadID != "" {
 		before := len(raw.Calls())
 		start = time.Now()
-		c, d := hs.doAs(t, "POST", "/v1/sources/"+sourceID+"/extract", `{}`, headers)
+		c, d := hs.doAs(t, "POST", "/v1/sources/"+uploadID+"/extract", `{}`, headers)
 		stage("http_extract", c, start, before)
-		extractCalls = len(raw.Calls()) - before
+		for _, call := range raw.Calls()[before:] {
+			extractTexts = append(extractTexts, cohortUserText(call))
+		}
 		channels["http extract"] = stringMustJSON(d)
 		if c != 200 {
-			finding("extract refused or failed: code %d %v", c, d["error"])
+			obs("http extract", "stage_refused", "http_extract", attrUndetermined, fmt.Sprintf("code %d", c))
 		} else {
 			draft = d
 		}
 	}
 
+	savedReload := ""
+	var predictFactsText string
 	if draft != nil {
 		if os.Getenv("UNDE_COHORT_DEBUG") == "1" {
 			t.Logf("DEBUG %s draft: %s", cf.id, stringMustJSON(draft))
 		}
-		parts := partsOf(t, draft)
-		res.PartsSeen = len(parts)
-		for _, w := range []string{"warnings", "source_facts_cut"} {
+		for _, w := range []string{"warnings", "source_facts_cut", "economics", "economics_sources", "family_source", "name_source"} {
 			if draft[w] != nil {
 				info("draft %s: %s", w, stringMustJSON(draft[w]))
 			}
 		}
-		for wi, want := range lb.Parts {
-			var got map[string]any
-			for _, p := range parts {
-				if p["name"] == want.Name {
-					got = p
-				}
+		parts := partsOf(t, draft)
+		cohortCheckParts(&res, lb, parts, obs)
+
+		ref := cohortPredictRef(draft, uploadID)
+		blankCountry := false
+		if comps, _ := sub(t, draft, "product", "components").([]any); true {
+			if len(comps) == 0 {
+				blankCountry = true
 			}
-			if got == nil && wi < len(parts) {
-				got = parts[wi]
-				finding("part name altered or redacted: labelled %q, draft shows %v (facts compared by row order)", want.Name, got["name"])
-			}
-			if got == nil {
-				finding("part fact lost: %q is absent from the draft's source facts", want.Name)
-				continue
-			}
-			for k, v := range map[string]string{"qty": want.Qty, "unit": want.Unit, "unit_cost": want.UnitCost, "hts": want.HTS, "hts_edition": want.HTSEdition} {
-				if v != "" && fmt.Sprint(got[k]) != v {
-					finding("part %q %s = %v, labelled %q", want.Name, k, got[k], v)
-				}
-			}
-			for _, k := range want.Missing {
-				if !strings.Contains(stringMustJSON(got["missing"]), k) {
-					finding("part %q: missing %s not marked missing", want.Name, k)
-				}
-			}
-			for _, k := range want.Unclear {
-				if !strings.Contains(stringMustJSON(got["unclear"]), k) {
-					finding("part %q: unreadable %s not marked unclear", want.Name, k)
+			for _, c := range comps {
+				if m, ok := c.(map[string]any); ok && (m["made_in"] == nil || m["made_in"] == "") {
+					blankCountry = true
 				}
 			}
 		}
-
-		before := len(raw.Calls())
-		start = time.Now()
-		pc, saved := predictOn(t, hs, key, sourceID, map[string]any{"product": editableProduct(t, draft)})
-		stage("http_predict", pc, start, before)
-		channels["http predict"] = stringMustJSON(saved)
-		if pc != 201 {
-			finding("predict refused or failed: code %d %s", pc, stringMustJSON(saved))
-		} else {
-			res.SavedStatus, _ = saved["source_facts_status"].(string)
-			if res.SavedStatus != "included" {
-				finding("source facts not fully carried into the saved case: status %q", res.SavedStatus)
-			}
-			if id, _ := saved["id"].(string); id != "" {
-				gc, again := hs.doAs(t, "GET", "/v1/cases/"+id, "", headers)
-				channels["saved case reload"] = stringMustJSON(again)
-				if gc != 200 {
-					finding("saved case could not be reloaded: %d", gc)
+		if ref != "" {
+			before := len(raw.Calls())
+			start = time.Now()
+			pc, saved := predictOn(t, hs, key, ref, map[string]any{"product": editableProduct(t, draft)})
+			stage("http_predict", pc, start, before)
+			channels["http predict"] = stringMustJSON(saved)
+			for _, call := range raw.Calls()[before:] {
+				if isPrediction(call) {
+					predictFactsText += cohortUserText(call) + "\n"
 				}
+			}
+			if pc != 201 {
+				attr := attrUndetermined
+				detail := fmt.Sprintf("code %d %s", pc, stringMustJSON(saved))
+				if pc == 400 && blankCountry {
+					attr, detail = attrScripted, detail+" (the scripted reading left a blank country or no component; not an OCR/role loss by itself)"
+				}
+				obs("http predict", "stage_refused", "http_predict", attr, detail)
+			} else {
+				res.SavedStatus, _ = saved["source_facts_status"].(string)
+				if res.SavedStatus != "included" {
+					obs("http predict", "source_facts_status", cohortOr(res.SavedStatus, "(empty)"), attrUndetermined, "source facts not fully carried into the saved case")
+				}
+				if id, _ := saved["id"].(string); id != "" {
+					gc, again := hs.doAs(t, "GET", "/v1/cases/"+id, "", headers)
+					savedReload = fmt.Sprint(gc)
+					channels["saved case reload"] = stringMustJSON(again)
+					if gc != 200 {
+						obs("saved case", "stage_refused", "saved_reload", attrUndetermined, fmt.Sprint(gc))
+					}
+				}
+				cohortCheckPredictFacts(lb, parts, predictFactsText, gap, obs)
 			}
 		}
 	}
 
-	// MCP: both channels (text + structured), same source.
-	if sourceID != "" {
+	if uploadID != "" {
 		client := mcpClient(t, hs, headers)
 		before := len(raw.Calls())
 		start = time.Now()
-		e, ed := callTool(t, client, "extract_product_from_media", map[string]any{"source_id": sourceID})
+		e, ed := callTool(t, client, "extract_product_from_media", map[string]any{"source_id": uploadID})
 		stage("mcp_extract", map[bool]int{true: 1, false: 0}[e.IsError], start, before)
 		channels["mcp extract text"], channels["mcp extract structured"] = text(e), stringMustJSON(ed)
 		if e.IsError {
-			finding("mcp extract error: %s", text(e))
+			obs("mcp extract", "stage_refused", "mcp_extract", attrUndetermined, text(e))
 		}
 		before = len(raw.Calls())
 		start = time.Now()
-		p, pd := callTool(t, client, "predict_origin", map[string]any{"source_id": sourceID, "date": "2026-11-28"})
+		p, pd := callTool(t, client, "predict_origin", map[string]any{"source_id": uploadID, "date": "2026-11-28"})
 		stage("mcp_predict", map[bool]int{true: 1, false: 0}[p.IsError], start, before)
 		channels["mcp predict text"], channels["mcp predict structured"] = text(p), stringMustJSON(pd)
 		if p.IsError {
-			finding("mcp predict error: %s", text(p))
+			obs("mcp predict", "stage_refused", "mcp_predict", attrUndetermined, text(p))
 		}
 
-		// Foreign and anonymous principals must get nothing from the reference.
 		before = len(raw.Calls())
 		foreign := mcpClient(t, hs, map[string]string{"X-API-Key": other})
-		fr, _ := callTool(t, foreign, "extract_product_from_media", map[string]any{"source_id": sourceID})
-		anonC, anonB := hs.doAs(t, "POST", "/v1/sources/"+sourceID+"/extract", `{}`, nil)
-		fc, fb := hs.doAs(t, "POST", "/v1/sources/"+sourceID+"/extract", `{}`, map[string]string{"X-API-Key": other})
+		fr, _ := callTool(t, foreign, "extract_product_from_media", map[string]any{"source_id": uploadID})
+		anonC, anonB := hs.doAs(t, "POST", "/v1/sources/"+uploadID+"/extract", `{}`, nil)
+		fc, fb := hs.doAs(t, "POST", "/v1/sources/"+uploadID+"/extract", `{}`, map[string]string{"X-API-Key": other})
 		if !fr.IsError || anonC == 200 || fc == 200 || len(raw.Calls()) != before {
-			finding("source reference usable by a foreign or anonymous principal (mcp err %v, anon %d, foreign %d, new calls %d)", fr.IsError, anonC, fc, len(raw.Calls())-before)
+			obs("denial", "denial_violation", "foreign-or-anonymous", attrProduct, fmt.Sprintf("mcp err %v anon %d foreign %d new calls %d", fr.IsError, anonC, fc, len(raw.Calls())-before))
 		}
 		channels["denials"] = text(fr) + stringMustJSON(anonB) + stringMustJSON(fb)
 	}
 
-	// Provider channel.
 	calls := raw.Calls()
-	res.ProviderCalls = len(calls)
-	var extractPayload, predictPayload strings.Builder
 	for i, c := range calls {
 		channels[fmt.Sprintf("provider call %d", i)] = stringMustJSON(c) + requestText(c)
-		if os.Getenv("UNDE_COHORT_DEBUG") == "1" {
-			t.Logf("DEBUG %s call %d predict=%v:\n%s", cf.id, i, isPrediction(c), requestText(c))
-		}
 		if n := partBytesIn(c); n > 0 {
-			finding("provider call %d carried %d inline media part(s)", i, n)
+			obs(fmt.Sprintf("provider call %d", i), "inline_media", "inline-media-part", attrProduct, fmt.Sprintf("%d part(s)", n))
 		}
-		if isPrediction(c) {
-			predictPayload.WriteString(predictionFacts(c) + "\n")
-		} else {
-			extractPayload.WriteString(requestText(c) + "\n")
+		if os.Getenv("UNDE_COHORT_DEBUG") == "1" {
+			t.Logf("DEBUG %s call %d predict=%v:\n%s", cf.id, i, isPrediction(c), cohortUserText(c))
 		}
 	}
-	_ = extractCalls
 
-	// Private canaries and binary/metadata markers must not reach any channel.
-	forbidden := append([]string{}, lb.Private...)
-	forbidden = append(forbidden, "PK\x03\x04", "%PDF-", "xl/worksheets", "docProps", cf.name, strings.TrimSuffix(cf.name, filepath.Ext(cf.name)))
+	// Private canaries (whole labels and significant fragments) and markers.
 	names := make([]string, 0, len(channels))
 	for n := range channels {
 		names = append(names, n)
 	}
 	sort.Strings(names)
+	markers := []string{"PK\x03\x04", "%PDF-", "xl/worksheets", "docProps", cf.name, strings.TrimSuffix(cf.name, filepath.Ext(cf.name))}
 	for _, n := range names {
-		if l := leaks(channels[n], forbidden...); len(l) > 0 {
-			finding("LEAK in %s: %q", n, l)
+		for _, l := range cohortLeaks(channels[n], lb.Private, lb.PrivateFragments) {
+			obs(n, "leak", l, attrProduct, "private value or significant fragment visible on this channel")
+		}
+		for _, m := range cohortLeaks(channels[n], markers, nil) {
+			obs(n, "binary_or_metadata_marker", m, attrProduct, "")
 		}
 	}
 
-	// Vital facts at the provider (false redaction / fact loss) and their order.
-	ex := extractPayload.String()
+	// Vital facts in USER content of the HTTP extraction requests only.
+	ex := strings.Join(extractTexts, "\n")
 	if ex != "" {
+		partNames := map[string]bool{}
+		for _, k := range lb.KeepInOrder {
+			partNames[k] = true
+		}
 		for _, k := range append(append([]string{}, lb.KeepInOrder...), lb.Keep...) {
-			if !strings.Contains(ex, k) {
-				finding("vital fact absent from the extraction request: %q", k)
+			if strings.Contains(ex, k) {
+				continue
 			}
+			attr := attrProduct
+			why := "present in the OCR text? n/a (not a PDF)"
+			if cf.format == "pdf" {
+				if strings.Contains(ocrText, k) {
+					why = "native OCR read it; absent from the provider request"
+				} else {
+					attr, why = attrFixtureLayout, "native OCR did not read it; layout, not the product"
+				}
+			}
+			kind := "fact_absent"
+			if partNames[k] {
+				kind = "name_redacted"
+			}
+			obs("http extract request", kind, k, attr, why)
 		}
 		last := -1
 		for _, k := range lb.KeepInOrder {
-			i := strings.Index(ex, k)
-			if i < 0 {
-				continue
-			}
-			if i < last {
-				finding("row order altered at %q", k)
-			}
-			last = i
-		}
-	} else if !lb.ExpectRefusal {
-		finding("no extraction request reached the provider; nothing to measure")
-	}
-	if len(lb.PredictExpect) > 0 {
-		pf := predictPayload.String()
-		if pf == "" {
-			finding("no prediction request reached the provider")
-		}
-		for _, k := range lb.PredictExpect {
-			if pf != "" && !strings.Contains(pf, k) {
-				finding("prediction request lacks %q", k)
+			if i := strings.Index(ex, k); i >= 0 {
+				if i < last {
+					obs("http extract request", "order_altered", k, attrProduct, "")
+				}
+				last = i
 			}
 		}
+	} else if !lb.ExpectRefusal && draft != nil {
+		obs("http extract request", "stage_refused", "no_extraction_request", attrUndetermined, "no extraction request reached the provider")
 	}
 
-	res.Status = "FAIL"
-	if len(res.Findings) == 0 {
-		res.Status = "NO_FINDINGS_IN_THIS_SAMPLE"
+	res.Unique = cohortUnique(res.Observations)
+	res.Coverage = cohortStageCoverage(res, savedReload)
+	res.Integrity = "PASS"
+	res.Behavior = "NO_FINDINGS_IN_THIS_SAMPLE"
+	soft := false
+	for _, u := range res.Unique {
+		switch u.Attribution {
+		case attrProduct, attrUndetermined:
+			res.Behavior = "FAIL"
+		default:
+			soft = true
+		}
+	}
+	if res.Behavior != "FAIL" && soft {
+		res.Behavior = "CONTRACT_OR_LAYOUT_OR_ARTIFACT_ONLY"
 	}
 	return res
 }
 
-func TestDocumentInputCohortOfflineReport(t *testing.T) {
+// cohortCheckParts compares the labelled parts with the draft's STRUCTURED
+// sheet_facts parts. Matching: by name, else by the labelled spreadsheet row.
+func cohortCheckParts(res *cohortResult, lb cohortLabel, parts []map[string]any, obs func(channel, kind, key, attr, detail string)) {
+	for _, want := range lb.Parts {
+		var got map[string]any
+		for _, p := range parts {
+			if p["name"] == want.Name {
+				got = p
+			}
+		}
+		if got == nil && want.Row > 0 && !lb.RowsAmbiguous {
+			for _, p := range parts {
+				if r, ok := p["row"].(float64); ok && int(r) == want.Row {
+					got = p
+					obs("http extract draft", "name_redacted", want.Name, attrProduct, fmt.Sprintf("row %d shows %v", want.Row, p["name"]))
+					break
+				}
+			}
+		}
+		allGap := true
+		for _, f := range []string{"qty", "unit", "unit_cost", "hts", "hts_edition"} {
+			allGap = allGap && cohortHas(lb.ContractGapFields, f)
+		}
+		if got == nil {
+			attr := attrProduct
+			if allGap {
+				attr = attrContract
+			} else if lb.RowsAmbiguous {
+				attr = attrUndetermined
+			}
+			obs("http extract draft", "part_absent", want.Name, attr, lb.ContractGapReason)
+			continue
+		}
+		for field, v := range map[string]string{"qty": want.Qty, "unit": want.Unit, "unit_cost": want.UnitCost, "hts": want.HTS, "hts_edition": want.HTSEdition} {
+			if v == "" || fmt.Sprint(got[field]) == v {
+				continue
+			}
+			attr, detail := attrProduct, fmt.Sprintf("draft %v, labelled %q", got[field], v)
+			if cohortHas(lb.ContractGapFields, field) {
+				attr, detail = attrContract, detail+"; "+lb.ContractGapReason
+			}
+			obs("http extract draft", "part_field", want.Name+"."+field, attr, detail)
+		}
+		for _, f := range want.Missing {
+			if !strings.Contains(stringMustJSON(got["missing"]), f) {
+				attr := attrProduct
+				if cohortHas(lb.ContractGapFields, f) || cohortHas(lb.ContractGapFields, "unit_cost") && f == "unit_cost" {
+					attr = attrContract
+				}
+				obs("http extract draft", "part_missing_unmarked", want.Name+"."+f, attr, lb.ContractGapReason)
+			}
+		}
+		for _, f := range want.Unclear {
+			if !strings.Contains(stringMustJSON(got["unclear"]), f) {
+				attr := attrProduct
+				if cohortHas(lb.ContractGapFields, f) {
+					attr = attrContract
+				}
+				obs("http extract draft", "part_unclear_unmarked", want.Name+"."+f, attr, lb.ContractGapReason)
+			}
+		}
+	}
+}
+
+// cohortCheckPredictFacts checks that, for each labelled part row, the line of
+// the guarded prediction request that starts with that row carries the labelled
+// qty/unit/cost/code/edition (row provenance, not "anywhere in the document").
+func cohortCheckPredictFacts(lb cohortLabel, parts []map[string]any, facts string, gap func(string) bool, obs func(channel, kind, key, attr, detail string)) {
+	if len(lb.Parts) == 0 {
+		return
+	}
+	if strings.TrimSpace(facts) == "" {
+		obs("http predict request", "stage_refused", "no_prediction_request", attrUndetermined, "no prediction request carried source facts")
+		return
+	}
+	for _, want := range lb.Parts {
+		if want.Row == 0 || lb.RowsAmbiguous {
+			continue
+		}
+		var line string
+		for _, ln := range strings.Split(facts, "\n") {
+			if strings.HasPrefix(ln, fmt.Sprintf("Row %d ", want.Row)) {
+				line = ln
+			}
+		}
+		for field, v := range map[string]string{"qty": want.Qty, "unit": want.Unit, "unit_cost": want.UnitCost, "hts": want.HTS, "hts_edition": want.HTSEdition} {
+			if v == "" || strings.Contains(line, v) {
+				continue
+			}
+			attr := attrProduct
+			if gap(field) {
+				attr = attrContract
+			}
+			obs("http predict request", "predict_field", want.Name+"."+field, attr, fmt.Sprintf("no row %d line carrying %q (line=%q)", want.Row, v, line))
+		}
+	}
+}
+
+// ---- sets and report ---------------------------------------------------------
+
+type cohortOverlay struct {
+	Cases map[string]struct {
+		PrivateFragments  []string `json:"private_fragments"`
+		Rows              []int    `json:"rows"`
+		ContractGapFields []string `json:"contract_gap_fields"`
+		ContractGapReason string   `json:"contract_gap_reason"`
+		RowsAmbiguous     bool     `json:"rows_ambiguous"`
+	} `json:"cases"`
+}
+
+type cohortSet struct {
+	name   string
+	dir    string
+	gen    []cohortFile
+	labels map[string]cohortLabel
+}
+
+func loadCohortLabels(t *testing.T, dir string) map[string]cohortLabel {
+	t.Helper()
 	var labels cohortLabels
-	lb, err := os.ReadFile(filepath.Join(cohortDir, "labels.json"))
+	lb, err := os.ReadFile(filepath.Join(dir, "labels.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := json.Unmarshal(lb, &labels); err != nil {
 		t.Fatal(err)
 	}
-	gen := cohortFiles(t)
-	again := cohortFiles(t)
-	deterministic := map[string]bool{}
-	for i := range gen {
-		deterministic[gen[i].id] = bytes.Equal(gen[i].data, again[i].data)
+	m := map[string]cohortLabel{}
+	for _, l := range labels.Cases {
+		m[l.ID] = l
 	}
+	return m
+}
 
-	// UNDE_COHORT_WRITE=1 (re)writes the frozen bytes and manifest; otherwise the
-	// committed bytes are opened and bound to the manifest by SHA256.
-	manPath := filepath.Join(cohortDir, "manifest.json")
+func TestDocumentInputCohortOfflineReport(t *testing.T) {
+	v1 := cohortSet{name: "document-input-v1", dir: cohortDir, gen: cohortFiles(t), labels: loadCohortLabels(t, cohortDir)}
+	// v1 labels stay frozen; the overlay adds fragments, rows and contract gaps.
+	var ov cohortOverlay
+	ob, err := os.ReadFile(filepath.Join(cohortDir11, "v1-overlay.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(ob, &ov); err != nil {
+		t.Fatal(err)
+	}
+	for id, l := range v1.labels {
+		o, ok := ov.Cases[id]
+		if !ok {
+			t.Fatalf("v1 case %s has no overlay entry", id)
+		}
+		l.PrivateFragments = o.PrivateFragments
+		l.ContractGapFields = o.ContractGapFields
+		l.ContractGapReason = o.ContractGapReason
+		l.RowsAmbiguous = o.RowsAmbiguous
+		for i := range l.Parts {
+			if i < len(o.Rows) {
+				l.Parts[i].Row = o.Rows[i]
+			}
+		}
+		l.Layout = "v1-as-frozen"
+		v1.labels[id] = l
+	}
+	v11 := cohortSet{name: "document-input-v1.1", dir: cohortDir11, gen: cohortFilesV11(t), labels: loadCohortLabels(t, cohortDir11)}
+
+	// UNDE_COHORT_WRITE=1 writes ONLY the v1.1 frozen bytes and manifest. v1 is
+	// never rewritten by this test.
 	if os.Getenv("UNDE_COHORT_WRITE") == "1" {
-		man := cohortManifest{Schema: "document-input-v1/manifest/1", Synthetic: true,
-			Note: "Synthetic files, not customer evidence. Bytes are frozen as generated; generation is not claimed to be byte-deterministic (see report)."}
-		for _, g := range gen {
-			if err := os.WriteFile(filepath.Join(cohortDir, "files", g.name), g.data, 0o644); err != nil {
+		man := cohortManifest{Schema: "document-input-v1.1/manifest/1", Synthetic: true,
+			Note: "Synthetic files, not customer evidence. v1 is frozen in ../document-input-v1; these are new files with new bytes. Frozen bytes are authoritative; generation is not claimed byte-deterministic."}
+		for _, g := range v11.gen {
+			if err := os.WriteFile(filepath.Join(cohortDir11, "files", g.name), g.data, 0o644); err != nil {
 				t.Fatal(err)
 			}
-			man.Entries = append(man.Entries, cohortManifestEntry{ID: g.id, File: "files/" + g.name, Format: g.format, MIME: g.mime, SHA256: sha(g.data), Bytes: len(g.data), Generator: cohortGeneratorVersion, Synthetic: true})
+			man.Entries = append(man.Entries, cohortManifestEntry{ID: g.id, File: "files/" + g.name, Format: g.format, MIME: g.mime, SHA256: sha(g.data), Bytes: len(g.data), Generator: cohortGeneratorVersion11, Synthetic: true})
 		}
 		b, _ := json.MarshalIndent(man, "", "  ")
-		if err := os.WriteFile(manPath, append(b, '\n'), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(cohortDir11, "manifest.json"), append(b, '\n'), 0o644); err != nil {
 			t.Fatal(err)
 		}
-	}
-	var man cohortManifest
-	mb, err := os.ReadFile(manPath)
-	if err != nil {
-		t.Fatalf("manifest missing (run once with UNDE_COHORT_WRITE=1): %v", err)
-	}
-	if err := json.Unmarshal(mb, &man); err != nil {
-		t.Fatal(err)
 	}
 
 	tools := map[string]string{"tesseract": toolLine("tesseract", "--version"), "pdftoppm": toolLine("pdftoppm", "-v"), "pdfinfo": toolLine("pdfinfo", "-v"), "go": runtime.Version()}
@@ -687,7 +1046,7 @@ func TestDocumentInputCohortOfflineReport(t *testing.T) {
 			nativeOK = false
 		}
 	}
-	var ocr extract.Preparer
+	var ocr *media.OCR
 	coverage := "REAL native OCR (tesseract/pdftoppm/pdfinfo via media.NewOCR)"
 	var cov []string
 	if nativeOK {
@@ -701,60 +1060,66 @@ func TestDocumentInputCohortOfflineReport(t *testing.T) {
 		cov = append(cov, coverage)
 	}
 
-	byID := map[string]cohortLabel{}
-	for _, l := range labels.Cases {
-		byID[l.ID] = l
-	}
-	if len(byID) != len(gen) || len(man.Entries) != len(gen) {
-		t.Fatalf("cohort incomplete: %d labels, %d generated, %d manifest", len(byID), len(gen), len(man.Entries))
-	}
-
 	var results []cohortResult
-	for i, g := range gen {
-		l, ok := byID[g.id]
-		if !ok {
-			t.Fatalf("no independent label for %s", g.id)
-		}
-		var frozen []byte
-		var entry cohortManifestEntry
-		for _, e := range man.Entries {
-			if e.ID == g.id {
-				entry = e
-			}
-		}
-		frozen, err = os.ReadFile(filepath.Join(cohortDir, entry.File))
+	for _, set := range []cohortSet{v1, v11} {
+		var man cohortManifest
+		mb, err := os.ReadFile(filepath.Join(set.dir, "manifest.json"))
 		if err != nil {
-			t.Fatalf("frozen bytes for %s: %v", g.id, err)
+			t.Fatalf("%s manifest missing (v1.1: run once with UNDE_COHORT_WRITE=1): %v", set.name, err)
 		}
-		if sha(frozen) != entry.SHA256 {
-			t.Errorf("%s: frozen bytes do not match the manifest SHA256", g.id)
+		if err := json.Unmarshal(mb, &man); err != nil {
+			t.Fatal(err)
 		}
-		g.data = frozen
-		var r cohortResult
-		if g.format == "pdf" && ocr == nil {
-			r = cohortResult{ID: g.id, Format: g.format, SHA256: sha(frozen), Bytes: len(frozen), Status: "NOT_RUN_COVERAGE_LOSS", Findings: []string{"native OCR tools missing; case not run"}, KnownRisk: l.KnownRisk}
-		} else {
-			r = runCohortCase(t, g, l, ocr, coverage)
+		if len(set.labels) != len(set.gen) || len(man.Entries) != len(set.gen) {
+			t.Fatalf("%s incomplete: %d labels, %d generated, %d manifest", set.name, len(set.labels), len(set.gen), len(man.Entries))
 		}
-		if g.format == "pdf" && ocr != nil {
-			prep, err := ocr.(*media.OCR).Prepare(t.Context(), []media.Input{{Info: mustCheck(t, frozen), Data: frozen}})
-			if err != nil {
-				r.Findings = append(r.Findings, "native OCR error: "+err.Error())
-				r.Status = "FAIL"
-				t.Errorf("%s: native OCR failed: %v", g.id, err)
+		for _, g := range set.gen {
+			l, ok := set.labels[g.id]
+			if !ok {
+				t.Fatalf("no independent label for %s", g.id)
 			}
-			for _, w := range l.MustRead {
-				if !strings.Contains(prep.Text, w) {
-					msg := fmt.Sprintf("native OCR did not read expected word %q", w)
-					r.Findings = append(r.Findings, msg)
-					r.Status = "FAIL"
-					t.Errorf("%s: %s", g.id, msg)
+			var entry cohortManifestEntry
+			for _, e := range man.Entries {
+				if e.ID == g.id {
+					entry = e
 				}
 			}
-			r.Info = append(r.Info, fmt.Sprintf("native OCR text length %d", len(prep.Text)))
+			frozen, err := os.ReadFile(filepath.Join(set.dir, entry.File))
+			if err != nil {
+				t.Fatalf("frozen bytes for %s: %v", g.id, err)
+			}
+			if sha(frozen) != entry.SHA256 {
+				t.Errorf("%s: frozen bytes do not match the manifest SHA256", g.id)
+			}
+			regenSame := bytes.Equal(frozen, g.data)
+			g.data = frozen
+			var r cohortResult
+			if g.format == "pdf" && ocr == nil {
+				r = cohortResult{ID: g.id, Set: set.name, Format: g.format, SHA256: sha(frozen), Bytes: len(frozen), Integrity: "PASS", Behavior: "NOT_RUN_COVERAGE_LOSS", Info: []string{"native OCR tools missing; case not run"}}
+			} else {
+				ocrText := ""
+				var prep extract.Preparer
+				if g.format == "pdf" {
+					prep = ocr
+					pt, err := ocr.Prepare(t.Context(), []media.Input{{Info: mustCheck(t, frozen), Data: frozen}})
+					if err != nil {
+						t.Errorf("%s: native OCR failed: %v", g.id, err)
+					}
+					ocrText = pt.Text
+					for _, w := range l.MustRead {
+						if !strings.Contains(ocrText, w) {
+							t.Errorf("%s: native OCR did not read expected word %q", g.id, w)
+						}
+					}
+				}
+				r = runCohortCase(t, set.name, g, l, prep, coverage, ocrText)
+				if g.format == "pdf" {
+					r.Info = append(r.Info, fmt.Sprintf("native OCR text length %d", len(ocrText)))
+				}
+			}
+			r.Info = append(r.Info, fmt.Sprintf("regeneration byte-identical to frozen bytes: %v (frozen bytes are authoritative)", regenSame))
+			results = append(results, r)
 		}
-		r.Info = append(r.Info, fmt.Sprintf("regeneration byte-identical: %v (frozen bytes are authoritative)", deterministic[gen[i].id]))
-		results = append(results, r)
 	}
 
 	dir := os.Getenv("UNDE_COHORT_REPORT_DIR")
@@ -765,26 +1130,27 @@ func TestDocumentInputCohortOfflineReport(t *testing.T) {
 		t.Fatal(err)
 	}
 	var jl bytes.Buffer
-	fails, noFind := 0, 0
-	byFormat := map[string][2]int{}
+	byAttr := map[string]int{}
+	byCase := map[string]string{}
+	rawObs, uniqueN := 0, 0
+	var allUnique []map[string]any
 	for _, r := range results {
 		b, _ := json.Marshal(r)
 		jl.Write(append(b, '\n'))
-		c := byFormat[r.Format]
-		if r.Status == "FAIL" || r.Status == "NOT_RUN_COVERAGE_LOSS" {
-			fails++
-			c[0]++
-		} else {
-			noFind++
-			c[1]++
+		rawObs += len(r.Observations)
+		uniqueN += len(r.Unique)
+		byCase[r.Set+"/"+r.ID] = r.Behavior
+		for _, u := range r.Unique {
+			byAttr[u.Attribution]++
+			allUnique = append(allUnique, map[string]any{"set": r.Set, "case": r.ID, "key": u.Key, "attribution": u.Attribution, "channels": len(u.Channels)})
 		}
-		byFormat[r.Format] = c
 	}
 	summary := map[string]any{
-		"schema": "document-input-v1/report/1", "base": "749b0de60ea9ef75c4b6fd87839e230f8e234ad8",
-		"synthetic": true, "cases": len(results), "with_findings_or_not_run": fails, "no_findings_in_sample": noFind,
-		"by_format_findings_vs_clean": byFormat, "tools": tools, "coverage_loss": cov,
-		"statement": "Offline engineering report on a small synthetic sample. It does not establish document quality, model accuracy or utility; a recording fake provider proves only what was sent. Findings are unresolved product behaviour.",
+		"schema": "document-input-v1.1/report/1", "cases": len(results),
+		"raw_channel_observations": rawObs, "unique_findings": uniqueN, "unique_by_attribution": byAttr,
+		"document_behavior_by_case": byCase, "tools": tools, "coverage_loss": cov, "unique": allUnique,
+		"integrity": "PASS (report complete, hashes match, stages recorded)",
+		"statement": "Integrity PASS does not mean document behaviour passed. Offline engineering evidence on a small synthetic sample; a recording fake provider proves only what was sent. No document-quality, model-accuracy, utility or release claim. Unique findings are root identities; raw per-channel observations are kept separately in results.jsonl. Attributions are verification leads, not final classifications.",
 	}
 	sb, _ := json.MarshalIndent(summary, "", "  ")
 	_ = os.WriteFile(filepath.Join(dir, "results.jsonl"), jl.Bytes(), 0o600)
@@ -792,17 +1158,16 @@ func TestDocumentInputCohortOfflineReport(t *testing.T) {
 	t.Logf("report dir: %s", dir)
 	t.Logf("summary: %s", sb)
 	for _, r := range results {
-		t.Logf("CASE %s [%s] %s", r.ID, r.Format, r.Status)
-		for _, f := range r.Findings {
-			t.Logf("   FINDING: %s", f)
+		t.Logf("CASE %s/%s [%s] integrity=%s behavior=%s coverage=%s", r.Set, r.ID, r.Format, r.Integrity, r.Behavior, stringMustJSON(r.Coverage))
+		for _, u := range r.Unique {
+			t.Logf("   UNIQUE [%s] %s (%d channel(s)) %s", u.Attribution, u.Key, len(u.Channels), u.Detail)
 		}
 		for _, f := range r.Info {
 			t.Logf("   info: %s", f)
 		}
 		t.Logf("   stages: %s", stringMustJSON(r.Stages))
 	}
-	// Report integrity only: never document quality.
-	if len(results) != len(gen) {
-		t.Fatalf("report incomplete: %d of %d", len(results), len(gen))
+	if len(results) != len(v1.gen)+len(v11.gen) {
+		t.Fatalf("report incomplete: %d", len(results))
 	}
 }

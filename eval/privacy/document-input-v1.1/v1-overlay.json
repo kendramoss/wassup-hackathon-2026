@@ -1,0 +1,132 @@
+{
+  "schema": "document-input-v1.1/v1-overlay/1",
+  "note": "v1 labels.json is frozen and untouched. This overlay adds, per v1 case, significant private name fragments (first names and vendor words visible in the generator rows), spreadsheet row numbers, and the two current-contract gaps. Written from the generator rows before the v1.1 run; no value was taken from a detector output.",
+  "cases": {
+    "xlsx-title-merged-header": {
+      "private_fragments": [
+        "Halvorsen",
+        "Quillmere",
+        "Ottoline",
+        "Brackwater",
+        "Desmond",
+        "Farrowby",
+        "Ysolde",
+        "Pemberton",
+        "Pemberley"
+      ],
+      "rows": [
+        4,
+        5,
+        6
+      ],
+      "contract_gap_fields": [
+        "hts_edition"
+      ],
+      "contract_gap_reason": "bare 'Edition' header is not an edition alias"
+    },
+    "xlsx-multisheet-economics": {
+      "private_fragments": [
+        "Wexcombe",
+        "Fenwright",
+        "Perpetua",
+        "Larkspur",
+        "Dunmore"
+      ],
+      "rows": [
+        2,
+        3,
+        4
+      ],
+      "contract_gap_fields": [
+        "qty",
+        "unit",
+        "unit_cost",
+        "hts",
+        "hts_edition"
+      ],
+      "contract_gap_reason": "the Costs sheet has no Country column, so it is not a recognised sheet; cross-sheet joins are not promised (v1 label known_risk)"
+    },
+    "xlsx-adjacent-tables-roles": {
+      "private_fragments": [
+        "Cormorant",
+        "Heathfield",
+        "Rosalind",
+        "Aldergrove",
+        "Tobias",
+        "Wrenfield",
+        "Imogen",
+        "Stackhouse"
+      ],
+      "rows": []
+    },
+    "csv-unknown-columns-multiline": {
+      "private_fragments": [
+        "Ashgrove",
+        "Pellworth",
+        "Lucinda",
+        "Marchbanks",
+        "Barnaby",
+        "Thistlewood"
+      ],
+      "rows": [
+        5,
+        6,
+        7
+      ],
+      "rows_ambiguous": true,
+      "rows_ambiguous_reason": "labelled rows count records but the multiline Process cell makes physical lines differ; row-based matching skipped"
+    },
+    "csv-label-variants": {
+      "private_fragments": [
+        "Marlowe",
+        "Thistledown",
+        "Isadora",
+        "Cuthbert",
+        "Octavian",
+        "Merriweather"
+      ],
+      "rows": [
+        3,
+        4,
+        5
+      ]
+    },
+    "pdf-party-columns-native-ocr": {
+      "private_fragments": [
+        "Fallowfield",
+        "Dunmere",
+        "Evander",
+        "Greenhalgh",
+        "Strangeways"
+      ],
+      "rows": []
+    },
+    "pdf-continuation-repeated-header": {
+      "private_fragments": [
+        "Kestrelmoor",
+        "Ainsworth",
+        "Pryce",
+        "Ludovic",
+        "Hartwell"
+      ],
+      "rows": []
+    },
+    "pdf-continuation-headerless": {
+      "private_fragments": [
+        "Bellweather",
+        "Ostrander",
+        "Oakhurst",
+        "Lindgren",
+        "Cordelia",
+        "Featherstone",
+        "Montague",
+        "Pennywhistle"
+      ],
+      "rows": []
+    },
+    "refusal-truncated-xlsx": {
+      "private_fragments": [],
+      "rows": []
+    }
+  }
+}
