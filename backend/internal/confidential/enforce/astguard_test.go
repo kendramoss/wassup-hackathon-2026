@@ -220,6 +220,7 @@ func TestRawProviderClientsAreConstructedOnlyAtGuardedSites(t *testing.T) {
 var restricted = map[string][]string{
 	"GuardModel":               {"cmd/server/main.go", "cmd/server/japan.go"},
 	"GuardEmbedder":            {},
+	"WithQueryProjection":      {},
 	"ProbeModel":               {"cmd/server/main.go", "cmd/server/privacy.go"},
 	"BindPublic":               {},
 	"NewConstantOnly":          {"cmd/server/privacy.go"},

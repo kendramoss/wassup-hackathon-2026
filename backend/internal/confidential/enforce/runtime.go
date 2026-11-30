@@ -16,6 +16,7 @@ import (
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/envelope"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/llm"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/retrieval"
 )
 
 // DefaultPolicy is the one trusted policy of this release: the processor the
@@ -177,7 +178,23 @@ func (rt *Runtime) BindCompiled(ctx context.Context, p confidential.Principal, p
 
 func (rt *Runtime) bind(ctx context.Context, p confidential.Principal, purpose confidential.Purpose, ref confidential.ContextRef, l confidential.Lease) (context.Context, *Operation) {
 	op := &Operation{rt: rt, releaseContext: context.WithoutCancel(ctx), principal: p, purpose: purpose, ref: ref, leaseID: l.ID, expires: l.Expires, checkedAt: rt.now(), frozen: map[[32]byte]frozenRequest{}}
-	return context.WithValue(ctx, opKey{}, opCtx{op}), op
+	bound := context.WithValue(ctx, opKey{}, opCtx{op})
+	bound = retrieval.WithQueryProjection(bound, func(queryContext context.Context, query string) (string, error) {
+		current, ok := OperationFrom(queryContext)
+		if !ok || current != op {
+			return "", errNoOperation
+		}
+		view, err := op.validate(queryContext, true)
+		if err != nil {
+			return "", err
+		}
+		projected, err := confidential.SemanticQuery(view, query)
+		if err != nil {
+			return "", fromCore(err)
+		}
+		return projected, nil
+	})
+	return bound, op
 }
 
 // BindContext re-opens an earlier context (a later chat turn, an agent run, a

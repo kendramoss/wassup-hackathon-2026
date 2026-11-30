@@ -192,7 +192,13 @@ func RenderUser(facts, other string, held, conferred []domain.Ruling) string {
 
 // Decide makes the adjudicator call for a triggered case.
 func (a *Adjudicator) Decide(ctx context.Context, c domain.Case, other string) (Decision, error) {
-	held, conferred := a.Precedents(c)
+	query, err := retrieval.SemanticQuery(ctx, c.Facts)
+	if err != nil {
+		return Decision{}, err
+	}
+	searchCase := c
+	searchCase.Facts = query
+	held, conferred := a.Precedents(searchCase)
 	resp, err := a.model.Generate(ctx, llm.Request{
 		Model:           a.opts.Model,
 		System:          System,

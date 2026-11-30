@@ -37,6 +37,10 @@ type Recency struct{ BM25 *BM25 }
 
 // Search implements Retriever.
 func (r *Recency) Search(ctx context.Context, query string, k int, allow func(domain.Ruling) bool) ([]Hit, error) {
+	query, err := SemanticQuery(ctx, query)
+	if err != nil {
+		return nil, err
+	}
 	d, ok := ctx.Value(caseDateKey{}).(time.Time)
 	if !ok || d.IsZero() {
 		return r.BM25.Top(query, k, allow), nil

@@ -65,6 +65,12 @@ func (g *guardedEmbedder) Embed(ctx context.Context, model string, texts []strin
 	out := make([]string, len(texts))
 	for i, m := range prep.req.Messages {
 		out[i] = m.Content
+		if prep.op != nil {
+			out[i], err = confidential.SemanticQuery(prep.view, m.Content)
+			if err != nil {
+				return nil, llm.Usage{}, fromCore(err)
+			}
+		}
 	}
 	return g.next.Embed(ctx, model, out, dims)
 }

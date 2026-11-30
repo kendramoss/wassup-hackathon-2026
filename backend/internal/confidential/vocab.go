@@ -184,6 +184,29 @@ func (w View) CheckTokens(text string) error {
 	return nil
 }
 
+// SemanticQuery removes only this view's opaque identities from retrieval text.
+// It never restores originals or changes the model-facing representation.
+func SemanticQuery(w View, text string) (string, error) {
+	n := normalize(text)
+	var spans []Span
+	for _, token := range TokenPattern.FindAllStringIndex(n.text, -1) {
+		if !w.Has(n.text[token[0]:token[1]]) {
+			return "", ErrUnknownToken
+		}
+		start, end := n.source(token[0], token[1])
+		spans = append(spans, Span{Start: start, End: end})
+	}
+	var out strings.Builder
+	last := 0
+	for _, span := range Merge(spans) {
+		out.WriteString(text[last:span.Start])
+		out.WriteByte(' ')
+		last = span.End
+	}
+	out.WriteString(text[last:])
+	return out.String(), nil
+}
+
 // FindKnown returns the spans of text (offsets into text, no values) that
 // spell a raw value this context tokenized, case-insensitively and across
 // escapes. A guard uses it to detect a raw original in model output or a tool
