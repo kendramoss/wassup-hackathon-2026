@@ -22,6 +22,7 @@
 .biz-nav { display: flex; gap: 24px; font-size: 14px; font-weight: 500; }
 .biz-nav a { color: var(--dim); transition: color 150ms var(--ease); }
 .biz-nav a:hover { color: var(--ink); }
+.biz-nav-sep { align-self: center; width: 1px; height: 16px; background: var(--line); }
 .biz-bar-end { margin-left: auto; display: flex; align-items: center; gap: 16px; }
 .biz-btn { display: inline-flex; align-items: center; height: 36px; padding: 0 16px; border-radius: 8px; font-size: 14px; font-weight: 500; transition: background-color 150ms var(--ease), transform 150ms var(--ease); }
 .biz-btn:active { transform: scale(0.98); }
