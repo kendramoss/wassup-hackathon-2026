@@ -164,7 +164,7 @@ export function BusinessStory() {
   }, []);
 
 
-  // Both "Open the heat gun example" links go straight to the pinned case's
+  // "Open the heat gun example" (and Examples in the top bar) go straight to the pinned case's
   // plan tour, as on the landing (#892).
   const { tour } = useDemoLinks();
 
@@ -207,9 +207,6 @@ export function BusinessStory() {
             <figure className="biz-visual" style={{ margin: 0 }}>
               <BusinessGun3D after={false} apart sway />
             </figure>
-            <div className="biz-ch1-acts">
-              <Link href={tour} className="biz-btn outline">Open example</Link>
-            </div>
           </Chapter>
 
           <Chapter i={1}>

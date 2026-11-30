@@ -1,6 +1,7 @@
 import type { CaseResponse, Ruling } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
 import type { ToolName } from "./catalog";
+import type { Endpoint } from "./rest";
 
 type PlanResponse = components["schemas"]["PlanResponse"];
 
@@ -12,60 +13,62 @@ const rulingId = "N328954";
 const facts = "A heat gun is assembled in Thailand from a motor and control board made in China.";
 const disclaimer = "Not a ruling. Confirm with a licensed customs broker or a CBP binding ruling.";
 
+export const keyPlaceholder = "op_...";
+
+// One entry per MCP client tab. Every setup sends an API key and follows
+// docs/MCP.md.
 export const setupExamples = {
   gemini: {
     label: "Gemini CLI",
-    note: "",
-    code: `gemini mcp add --transport http --header "Authorization: Bearer op_..." unde ${mcpEndpoint}`,
+    where: "Terminal",
+    code: `gemini mcp add --transport http --header "Authorization: Bearer ${keyPlaceholder}" unde ${mcpEndpoint}`,
+    note: "Gemini CLI turns MCP servers off in folders it does not trust. Trust the folder first.",
+  },
+  claudeCode: {
+    label: "Claude Code",
+    where: "Terminal",
+    code: `claude mcp add --transport http unde ${mcpEndpoint} --header "Authorization: Bearer ${keyPlaceholder}"`,
+    note: "Check it with claude mcp get unde, or /mcp inside Claude Code.",
   },
   claude: {
-    label: "Claude Code",
-    note: "Remote HTTP connection with an API key; no local connector installation.",
+    label: "Claude Desktop",
+    where: "claude_desktop_config.json",
     code: JSON.stringify({
       mcpServers: {
         unde: {
-          type: "http",
-          url: mcpEndpoint,
-          headers: { Authorization: "Bearer op_..." },
+          command: "npx",
+          args: ["-y", "@undelabs/mcp"],
+          env: { UNDE_API_KEY: keyPlaceholder },
         },
       },
     }, null, 2),
+    note: "This runs our small relay with npx. It sends your API key for you.",
   },
   adk: {
-    label: "Google ADK, Go",
-    note: "Illustrative Go code for Google’s Agent Development Kit (ADK). Add the toolset to your agent.",
-    code: `package unde
+    label: "Google ADK",
+    where: "agent.py",
+    code: `from google.adk.agents import LlmAgent
+from google.adk.tools.mcp_tool import McpToolset
+from google.adk.tools.mcp_tool.mcp_session_manager import StreamableHTTPConnectionParams
 
-import (
-    "net/http"
-    "os"
-    "github.com/modelcontextprotocol/go-sdk/mcp"
-    "google.golang.org/adk/tool"
-    "google.golang.org/adk/tool/mcptoolset"
-)
-
-type keyTransport struct{}
-func (keyTransport) RoundTrip(r *http.Request) (*http.Response, error) {
-    r = r.Clone(r.Context())
-    r.Header.Set("X-API-Key", os.Getenv("UNDE_API_KEY"))
-    return http.DefaultTransport.RoundTrip(r)
-}
-
-func Toolset() (tool.Toolset, error) {
-    return mcptoolset.New(mcptoolset.Config{
-        Transport: &mcp.StreamableClientTransport{
-            Endpoint: "${mcpEndpoint}",
-            HTTPClient: &http.Client{Transport: keyTransport{}},
-        },
-    })
-}`,
+root_agent = LlmAgent(
+    model="gemini-flash-latest",
+    name="origin_planner",
+    instruction="Use the Unde tools to find the likely US origin.",
+    tools=[McpToolset(connection_params=StreamableHTTPConnectionParams(
+        url="${mcpEndpoint}",
+        headers={"Authorization": "Bearer ${keyPlaceholder}"},
+        sse_read_timeout=900,
+    ))],
+)`,
+    note: "Python, for Google’s Agent Development Kit (ADK). Install it with pip install google-adk mcp.",
   },
 } as const;
 
 const caseRequest = { date: "2026-06-01", facts, jurisdiction: "us" };
 const casePreview = {
   id: caseId,
-  prediction: { origin_country: "China", confidence: 0.96, cited_rulings: [rulingId] },
+  prediction: { origin_country: "China", confidence: 0.96, calibrated_confidence: 0.96, cited_rulings: [rulingId] },
   disclaimer,
 } satisfies Pick<CaseResponse, "id" | "prediction" | "disclaimer">;
 const planPreview = {
@@ -149,6 +152,10 @@ export const toolExamples: Record<ToolName, Example> = {
     input: { hs: "4412.31", produced_in: "Vietnam" },
     output: { outcome: "undetermined", regime: "rcep_preferential", reasons: ["Material details are needed."] },
   },
+  check_atiga_preference: {
+    input: { hs: "8516.79", produced_in: "Thailand" },
+    output: { outcome: "undetermined", regime: "atiga_preferential", reasons: ["Material details are needed."] },
+  },
   check_canada_marking: {
     input: { good_hts: "6301.30", country: "Mexico", materials: [{ hts: "5205.11", origin: "United States" }] },
     output: {
@@ -201,7 +208,8 @@ export const toolExamples: Record<ToolName, Example> = {
   },
 };
 
-const api = "https://undelabs.dev/api";
+export const apiBase = "https://undelabs.dev/api";
+const api = apiBase;
 
 function curl(method: "GET" | "POST", path: string, body?: Record<string, unknown>, needsKey = true) {
   const args = [`curl -X ${method} "${api}${path}"`];
@@ -235,3 +243,59 @@ export const endpoints = {
     note: "Public CBP ruling lookup. API key optional.",
   },
 } as const;
+
+// What each input field means, in plain words, for the "What you send"
+// tables. Keyed by the field name the API uses.
+export const fieldInfo: Record<string, string> = {
+  facts: "What the product is, each part, where each part is made, and where it is put together. 20 to 12,000 characters.",
+  date: "Only decisions from before this date are used. YYYY-MM-DD. Default: today.",
+  jurisdiction: "The market the goods enter. Default: us.",
+  product: "A parts list: the product name and each part with where it is made.",
+  source_id: "The source ID you copied after uploading the file in the application. It expires after 30 minutes.",
+  case_id: "The case ID you got back from predict_origin.",
+  target_country: "The country you want the likely origin to become.",
+  target: "The country you want the likely origin to become.",
+  targets: "2 to 4 countries to compare.",
+  query: "Words to search for, like a product name.",
+  q: "Words to search for, like a product name.",
+  before: "Only decisions from before this date. YYYY-MM-DD.",
+  limit: "How many results to return at most.",
+  ruling_id: "The decision number, like N328954.",
+  hts: "A U.S. tariff code (HTS), like 8516.79.0000.",
+  hs: "The good’s tariff code (HS), like 4412.31.",
+  country: "The country the goods come from.",
+  produced_in: "The country where the good is made.",
+  format: "The draft’s format, for example markdown.",
+  good_hts: "The finished good’s tariff code.",
+  good_hs: "The finished good’s tariff code.",
+  materials: "The parts, each with its tariff code and where it comes from.",
+  destination: "The country the goods go to.",
+  regime: "The trade deal to check, for example usmca.",
+  rvc_method: "How to count the regional value: transaction_value or net_cost.",
+  transaction_value: "The good’s price, for the value count.",
+  vnm: "The value of parts that do not come from the trade deal’s countries.",
+  check: "Which check the answers are for, for example family.",
+  expected_updated_at: "The case’s last change time you read. Leave empty on a first save.",
+  family_answers: "Your answers to the case’s follow-up questions.",
+};
+
+// The route's request, built from the MCP tool's example. IDs move into the
+// path.
+export function restExample(e: Endpoint) {
+  const example = e.tool ? toolExamples[e.tool] : undefined;
+  const { case_id: _id, ...rest } = (e.body ?? example?.input ?? {}) as Record<string, unknown>;
+  void _id;
+  const path = e.path.replace("{id}", e.path.startsWith("/v1/rulings") ? "N328954" : "$CASE_ID");
+  const lines = [`curl -X ${e.method} "${apiBase}${path}${e.method === "GET" && Object.keys(rest).length ? "?" + new URLSearchParams(Object.entries(rest).map(([k, v]) => [k, String(v)])).toString() : ""}"`];
+  if (e.needsKey !== false) lines.push(`  -H "${keyHeader}"`);
+  const body = e.method === "POST" || e.method === "PUT" ? rest : undefined;
+  if (body && Object.keys(body).length) {
+    lines.push('  -H "Content-Type: application/json"', `  -d '${JSON.stringify(body)}'`);
+  }
+  return {
+    command: lines.join(" \\\n"),
+    body,
+    output: example?.output,
+    status: e.status ?? (e.method === "DELETE" ? "204" : "200"),
+  };
+}
