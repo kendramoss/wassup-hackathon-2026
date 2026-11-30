@@ -314,7 +314,7 @@ export function SignInRequired({ onRetry }: { onRetry?: () => void }) {
       </p>
       <div className="mt-2 flex flex-wrap items-center gap-3">
         {!expired && <SignIn />}
-        <Link href="/cases" className="text-ok underline underline-offset-2">
+        <Link href="/examples" className="text-ok underline underline-offset-2">
           {copy.signIn.demosLink}
         </Link>
         {expired && onRetry && (

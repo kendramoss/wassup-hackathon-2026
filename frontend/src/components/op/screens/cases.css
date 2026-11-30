@@ -31,10 +31,6 @@
 .cs-fine { margin: 0; font-size: 13px; line-height: 19px; color: var(--dim); }
 .cs-fine a { color: var(--ok); text-decoration: underline; text-underline-offset: 2px; }
 
-.cs-filter { margin-left: auto; display: flex; gap: 8px; }
-.cs-filter button { min-height: 28px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--wash); color: var(--body); font: 500 13px var(--font-instrument), system-ui, sans-serif; cursor: pointer; }
-.cs-filter button:hover { color: var(--ink); }
-.cs-filter button[aria-pressed="true"] { background: var(--ink); color: #fff; }
 
 .cs-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
 .cs-card { position: relative; min-width: 0; display: flex; flex-direction: column; gap: 12px; padding: 22px 24px; border-radius: 16px; background: var(--sheet); color: var(--ink); text-decoration: none; box-shadow: 0 8px 24px rgba(19, 33, 58, 0.05), inset 0 0 0 1px var(--hair); transition: box-shadow 150ms var(--ease), transform 150ms var(--ease); }
@@ -54,13 +50,7 @@ a.cs-card:hover, .cs-card:has(> .cs-cover:hover) { box-shadow: 0 12px 28px rgba(
 .cs-chip.warn { background: #fdf1dc; color: #8a5a00; }
 .cs-chip.grey { background: var(--wash); color: var(--body); }
 
-.cs-more { align-self: center; display: inline-flex; align-items: center; min-height: 36px; padding: 0 12px; border: 0; background: none; font: 500 15px var(--font-instrument), system-ui, sans-serif; color: var(--ok); cursor: pointer; }
-.cs-more:hover { color: var(--ink); }
 
-.cs-signin { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 16px; }
-.cs-signin p { margin: 0; font-size: 15px; line-height: 22px; }
-.cs-empty { margin: 0; font-size: 15px; line-height: 22px; color: var(--body); }
-.cs-empty a { color: var(--ok); text-decoration: underline; text-underline-offset: 2px; }
 
 @media (max-width: 1100px) {
   .cs-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -68,8 +58,7 @@ a.cs-card:hover, .cs-card:has(> .cs-cover:hover) { box-shadow: 0 12px 28px rgba(
 @media (max-width: 639px) {
   .cs-grid { grid-template-columns: minmax(0, 1fr); }
   .cs-actions { margin-left: 0; }
-  .cs-filter { margin-left: 0; }
-  .cs-btn, .cs-filter button, .cs-more { min-height: 44px; }
+  .cs-btn { min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .cases *, .cases *::after { transition: none !important; }

@@ -68,7 +68,7 @@ test("the try-it flow and the examples opt in to phone tap targets", () => {
     assert.match(read(`../src/app/${p}/page.tsx`), /<div className="touch44 contents">/, p);
   }
   // Out-of-scope pages are untouched.
-  for (const p of ["cases", "technical/accuracy", "technical/method", "technical/developers/quickstart"]) {
+  for (const p of ["examples", "technical/accuracy", "technical/method", "technical/developers/quickstart"]) {
     assert.ok(!read(`../src/app/${p}/page.tsx`).includes("touch44"), p);
   }
 });
@@ -147,7 +147,7 @@ test("phones: in-page controls left under 44 px get 44 px below 640 px only", ()
   assert.match(accuracy, /<ButtonLink href="#misses" onClick=\{openFailures\} className="max-sm:min-h-11">/);
   assert.match(accuracy, /<ButtonLink href="\/technical\/method" variant="ghost" className="max-sm:min-h-11">/);
   // Cases (P2-Cases mock): one 44 px rule for its buttons below 640 px.
-  assert.match(src("components/op/screens/cases.css"), /@media \(max-width: 639px\) \{[^@]*\.cs-btn, \.cs-filter button, \.cs-more \{ min-height: 44px; \}/);
+  assert.match(src("components/op/screens/cases.css"), /@media \(max-width: 639px\) \{[^@]*\.cs-btn \{ min-height: 44px; \}/);
   const triage = src("components/op/screens/triage-page.tsx");
   assert.equal((triage.match(/max-sm:min-h-11/g) || []).length, 4);
   const mi = src("app/technical/method/method-inspector.css");

@@ -16,7 +16,7 @@ export default function NotFound() {
         <h1 className="mt-1 text-[28px] tracking-[-0.05em]">This page isn&apos;t here</h1>
         <p className="duo mt-2 max-w-[60ch] text-dim">The link may be old or mistyped. Examples and your checks are still where they were.</p>
         <div className="mt-6 flex flex-wrap gap-3">
-          <ButtonLink href="/cases">Open Cases and demos</ButtonLink>
+          <ButtonLink href="/examples">Open examples</ButtonLink>
           <ButtonLink href="/" variant="ghost">
             Home
           </ButtonLink>

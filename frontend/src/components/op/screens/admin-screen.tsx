@@ -906,7 +906,7 @@ export function AdminScreen() {
               {text.retry}
             </Button>
           )}
-          <Link href="/cases" className="inline-flex min-h-10 items-center text-sm text-ok underline underline-offset-2">
+          <Link href="/examples" className="inline-flex min-h-10 items-center text-sm text-ok underline underline-offset-2">
             Back to examples and checks
           </Link>
         </div>

@@ -7,7 +7,6 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { api, type CaseResponse, type CaseSummary, type DemoList } from "@/lib/api/client";
 import { VIEWER_REASON, caseReadOnly, isSigninRequired } from "@/lib/roles";
-import { SignIn } from "../sign-in";
 import { copy } from "@/lib/copy";
 import { conf, formatDate, originConf, originConfCaption, stepIndex, stepNames } from "@/lib/format";
 import { currentOrigin } from "../case-shell";
@@ -21,17 +20,15 @@ import { CasesSkeleton } from "../skeletons";
 const caseHref = (c: Pick<CaseSummary, "id" | "step">) =>
   `/cases/${encodeURIComponent(c.id)}/${["product", "product", "origin", "plan", "draft"][stepIndex[c.step] ?? 2]}`;
 
-// Cases home, in the business look (P2-Cases mock): a header with the two
-// ways to start, the pinned examples as cards (flag and country, status,
-// the past official decision, the plan), then "Your cases".
-const FIRST = 8;
-type Filter = "all" | "plan" | "review";
+// Examples (/examples), in the business look: a header, the count, every
+// pinned example as a card (flag and country, status, the past official
+// decision, the plan). Trimmed to the user's list (30 Nov): no section
+// heading, filters, "Show all", note or sign-in card. A signed-in person's
+// own checks still list below when they have some.
 export function CasesHome() {
   const [cases, setCases] = useState<CaseSummary[] | null>(null);
   const [demos, setDemos] = useState<DemoList["demos"]>([]);
   const [error, setError] = useState<unknown>(null);
-  const [filter, setFilter] = useState<Filter>("all");
-  const [all, setAll] = useState(false);
   // Signed out on a site that requires sign-in (STRICT_AUTH): the examples
   // still show and open; only "Your cases" asks to sign in (#888).
   const [signedOut, setSignedOut] = useState(false);
@@ -68,15 +65,14 @@ export function CasesHome() {
       ? (demos ?? []).filter(
           (d) =>
             d.title &&
+            // A demo with a pinned case is not "run live", even while its
+            // case is still loading (signed out, the cards arrive one by one).
+            !d.pinned_case_id &&
             !pinned.some((c) =>
               c.demo_id ? d.id === c.demo_id : pinnedTitles.has(d.title ?? ""),
             ),
         )
       : [];
-  const filtered = pinned.filter((c) =>
-    filter === "plan" ? Boolean(demoOf(c)?.has_plan) : filter === "review" ? c.triage_route !== "auto" : true,
-  );
-  const shown = all ? filtered : filtered.slice(0, FIRST);
   const total = pinned.length + unseeded.length;
 
   return (
@@ -91,9 +87,6 @@ export function CasesHome() {
             <Link href="/triage" className="cs-btn ghost">
               Check many products at once
             </Link>
-            <Link href="/cases/new" className="cs-btn ink">
-              Check a product
-            </Link>
           </span>
         </div>
 
@@ -106,38 +99,13 @@ export function CasesHome() {
 
         {pinned.length > 0 && (
           <section className="cs-sec" aria-labelledby="demos-h">
-            <div className="cs-sec-h">
-              <h2 id="demos-h">{copy.cases.demos}</h2>
-              <span className="cs-fine">{copy.cases.examplesNote(total)}</span>
-              <span className="cs-filter" role="group" aria-label="Show">
-                {(
-                  [
-                    ["all", "All"],
-                    ["plan", "Has a plan"],
-                    ["review", "Needs review"],
-                  ] as const
-                ).map(([k, label]) => (
-                  <button key={k} type="button" aria-pressed={filter === k} onClick={() => setFilter(k)}>
-                    {label}
-                  </button>
-                ))}
-              </span>
-            </div>
+            <h2 id="demos-h" className="sr-only">{copy.cases.demos}</h2>
+            <p className="cs-fine">{copy.cases.examplesNote(total)}</p>
             <div className="cs-grid">
-              {shown.map((c) => (
+              {pinned.map((c) => (
                 <DemoCard key={c.id} c={c} demo={demoOf(c)} />
               ))}
             </div>
-            {filtered.length === 0 && <p className="cs-empty">No examples match.</p>}
-            {filtered.length > FIRST && (
-              <button type="button" className="cs-more" aria-expanded={all} onClick={() => setAll((v) => !v)}>
-                {all ? "Show fewer examples" : `Show all ${filtered.length} examples`}
-              </button>
-            )}
-            <p className="cs-fine">
-              {copy.cases.demosNote}{" "}
-              <Link href="/technical/accuracy#misses">{copy.cases.demosMisses}</Link>
-            </p>
             {/* Examples with no pinned case yet (a newer product family, judge
                 journey): offered to load and run, so they are not hidden
                 behind the seeded ones. */}
@@ -164,42 +132,21 @@ export function CasesHome() {
 
         {cases && pinned.length === 0 && demos && demos.length > 0 && (
           <section className="cs-sec" aria-labelledby="load-h">
-            <div className="cs-sec-h">
-              <h2 id="load-h">{copy.cases.demos}</h2>
-              <span className="cs-fine">{copy.cases.examplesNote(demos.length)}</span>
-            </div>
+            <h2 id="load-h" className="sr-only">{copy.cases.demos}</h2>
+            <p className="cs-fine">{copy.cases.examplesNote(demos.length)}</p>
             <div className="cs-grid">
               {demos.map((d) => (
                 <LoadDemoCard key={d.id} d={d} />
               ))}
             </div>
-            <p className="cs-fine">
-              {copy.cases.demosNote}{" "}
-              <Link href="/technical/accuracy#misses">{copy.cases.demosMisses}</Link>
-            </p>
           </section>
         )}
-        {cases && (
+        {cases && !signedOut && yours.length > 0 && (
           <section className="cs-sec" aria-labelledby="yours-h">
             <div className="cs-sec-h">
-              <h2 id="yours-h">Your checks{yours.length ? ` · ${yours.length}` : ""}</h2>
+              <h2 id="yours-h">Your checks · {yours.length}</h2>
             </div>
-            {signedOut ? (
-              <div className="cs-card cs-signin">
-                <SignIn look="business" />
-                <p>{copy.cases.signedOut}</p>
-              </div>
-            ) : yours.length === 0 ? (
-              <div className="cs-card">
-                <p className="cs-empty">
-                  {copy.cases.empty}{" "}
-                  <Link href="/cases/new">Check a product</Link>
-                  {pinned.length > 0 || (demos?.length ?? 0) > 0 ? ", or open an example above." : null}
-                </p>
-              </div>
-            ) : (
-              <YourCases cases={yours} onChange={(next) => setCases([...pinned, ...next])} />
-            )}
+            <YourCases cases={yours} onChange={(next) => setCases([...pinned, ...next])} />
           </section>
         )}
         <WorkspacePanel />

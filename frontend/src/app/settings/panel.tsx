@@ -127,7 +127,7 @@ export function SettingsPanel() {
         <div className="mt-3">
           <SignIn />
         </div>
-        <Link href="/cases" className="mt-3 inline-block min-h-10 text-sm text-ok underline underline-offset-2">
+        <Link href="/examples" className="mt-3 inline-block min-h-10 text-sm text-ok underline underline-offset-2">
           {copy.signIn.demosLink}
         </Link>
       </Panel>

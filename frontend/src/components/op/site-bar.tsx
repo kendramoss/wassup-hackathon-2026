@@ -34,7 +34,7 @@ const host = (url: string) => url.replace(/^https:\/\//, "");
 export type Section = "cases" | "accuracy" | "method" | "api" | "none";
 
 function sectionOf(path: string): Section {
-  if (path.startsWith("/cases") || path.startsWith("/triage")) return "cases";
+  if (path.startsWith("/examples") || path.startsWith("/cases") || path.startsWith("/triage")) return "cases";
   if (path.startsWith("/technical/accuracy")) return "accuracy";
   if (path.startsWith("/technical/method") || path.startsWith("/technical/examples")) return "method";
   if (path.startsWith("/technical/developers")) return "api";
@@ -112,7 +112,7 @@ function Bar({ active, sticky = false, pathname }: BarProps & { pathname: string
           <span className="site-wide">{copy.nav.accuracy}</span>
           <span className="site-narrow">{copy.nav.accuracyShort}</span>
         </Link>
-        <Link href="/cases" aria-current={cur("cases")}>{copy.nav.cases}</Link>
+        <Link href="/examples" aria-current={cur("cases")}>{copy.nav.cases}</Link>
         <div className="site-dd" ref={wrap}>
           <button
             ref={button}

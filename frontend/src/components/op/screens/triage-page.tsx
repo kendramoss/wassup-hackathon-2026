@@ -86,7 +86,7 @@ export function TriagePage() {
 
   return (
     <Main>
-      <Link href="/cases" className="text-[13px] text-ok hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">
+      <Link href="/examples" className="text-[13px] text-ok hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">
         ← Examples
       </Link>
       <h1 className="mt-3 text-[28px] tracking-[-0.05em]">Triage a portfolio</h1>
@@ -401,7 +401,7 @@ function Results({ file, result, onAgain }: { file: File | null; result: BatchRe
         </Button>
         <span className="text-[13px] text-dim">
           All {total - failed} are saved on{" "}
-          <Link href="/cases" className="text-ok underline underline-offset-2">
+          <Link href="/examples" className="text-ok underline underline-offset-2">
             Cases
           </Link>
         </span>

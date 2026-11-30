@@ -289,7 +289,7 @@ function CaseSwitcher({ caseId, title }: { caseId?: string; title: ReactNode }) 
             {cases === null && <li className="px-2 py-1.5 text-dim">Loading…</li>}
           </ul>
           <div className="mt-1 flex justify-between border-t border-line px-2 pt-2">
-            <Link href="/cases" className="text-ok">All examples and checks</Link>
+            <Link href="/examples" className="text-ok">All examples and checks</Link>
             <Link href="/cases/new" className="text-ok">{copy.cases.newCase}</Link>
           </div>
         </div>
@@ -395,7 +395,7 @@ function DailyLimitNote({ e }: { e: ApiError }) {
       <p className="duo font-medium text-ink">{key ? "Today's request quota for this API key is used up." : "Today's model budget for this network is used up."}</p>
       {e.message ? <p className="duo mt-1">{sentence(errorText(e.message))}</p> : null}
       <p className="duo mt-1 text-dim">It resets after 00:00 UTC. Saved checks and examples still open.</p>
-      <Link href="/cases" className="mt-1 inline-block text-ok underline underline-offset-2">
+      <Link href="/examples" className="mt-1 inline-block text-ok underline underline-offset-2">
         Open an example →
       </Link>
     </div>
@@ -408,7 +408,7 @@ function TimeoutNote({ message }: { message: string }) {
   return (
     <div role="status" className="border border-dashed border-guide bg-sheet px-4 py-3 text-[13px]">
       <p className="duo">{message}</p>
-      <Link href="/cases" className="mt-1 inline-block text-ok underline underline-offset-2">
+      <Link href="/examples" className="mt-1 inline-block text-ok underline underline-offset-2">
         Open your saved checks →
       </Link>
     </div>
@@ -442,7 +442,7 @@ export function ErrorBox({ error, onRetry, demoTitle, lead }: { error: unknown; 
     return (
       <div role="status" className="border border-dashed border-guide bg-sheet px-4 py-3 text-[13px]">
         <p className="duo">{e.message ? sentence(errorText(e.message)) : "Today's demo budget for model calls is used up."}</p>
-        <Link href="/cases" className="mt-1 inline-block text-ok underline underline-offset-2">
+        <Link href="/examples" className="mt-1 inline-block text-ok underline underline-offset-2">
           Open an example →
         </Link>
       </div>

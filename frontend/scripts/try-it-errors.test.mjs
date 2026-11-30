@@ -63,7 +63,7 @@ test("the daily-limit note has the backend message, a demo link and the UTC rese
   assert.match(t, /You have used your share of today's model budget; saved cases still work/);
   assert.match(t, /resets after 00:00 UTC/);
   assert.match(t, /Open an example →/);
-  assert.match(m, /href="\/cases"/);
+  assert.match(m, /href="\/examples"/);
   assert.doesNotMatch(t, /Too many requests|41237| s\b|Try again/);
   assert.match(m, /role="status"/);
 });
@@ -88,7 +88,7 @@ test("a non-JSON 504 becomes the timeout note, not 'The API returned 504.'", () 
   const t = text(m);
   assert.match(t, /taking longer than the page can wait\. The run may still finish: look in your saved checks./);
   assert.match(t, /Open your saved checks →/);
-  assert.match(m, /href="\/cases"/);
+  assert.match(m, /href="\/examples"/);
   assert.doesNotMatch(t, /504|Try again/);
 });
 
