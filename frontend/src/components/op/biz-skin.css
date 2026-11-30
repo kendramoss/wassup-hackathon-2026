@@ -83,4 +83,4 @@
 .biz-skin .biz-chip.block { display: inline-block; line-height: 22px; }
 .biz-skin .biz-chip.block > * { vertical-align: middle; }
 /* The origin disclaimer is a footnote, not a box (canvas 03). */
-.biz-skin [data-review-note="origin"] { margin: 0; padding: 0; border: 0; background: none; }
+.biz-skin [data-review-note="origin"], .biz-skin [data-review-note="plan"] { margin: 0; padding: 0; border: 0; background: none; }

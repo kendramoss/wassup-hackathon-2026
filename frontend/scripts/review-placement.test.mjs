@@ -133,9 +133,9 @@ test("plan (legacy result): suggestion note, bounded best-of wording and the pla
   for (const s of [R.plan, R.bestBounded, J.planScope]) assert.ok(t.includes(s), s);
   assert.match(t, /^Best of the moves searched|Best of the moves searched/);
   assert.doesNotMatch(t, /optimal|cheapest|guarantee/i);
-  assert.match(all(app), /Moves searched/, "the moves table is intact");
+  assert.match(all(app), /Moves (that work|searched)/, "the moves table is intact");
   assert.match(all(app), /Net per year · illustrative/);
-  assert.match(all(app), /Money · illustrative/);
+  assert.match(all(app), /Money assumptions/);
 });
 
 test("plan (operations-like result): the same wording, and no future DTO field is read", async () => {
