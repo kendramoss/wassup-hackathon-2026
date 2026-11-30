@@ -54,7 +54,8 @@ class RunnerTests(unittest.TestCase):
             self.assertEqual(len(rows),2160)
             self.assertEqual(rows[0]['raw_cost_nanos'],700)
             self.assertEqual(rows[0]['attempts'][0]['attempt_id'],'attempt_a')
-            self.assertTrue(all(row['outcome']=='blocked' for row in rows))
+            self.assertEqual(rows[0]['outcome'],'error')
+            self.assertTrue(all(row['outcome']=='blocked' for row in rows[1:]))
             self.assertEqual(result['financial']['uncertain_reservations'],1)
             run.close()
     def test_recovered_reservation_without_wire_capture_stays_in_cost_denominator(self):
@@ -80,7 +81,7 @@ class RunnerTests(unittest.TestCase):
     def test_closed_build_environment_drops_credentials_and_uncontrolled_go_flags(self):
         with mock.patch.dict(os.environ,{'LITELLM_API_KEY':'synthetic-secret','GOFLAGS':'-uncontrolled','GOOGLE_APPLICATION_CREDENTIALS':'synthetic-location'}):
             env=r.clean_environment()
-        self.assertNotIn('LITELLM_API_KEY',env);self.assertNotIn('GOFLAGS',env);self.assertNotIn('GOOGLE_APPLICATION_CREDENTIALS',env)
+        self.assertNotIn('LITELLM_API_KEY',env);self.assertEqual(env['GOFLAGS'],'');self.assertEqual(env['GOENV'],'off');self.assertNotIn('GOOGLE_APPLICATION_CREDENTIALS',env)
         self.assertEqual(env['UNDE_CONTAINER_ENGINE'],'/usr/bin/false')
     def test_selection_refuses_non_model_or_aborted_execution(self):
         with tempfile.TemporaryDirectory() as parent:

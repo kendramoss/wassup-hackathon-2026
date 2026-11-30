@@ -49,7 +49,12 @@ def records(path,*,partial=False):
         except (ValueError,UnicodeError):
             if partial:complete=False;continue
             raise ValueError(ERROR) from None
-        if type(row) is not dict:raise ValueError(ERROR)
+        try:
+            if type(row) is not dict:raise ValueError(ERROR)
+            execution.canonical(row)
+        except (ValueError,TypeError,RecursionError):
+            if partial:complete=False;continue
+            raise ValueError(ERROR) from None
         result.append(row)
     return result,complete
 
@@ -57,7 +62,7 @@ def records(path,*,partial=False):
 def clean_environment():
     keep=('PATH','HOME','TMPDIR','TMP','TEMP','GOPATH','GOCACHE','SSL_CERT_FILE','SSL_CERT_DIR','SYSTEMROOT')
     result={key:os.environ[key] for key in keep if key in os.environ}
-    result.update(GOTOOLCHAIN='local',GOPROXY='off',GOSUMDB='off',GOWORK='off',LLM_PROVIDER='fake',UNDE_SKIP_CONTAINER_TEST='1',UNDE_CONTAINER_ENGINE='/usr/bin/false')
+    result.update(GOENV='off',GOFLAGS='',GOTOOLCHAIN='local',GOPROXY='off',GOSUMDB='off',GOWORK='off',LLM_PROVIDER='fake',UNDE_SKIP_CONTAINER_TEST='1',UNDE_CONTAINER_ENGINE='/usr/bin/false')
     return result
 
 
@@ -159,7 +164,12 @@ def utility_privacy(fixtures,rows,wire):
 def complete_rows(keys,partial,attempts,binding,evidence_kind):
     scoring=module('study_scoring');indexed={}
     for row in partial:
-        key=(row.get('case_id'),row.get('mode'),row.get('repeat'))
+        if type(row) is not dict:raise ValueError('invalid logical record shape')
+        execution.canonical(row)
+        key=execution._key(row)
+        if type(row.get('outcome')) is not str or row['outcome'] not in ('answered','abstained','blocked','error'):raise ValueError('invalid logical outcome')
+        if 'origin' in row and type(row['origin']) is not str or 'in_scope' in row and type(row['in_scope']) is not bool:raise ValueError('invalid logical answer fields')
+        if 'confidence' in row and (type(row['confidence']) not in (int,float) or not 0<=row['confidence']<=1):raise ValueError('invalid logical confidence')
         if key not in keys or key in indexed:raise ValueError('duplicate or unplanned execution row')
         indexed[key]=copy.deepcopy(row)
     result=[]
@@ -180,38 +190,116 @@ def _ledger_rows(request):
     return module('live_admission')._programme_run_rows(helper,request['run_id'])
 
 
+def _recovery_object(path,errors):
+    try:
+        value=json_read(path)
+        if type(value) is not dict:raise ValueError(ERROR)
+        execution.canonical(value)
+        return value
+    except FileNotFoundError:errors.add('metadata_unavailable');return {}
+    except Exception:errors.add('metadata_refused');return {}
+
+
+def _recovery_records(path,errors,kind):
+    try:
+        values,complete=records(path,partial=True)
+        if not complete:errors.add(kind)
+        return values,complete
+    except Exception:errors.add(kind);return [],False
+
+
+def _recovery_captures(raw,errors):
+    valid=[];ids={};reservations={}
+    for row in raw:
+        try:
+            ident=row.get('id');financial=row.get('programme_reservation_id');cell=row.get('cell_id');cost=row.get('cost_nanos')
+            if not all(type(v) is str and re.fullmatch(r'[A-Za-z0-9_.:-]{1,200}',v) for v in (ident,financial)):raise ValueError(ERROR)
+            if type(cell) is not str or not re.fullmatch(r'[A-Za-z0-9_.-]+/(original|automatic_tokenization|stronger_minimization)/[012]',cell):raise ValueError(ERROR)
+            if type(cost) is not int or not 0<=cost<=9223372036854775807 or row.get('status','error') not in ('answered','error'):raise ValueError(ERROR)
+            execution.canonical(row)
+            valid.append(row);ids[ident]=ids.get(ident,0)+1;reservations[financial]=reservations.get(financial,0)+1
+        except Exception:errors.add('captured_records_refused')
+    usable=[row for row in valid if ids[row['id']]==1 and reservations[row['programme_reservation_id']]==1]
+    if len(usable)!=len(valid):errors.add('captured_records_refused')
+    return usable
+
+
+def _recovery_financial(raw,ledger_reader,request,errors):
+    try:
+        ledger=ledger_reader(request)
+        if type(ledger) is not list:raise ValueError(ERROR)
+        for row in ledger:
+            if type(row) is not dict or type(row.get('cell_id')) is not str:raise ValueError(ERROR)
+            for key in ('worst','actual'):
+                value=row.get(key)
+                if value is None and key=='actual':continue
+                if type(value) is not int or not 0<=value<=9223372036854775807:raise ValueError(ERROR)
+        recovered,recovered_financial=execution.reconcile_attempts([],ledger)
+        try:wire,financial=execution.reconcile_attempts(raw,ledger)
+        except Exception:
+            errors.add('captured_records_refused')
+            costs={row['programme_reservation_id']:row['cost_nanos'] for row in raw}
+            for row in recovered:
+                row['cost_nanos']=max(row['cost_nanos'],costs.get(row['programme_reservation_id'],0))
+            recovered_financial['complete']=False
+            recovered_financial['cost_nanos']=sum(row['cost_nanos'] for row in recovered)
+            matched={row['programme_reservation_id'] for row in recovered}
+            unmatched=[row for row in raw if row['programme_reservation_id'] not in matched]
+            if unmatched:
+                recovered_financial.update(cost_nanos=None,known_minimum_cost_nanos=sum(row['cost_nanos'] for row in recovered),unconfirmed_capture_cost_nanos=sum(row['cost_nanos'] for row in unmatched),accounting_status='UNAVAILABLE_NOT_ZERO')
+            return recovered,recovered_financial,False
+        return wire,financial,True
+    except Exception:
+        errors.add('financial_recovery_unavailable')
+        # Only unambiguous, individually validated captures contribute a known minimum.
+        financial={'complete':False,'cost_nanos':None,'known_minimum_cost_nanos':sum(a['cost_nanos'] for a in raw),'uncertain_reservations':None,'accounting_status':'UNAVAILABLE_NOT_ZERO'}
+        return raw,financial,False
+
+
 def finalize(run,request,population,process_status,*,ledger_reader=_ledger_rows,source_consistent=True):
-    public=None
-    try:public=json_read(run.path/'admission.json')
-    except (OSError,ValueError):pass
-    phase=request['phase'];plan=None
-    try:plan=json_read(run.path/'plan.json')
-    except (OSError,ValueError):pass
-    keys=planned_keys(phase,population)
-    plan_matches=bool(plan) and [(j['case_id'],j['mode'],j['repeat']) for j in plan.get('jobs',[])]==keys
+    errors=set();phase=request['phase'];keys=planned_keys(phase,population)
+    public=_recovery_object(run.path/'admission.json',errors)
+    plan=_recovery_object(run.path/'plan.json',errors)
+    status=_recovery_object(run.path/'execution.json',errors)
+    build=_recovery_object(run.path/'build.json',errors)
+    if status.get('halt_reason') is not None and type(status['halt_reason']) is not str:
+        errors.add('metadata_refused');status={}
+    if public and (public.get('phase')!=phase or type(public.get('study_binding')) is not dict or type(public.get('config')) is not dict):
+        errors.add('metadata_refused');public={}
+    plan_matches=False
+    if plan:
+        try:
+            if type(plan.get('jobs')) is not list:raise ValueError(ERROR)
+            plan_matches=[execution._key(job) for job in plan['jobs']]==keys
+            if not plan_matches:errors.add('plan_records_refused')
+        except Exception:errors.add('plan_records_refused')
     binding=public.get('study_binding') if public else None
     evidence='gateway_model_receipt' if public else 'unverified_execution_attempt'
-    raw,raw_ok=records(run.path/'attempts.jsonl',partial=True);partial,partial_ok=records(run.path/'cells.partial.jsonl',partial=True)
-    reconcile_ok=True
-    try:wire,financial=execution.reconcile_attempts(raw,ledger_reader(request))
-    except Exception:
-        wire=raw;financial={'complete':False,'cost_nanos':None,'known_minimum_cost_nanos':sum(a.get('cost_nanos',0) for a in raw),'uncertain_reservations':None,'accounting_status':'UNAVAILABLE_NOT_ZERO'};reconcile_ok=False
+    raw,raw_ok=_recovery_records(run.path/'attempts.jsonl',errors,'captured_records_refused')
+    partial,partial_ok=_recovery_records(run.path/'cells.partial.jsonl',errors,'logical_records_refused')
+    raw=_recovery_captures(raw,errors)
+    wire,financial,reconcile_ok=_recovery_financial(raw,ledger_reader,request,errors)
     run.write_bytes('attempts.reconciled.jsonl',b''.join(execution.canonical(row)+b'\n' for row in wire))
-    rows=complete_rows(keys,partial,wire,binding,evidence)
+    try:rows=complete_rows(keys,partial,wire,binding,evidence)
+    except Exception:
+        errors.add('logical_records_refused');rows=complete_rows(keys,[],wire,binding,evidence)
+    if errors or not public:
+        rows=complete_rows(keys,[],wire,binding,evidence)
+        for row in rows:
+            if row['attempts']:row.update(outcome='error',executed=True,execution_error='logical_evidence_refused_or_missing')
     run.write_bytes('utility.jsonl' if population=='utility' else 'supplemental.jsonl',b''.join(execution.canonical(row)+b'\n' for row in rows))
-    try:status=json_read(run.path/'execution.json')
-    except (OSError,ValueError):status={}
     planned_cells={'/'.join(map(str,key)) for key in keys}
     unattributed=[a for a in wire if a.get('cell_id') not in planned_cells]
-    eligible=bool(public and process_status==0 and status.get('execution_eligible') is True and status.get('model_sends_quiesced') is True and raw_ok and partial_ok and reconcile_ok and financial['complete'] and len(partial)==len(keys) and not unattributed and plan_matches and source_consistent)
-    report={'schema_version':1,'execution_status':'COMPLETE' if eligible else 'ABORTED_EXECUTION','execution_eligible':eligible,'evidence_kind':evidence,'phase':phase,'population':population,'run_id':request['run_id'],'admission_sha256':public.get('admission_sha256') if public else None,'study_binding':binding,'config':public.get('config') if public else None,'planned_cells':len(keys),'written_cells':len(rows),'process_exit_status':process_status,'financial':financial,'source_bound_binary':json_read(run.path/'build.json'),'scientific_eligibility':'NOT_ESTABLISHED_BY_COMPLETION'}
+    eligible=bool(public and process_status==0 and status.get('execution_eligible') is True and status.get('model_sends_quiesced') is True and raw_ok and partial_ok and reconcile_ok and financial['complete'] and len(partial)==len(keys) and not unattributed and plan_matches and source_consistent and not errors)
+    report={'schema_version':1,'execution_status':'COMPLETE' if eligible else 'ABORTED_EXECUTION','execution_eligible':eligible,'evidence_kind':evidence,'phase':phase,'population':population,'run_id':request['run_id'],'admission_sha256':public.get('admission_sha256') if public else None,'study_binding':binding,'config':public.get('config') if public else None,'planned_cells':len(keys),'written_cells':len(rows),'process_exit_status':process_status,'financial':financial,'source_bound_binary':build,'scientific_eligibility':'NOT_ESTABLISHED_BY_COMPLETION'}
     known_halts={'programme_admission_refused','pricing_invalid','source_changed','gateway_integrity_halt','financial_incident','settlement_failed','asynchronous_flight_unfinished','adapter_failed','artifact_write_failed'}
     reason=status.get('halt_reason');reason=reason if reason in known_halts else ('process_failed' if process_status else None)
     report.update(unattributed_attempts=len(unattributed),unattributed_cost_nanos=sum(a['cost_nanos'] for a in unattributed),halt_reason=reason)
     if reason=='programme_admission_refused':report['execution_status']='ABORTED_PROGRAMME_ADMISSION'
     report['source_consistent']=source_consistent
+    if errors:report.update(execution_status='ABORTED_EVIDENCE_OR_EXECUTION',execution_eligible=False,evidence_error='corrupt_or_unavailable_execution_evidence',recovery_errors=sorted(errors))
     if not source_consistent:report.update(execution_status='ABORTED_SOURCE',halt_reason='source_changed',execution_eligible=False)
-    if public and population=='utility':
+    if public and population=='utility' and not errors:
         try:_utility_evidence(run,report,phase,rows,wire,binding)
         except Exception:
             report.update(execution_status='ABORTED_EVIDENCE_OR_EXECUTION',execution_eligible=False,evidence_error='inspection_or_scoring_refused')
