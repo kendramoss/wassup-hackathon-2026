@@ -239,7 +239,7 @@ func (a *api) createReview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if c.Pinned { // a public demo is not shared out, even by the admin token
-		writeError(w, http.StatusForbidden, "forbidden", "this is a pinned demo case; start a new case to send a draft for review", nil)
+		writeError(w, http.StatusForbidden, "forbidden", "this is an example; start a new check to send a draft for review", nil)
 		return
 	}
 	var in createReviewRequest
