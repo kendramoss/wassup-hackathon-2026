@@ -927,12 +927,12 @@ export function ProductStep() {
                       setEconomics(mergeDutyPrefill(econRef.current ?? { illustrative: true }, fromFile, e));
                       autoEcon.current = true;
                     }
-                    setFilled(f);
-                    if (f.htsSuggested && f.hts) {
-                      const code = f.hts;
-                      setHts((h) => h || code);
-                      autoHts.current = true;
-                    }
+                    // Every file draft is source-backed (draftFromFiles). A code the
+                    // page picked, not the user, would change what the prediction
+                    // reads and so end the document's quantities, units and costs.
+                    // The suggestion stays visible and its duty stays filled; the
+                    // user enters the code to use it.
+                    setFilled(f.htsSuggested && f.hts ? { ...f, htsHeld: true } : f);
                   });
                   setExtra((x) => ({ ...x, facts: undefined, baseline: undefined }));
                   // The banner itself says a draft is simulated; do not repeat it.

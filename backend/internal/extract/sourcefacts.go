@@ -292,3 +292,70 @@ func ProductFingerprint(p domain.Product) string {
 	h := sha256.Sum256(b)
 	return hex.EncodeToString(h[:])
 }
+
+// StructuredFacts writes the facts the page itself generates from a product
+// when no family template applies (frontend structuredFacts): the product line,
+// its description, parts with country and plant, operations and plants, and
+// nothing else. A request whose facts equal this text for its own product, with
+// the draft's own description, carries no narrative of its own.
+func StructuredFacts(p domain.Product) string {
+	label := func(pl domain.Plant) string {
+		var parts []string
+		for _, s := range []string{pl.Name, pl.Country} {
+			if s != "" {
+				parts = append(parts, s)
+			}
+		}
+		return strings.Join(parts, ", ")
+	}
+	where := func(id string) string {
+		if id == "" {
+			return ""
+		}
+		for _, pl := range p.Plants {
+			if pl.ID == id {
+				if l := label(pl); l != "" {
+					return " at " + l
+				}
+				return ""
+			}
+		}
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("Product: " + strings.TrimSpace(p.Name) + ".\n")
+	if d := strings.TrimSpace(p.Description); d != "" {
+		b.WriteString(d + "\n")
+	}
+	if len(p.Components) > 0 {
+		b.WriteString("\nParts:\n")
+		for _, c := range p.Components {
+			b.WriteString("- " + c.Name)
+			if c.MadeIn != "" {
+				b.WriteString(": made in " + c.MadeIn)
+			}
+			b.WriteString(where(c.Plant) + "\n")
+		}
+	}
+	if len(p.Operations) > 0 {
+		b.WriteString("\nOperations:\n")
+		for _, o := range p.Operations {
+			b.WriteString("- " + o.Name + where(o.Plant) + "\n")
+		}
+	}
+	if len(p.Plants) > 0 {
+		b.WriteString("\nPlants:\n")
+		for _, pl := range p.Plants {
+			l := label(pl)
+			if l == "" {
+				l = pl.ID
+			}
+			b.WriteString("- " + l)
+			if len(pl.Capabilities) > 0 {
+				b.WriteString("; capabilities: " + strings.Join(pl.Capabilities, ", "))
+			}
+			b.WriteString("\n")
+		}
+	}
+	return b.String()
+}

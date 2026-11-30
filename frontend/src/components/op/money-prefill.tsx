@@ -15,6 +15,8 @@ export type Filled = {
   duty: { country: string; rate: number; source: "table" | "live" | "given" }[];
   hts?: string;
   htsSuggested?: boolean;
+  // A suggested code left out of the check (a source-backed one): shown, not used.
+  htsHeld?: boolean;
   // Set when the product's own HTS number is not a valid 8- or 10-digit
   // number: nothing was looked up or filled, and the user is told why (#306).
   htsNote?: string;
@@ -168,7 +170,8 @@ export function PrefillNote({ f, onEdit, className }: { f: Filled; onEdit?: () =
             {auto.map((d) => `${d.country} ${pct(d.rate)}`).join(", ")}.
           </li>
         )}
-        {f.htsSuggested && f.hts && <li>HTS {f.hts} was suggested from similar CBP rulings: confirm the classification with a broker.</li>}
+        {f.htsSuggested && f.hts && !f.htsHeld && <li>HTS {f.hts} was suggested from similar CBP rulings: confirm the classification with a broker.</li>}
+        {f.htsSuggested && f.hts && f.htsHeld && <li>HTS {f.hts} was suggested from similar CBP rulings. It is not in your check: enter it above to use it, and confirm the classification with a broker.</li>}
         {f.htsNote && <li>{f.htsNote}</li>}
         {f.failed && <li>Duty rates couldn&apos;t be looked up just now; enter them by hand.</li>}
       </ul>

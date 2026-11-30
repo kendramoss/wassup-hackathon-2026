@@ -272,7 +272,8 @@ func (a *api) sourceBody(r *http.Request, body any, ctx context.Context, p confi
 				out["source_facts_status"] = "included_partial"
 			}
 			switch {
-			case m["facts"] != nil: // the caller's own facts replace the narrative
+			case m["facts"] != nil && !generatedFacts(stored["product"], m):
+				// the caller's own facts replace the narrative
 				delete(out, "source_facts")
 				out["source_facts_status"] = "omitted_facts_replaced"
 			case m["product"] != nil && !sameProduct(stored["product"], m["product"]):
@@ -323,6 +324,24 @@ func (a *api) addDraftReference(r *http.Request, b *privacyBuffer) error {
 	}
 	b.body = *bytes.NewBuffer(raw)
 	return nil
+}
+
+// generatedFacts reports whether the request's facts are exactly what the page
+// writes from the request's own product when no family applies, and that
+// product's description is the draft's: then the request holds no narrative of
+// its own, and the sealed document block may follow (the product check still
+// runs). Anything else, even a changed line, is the caller's own narrative. A
+// client flag is never read; this is decided from the text and the stored draft.
+func generatedFacts(stored any, m map[string]any) bool {
+	facts, ok := m["facts"].(string)
+	if !ok || m["product"] == nil || m["family"] != nil && m["family"] != "" {
+		return false
+	}
+	was, now := asProduct(stored), asProduct(m["product"])
+	if was == nil || now == nil || strings.TrimSpace(was.Description) != strings.TrimSpace(now.Description) {
+		return false
+	}
+	return facts == extract.StructuredFacts(*now)
 }
 
 // sameProduct reports whether a request's product reads the same, for a

@@ -4,8 +4,12 @@
 // would read (parts, their countries, plants, operations), they no longer
 // describe it: facts are dropped so the backend renders them from the edited
 // product, and the holding is dropped because it was a ruling on the old setup.
-// Name and HTS edits are not material. With no family the facts are
-// derived from the edited tables (structuredFacts).
+// With no family the facts are derived from the product (structuredFacts); the
+// server tells those from a narrative by comparing the text, never by a flag.
+// A name edit is not material here, but a tariff code edit is: a source-backed
+// check (a document's own quantities, units, costs and code edition) keeps that
+// document text only while the product's codes read as the draft's did, so a
+// code the page picks itself is not applied to such a check before the user does.
 
 type Plant = { id: string; name?: string; country?: string; capabilities?: string[] };
 type Part = { name: string; made_in?: string; plant?: string; group?: string };
