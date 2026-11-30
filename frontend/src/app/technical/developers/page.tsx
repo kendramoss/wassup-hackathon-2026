@@ -18,9 +18,9 @@ export default function Page() {
       <OldHashRedirect />
       <div className="dev-head">
         <p className="dev-eyebrow">Quickstart</p>
-        <h1>Your first answer</h1>
+        <h1>Use UndeLabs from your own code</h1>
         <p className="dev-sub">
-          UndeLabs tells you the country customs will most likely call your product’s origin. Get a key, send one request, read four fields.
+          This page shows you how to check a product from your own software or AI agent, in 3 steps: make an API key, send one request, then read the answer.
         </p>
       </div>
       <div className="dev-quick">

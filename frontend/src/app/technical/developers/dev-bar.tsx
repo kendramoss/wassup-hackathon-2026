@@ -13,7 +13,7 @@ const repo = copy.landing.repo;
 
 // The Developers dropdown: one wide panel, grouped by kind of document.
 export const devSections = [
-  { href: "/technical/developers", title: "Quickstart", line: "Your first answer, start here", group: "Get started" },
+  { href: "/technical/developers", title: "Quickstart", line: "Start here: your first request in 3 steps", group: "Get started" },
   { href: "/technical/developers/mcp", title: "MCP server", line: "Connect your AI agent", group: "Connect" },
   { href: "/technical/developers/rest", title: "REST API", line: "Call UndeLabs from your own code", group: "Connect" },
   { href: "/technical/developers/tools", title: "Pick a tool", line: "Look at each of the 22 tools", group: "Reference" },
