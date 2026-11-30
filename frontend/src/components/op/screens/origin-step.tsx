@@ -180,11 +180,14 @@ function Answer({ c, setCase }: CaseCtx) {
   // card with the one next step, the reasons, then everything else folded.
   return (
     <>
-      <Main className="flex flex-col gap-6">
+      <Main className="flex flex-col gap-10">
         <VerdictBand c={c} />
+        {/* Everything below lines up with the answer column, clear of the
+            how-sure card (1 Dec: the two cards crowded each other). */}
+        <div className="flex min-w-0 flex-col gap-6 lg:mr-[380px]">
         {watchBoxed ? <WatchLine c={c} setCase={setCase} /> : null}
         {p.reasoning || p.key_factors?.length ? (
-          <section aria-labelledby="why" className="biz-card max-w-[880px] p-7">
+          <section aria-labelledby="why" className="biz-card p-7">
             <h2 id="why" className="text-base font-semibold">
               {route === "auto" ? copy.result.whyAuto(o) : `Why ${p.origin_country || "this country"}`}
             </h2>
@@ -283,6 +286,7 @@ function Answer({ c, setCase }: CaseCtx) {
         {/* The disclaimer box becomes one footnote at the end. */}
         <div className="max-w-[880px] border-t border-line pt-3.5">
           <ReviewNote place="origin" c={c} />
+        </div>
         </div>
       </Main>
       {history && <HistoryDrawer c={c} onClose={() => setHistory(false)} />}
