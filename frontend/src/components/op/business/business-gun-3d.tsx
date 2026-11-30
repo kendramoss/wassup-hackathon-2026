@@ -17,7 +17,10 @@ const PARTS: Part[] = [
   { k: "housing", label: "Housing", anchor: [0.7, 0.55, 0.1], offset: [60, -90] },
 ];
 
-export function BusinessGun3D({ after, showLabels = true, compact = false, alive = false, onToggle }: { after: boolean; showLabels?: boolean; compact?: boolean; alive?: boolean; onToggle?: () => void }) {
+// apart: the main parts come out and go back on a loop (chapter 1).
+// sway: the gun swings about 35 degrees each way (chapters 1 and 3).
+// solo: show just that one part, turning all the way round (chapter 2 tiles).
+export function BusinessGun3D({ after, showLabels = true, compact = false, apart = false, sway: swayOn = false, solo, onToggle }: { after: boolean; showLabels?: boolean; compact?: boolean; apart?: boolean; sway?: boolean; solo?: string; onToggle?: () => void }) {
   const toggleRef = useRef(onToggle);
   useEffect(() => {
     toggleRef.current = onToggle;
@@ -127,7 +130,11 @@ export function BusinessGun3D({ after, showLabels = true, compact = false, alive
       void document.fonts.ready.then(() => { drawPlate(); tex.needsUpdate = true; });
       tex.colorSpace = THREE.SRGBColorSpace;
       tex.anisotropy = 8;
-      add("housing", new THREE.PlaneGeometry(1.3, 0.47), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.35 }), false).position.set(-0.3, 0.06, 0.585);
+      // The rating plate names the product's country, so a lone housing (a
+      // part tile) leaves it off.
+      const plateMesh = add("housing", new THREE.PlaneGeometry(1.3, 0.47), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.35 }), false);
+      plateMesh.position.set(-0.3, 0.06, 0.585);
+      plateMesh.visible = !solo;
 
       // Parts inside.
       const part = std(partCol), part2 = std(partCol2, { roughness: 0.4 });
@@ -175,6 +182,8 @@ export function BusinessGun3D({ after, showLabels = true, compact = false, alive
           t.dot.setAttribute("fill", col);
           t.tag.className = `biz-tag ${th ? "th" : "cn"}`;
           t.tag.textContent = th ? "TH" : "CN";
+          t.tag.setAttribute("role", "img");
+          t.tag.setAttribute("aria-label", th ? "Thailand" : "China");
           t.where.textContent = th ? "Made in Thailand" : "Made in China";
         }
       };
@@ -280,6 +289,7 @@ export function BusinessGun3D({ after, showLabels = true, compact = false, alive
         while (x) { const k = PARTS.find((q) => groups[q.k] === x)?.k; if (k) return k; x = x.parent as { parent: unknown } | null; }
         return "housing";
       };
+      if (solo) for (const q of PARTS) groups[q.k].visible = q.k === solo;
       gun.updateMatrixWorld(true);
       gun.traverse((o) => {
         const pos = (o as unknown as { geometry?: { attributes?: { position?: { count: number; getX(i: number): number; getY(i: number): number; getZ(i: number): number } } } }).geometry?.attributes?.position;
@@ -287,7 +297,9 @@ export function BusinessGun3D({ after, showLabels = true, compact = false, alive
         const step = Math.max(1, Math.floor(pos.count / 150));
         for (let i = 0; i < pos.count; i += step) {
           const p = new THREE.Vector3(pos.getX(i), pos.getY(i), pos.getZ(i)).applyMatrix4(o.matrixWorld);
-          pts.push(p); ptKey.push(keyOf(o));
+          const k = keyOf(o);
+          if (solo && k !== solo) continue;
+          pts.push(p); ptKey.push(k);
         }
       });
       // Centre on the middle of the whole gun (cord included) so it sits in
@@ -298,7 +310,7 @@ export function BusinessGun3D({ after, showLabels = true, compact = false, alive
       const EX: Record<string, InstanceType<typeof THREE.Vector3>> = {};
       for (const q of PARTS) EX[q.k] = q.k === "housing" ? new THREE.Vector3() : new THREE.Vector3(...q.anchor).sub(mid).setZ(0.6).normalize().multiplyScalar(0.4);
       // Frame the gun so it also fits taken apart: no part leaves the box.
-      if (alive) { const n0 = pts.length; for (let i = 0; i < n0; i++) if (ptKey[i] !== "housing") pts.push(pts[i].clone().add(EX[ptKey[i]])); }
+      if (apart) { const n0 = pts.length; for (let i = 0; i < n0; i++) if (ptKey[i] !== "housing") pts.push(pts[i].clone().add(EX[ptKey[i]])); }
       const sphere = new THREE.Sphere(mid, Math.max(...pts.map((q) => q.distanceTo(mid))));
       sphere.radius *= 1.02;
       ctl.target.copy(sphere.center);
@@ -308,7 +320,7 @@ export function BusinessGun3D({ after, showLabels = true, compact = false, alive
       const off = pts.map((q) => q.clone().sub(ctl.target));
       const d = new THREE.Vector3(), right = new THREE.Vector3(), up = new THREE.Vector3();
       const need = () => {
-        const tv = Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2) * 0.9, th = tv * cam.aspect;
+        const tv = Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2) * (solo ? 0.72 : 0.9), th = tv * cam.aspect;
         d.copy(cam.position).sub(ctl.target).normalize();
         right.crossVectors(cam.up, d).normalize();
         up.crossVectors(d, right);
@@ -375,14 +387,21 @@ export function BusinessGun3D({ after, showLabels = true, compact = false, alive
       // Chapter 1 sways about 35 degrees each way instead of turning all the
       // way round, so parts never swap sides and their labels stay put. A
       // drag hands the gun to the visitor and the sway stops.
-      let sway = alive && !still;
+      let sway = swayOn && !still;
+      ctl.autoRotate = !!solo && !still;
+      ctl.autoRotateSpeed = 3; // a part turns all the way round in about 20 s
+      // Only draw while on screen.
+      let onScreen = true;
+      const io = new IntersectionObserver(([e]) => { onScreen = e.isIntersecting; });
+      io.observe(el);
       const base = new THREE.Vector3();
       el.addEventListener("pointerdown", () => { sway = false; }, { once: true });
       const LOOP = 9000;
       const ease = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
       const t0 = performance.now();
       const tick = () => {
-        if (alive && !still) {
+        if (!onScreen) { raf = requestAnimationFrame(tick); return; }
+        if (apart && !still) {
           // 0-30% together, 30-45% apart, 45-75% hold apart, 75-90% back, rest together
           const t = ((performance.now() - t0) % LOOP) / LOOP;
           const e = t < 0.6 ? ease((t - 0.3) / 0.15) : 1 - ease((t - 0.75) / 0.15);
@@ -411,6 +430,7 @@ export function BusinessGun3D({ after, showLabels = true, compact = false, alive
         window.removeEventListener("biz-before-layout", before);
         window.removeEventListener("biz-after-layout", after);
         ro.disconnect();
+        io.disconnect();
         ctl.dispose();
         scene.traverse((o) => {
           const m = o as unknown as { geometry?: { dispose(): void }; material?: { dispose(): void } };
@@ -429,7 +449,7 @@ export function BusinessGun3D({ after, showLabels = true, compact = false, alive
       stop = true;
       cleanup();
     };
-  }, [alive, showLabels]);
+  }, [apart, swayOn, solo, showLabels]);
 
   useEffect(() => {
     afterRef.current = after;
@@ -439,10 +459,12 @@ export function BusinessGun3D({ after, showLabels = true, compact = false, alive
   return (
     <div
       ref={stage}
-      className={`biz-gun3d${compact ? " compact" : ""}${onToggle ? " clickable" : ""}`}
+      className={`biz-gun3d${compact ? " compact" : ""}${solo ? " solo" : ""}${onToggle ? " clickable" : ""}`}
       role="img"
       aria-label={
-        after
+        solo
+          ? `3D ${PARTS.find((q) => q.k === solo)?.label.toLowerCase() ?? "part"}, turning`
+          : after
           ? "3D heat gun. Every part is made in Thailand, and its rating plate reads Made in Thailand"
           : "3D heat gun. Motor and fan, circuit board, switch and power cord are made in China. The housing is made in Thailand, where it is put together. Its rating plate reads Made in China"
       }
