@@ -2,23 +2,30 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-const portal = readFileSync(new URL("../src/app/technical/developers/portal.tsx", import.meta.url), "utf8");
+const read = (p) => readFileSync(new URL(`../src/app/technical/developers/${p}`, import.meta.url), "utf8");
+const ui = read("dev-ui.tsx");
 
-test("all example types share the labeled, wrapping copy block", () => {
-  for (const label of ["JSON input", "Structured output · example", "cURL request", "response · example"]) {
-    assert.ok(portal.includes(label), label);
-  }
-  assert.match(portal, /<CopyCode label=\{setup\.label\}/);
-  const blocks = [...portal.matchAll(/<pre\b[^>]*>/g)].map(([block]) => block);
+test("every code block shares one labelled, wrapping, focusable block", () => {
+  const blocks = [...ui.matchAll(/<pre\b[^>]*>/g)].map(([block]) => block);
   assert.equal(blocks.length, 1);
-  assert.match(blocks[0], /whitespace-pre-wrap \[overflow-wrap:anywhere\]/);
+  assert.match(blocks[0], /tabIndex=\{0\}/);
+  assert.match(blocks[0], /aria-label=\{label\}/);
+  const css = read("dev.css");
+  assert.match(css, /\.dev-code pre \{[^}]*white-space: pre-wrap; overflow-wrap: anywhere;/);
+  for (const p of ["quickstart.tsx", "mcp/setup.tsx", "tools/picker.tsx", "rest/picker.tsx", "page.tsx"]) {
+    assert.doesNotMatch(read(p), /<pre\b/, p);
+  }
 });
 
-test("copy controls announce completion and the scrollable tools are keyboard reachable", () => {
-  assert.match(portal, /<button\s+type="button"\s+aria-label=\{\x60Copy \$\{label\}\x60\}\s+onClick=\{copyCode\}/);
-  assert.match(portal, /role="status"[^>]*>\s*\{feedback\}/);
-  assert.match(portal, /role="region" aria-label="Matching tools" tabIndex=\{0\}/);
-  const css = readFileSync(new URL("../src/app/globals.css", import.meta.url), "utf8");
-  assert.match(css, /:focus-visible \{\s*outline: 2px solid var\(--accent\);/);
-  assert.doesNotMatch(portal, /outline-none/);
+test("copy controls announce completion and the scrollable lists are keyboard reachable", () => {
+  assert.match(ui, /aria-label=\{`Copy \$\{label\}`\} onClick=\{onCopy\}/);
+  assert.match(ui, /role="status" className="sr-only">\{status\}/);
+  assert.match(read("tools/picker.tsx"), /role="region" aria-label="Tools" tabIndex=\{0\}/);
+  assert.match(read("rest/picker.tsx"), /role="region" aria-label="Endpoints" tabIndex=\{0\}/);
+  assert.match(read("dev.css"), /\.dev :focus-visible \{ outline: 2px solid var\(--ok\);/);
+  assert.doesNotMatch(ui + read("dev.css"), /outline-none|outline: none/);
+});
+
+test("phones get 44 px controls below 640 px", () => {
+  assert.match(read("dev.css"), /@media \(max-width: 639px\) \{[^@]*\.dev-nav > a, \.dev-ddb, \.dev-btn, \.dev-tabs button, \.dev-li, \.dev-code header button \{ min-height: 44px; \}/);
 });

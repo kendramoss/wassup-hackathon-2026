@@ -115,7 +115,7 @@ test("phones: header controls are 44 px and shared labels are 12 px, below 640 p
 test("the jargon on /method, /developers, /accuracy and /cases is plain on the visible page", () => {
   const method = read("../src/components/op/screens/method-page.tsx");
   const stages = read("../src/lib/method-inspector.ts");
-  const portal = read("../src/app/technical/developers/portal.tsx");
+  const portal = read("../src/app/technical/developers/dev-bar.tsx") + read("../src/app/technical/developers/mcp/setup.tsx");
   const examples = read("../src/app/technical/developers/examples.ts");
   const accuracy = read("../src/components/op/screens/accuracy-page.tsx");
   for (const [src, gone] of [
@@ -133,7 +133,7 @@ test("the jargon on /method, /developers, /accuracy and /cases is plain on the v
   ])
     assert.ok(!src.includes(gone), gone);
   // MCP keeps its name with a short gloss; ADK is spelled out once.
-  assert.match(portal, /label: "MCP server", subtext: "Tools your AI agent can call"/);
+  assert.match(portal, /title: "MCP server", line: "Connect your AI agent"/);
   assert.match(examples, /Google’s Agent Development Kit \(ADK\)/);
   // Schema field names moved behind a tooltip, not removed.
   assert.match(read("../src/components/op/method-architecture.tsx"), /<Term explain=\{`API field: \$\{field\}`\}>\{name\}<\/Term>/);
@@ -142,10 +142,8 @@ test("the jargon on /method, /developers, /accuracy and /cases is plain on the v
 
 test("phones: in-page controls left under 44 px get 44 px below 640 px only", () => {
   const src = (p) => read(`../src/${p}`);
-  assert.match(src("app/technical/developers/page.tsx"), /inline-flex min-h-10 max-sm:min-h-11 justify-self-end/);
-  assert.match(src("app/technical/developers/portal.tsx"), /const field = "min-h-10 max-sm:min-h-11 /);
-  assert.match(src("app/technical/developers/portal.tsx"), /block min-h-10 max-sm:min-h-11 w-full border-l-2/);
-  assert.match(src("app/technical/developers/portal.tsx"), /\$\{docLink\} max-sm:inline-flex max-sm:min-h-11 max-sm:items-center`\} href=\{`\$\{repo\}\/blob\/main\/docs\/api\/SECURITY\.md`\}/);
+  // Developers (#1068): one 44 px rule for its controls below 640 px.
+  assert.match(src("app/technical/developers/dev.css"), /@media \(max-width: 639px\) \{[^@]*\.dev-nav > a, \.dev-ddb, \.dev-btn, \.dev-tabs button, \.dev-li/);
   const accuracy = src("components/op/screens/accuracy-page.tsx");
   assert.match(accuracy, /<ButtonLink href="#misses" onClick=\{openFailures\} className="max-sm:min-h-11">/);
   assert.match(accuracy, /<ButtonLink href="\/technical\/method" variant="ghost" className="max-sm:min-h-11">/);

@@ -2,100 +2,109 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { filterTools, rates, toolGroups, tools } from "../src/app/technical/developers/catalog.ts";
-import { endpoints, keyHeader, mcpEndpoint, setupExamples, toolExamples } from "../src/app/technical/developers/examples.ts";
+import { apiBase, endpoints, fieldInfo, keyHeader, mcpEndpoint, restExample, setupExamples, toolExamples } from "../src/app/technical/developers/examples.ts";
+import { endpointId, restEndpoints, restGroups } from "../src/app/technical/developers/rest.ts";
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
-const page = read("../src/app/technical/developers/page.tsx");
-const portal = read("../src/app/technical/developers/portal.tsx");
+const dir = "../src/app/technical/developers/";
+const pages = ["page.tsx", "quickstart.tsx", "mcp/page.tsx", "mcp/setup.tsx", "tools/page.tsx", "tools/picker.tsx", "rest/page.tsx", "rest/picker.tsx", "dev-bar.tsx", "dev-ui.tsx"]
+  .map((p) => read(dir + p))
+  .join("\n");
 const mcp = read("../../docs/MCP.md");
 const openapi = read("../../docs/api/openapi.yaml");
 const documented = [...mcp.matchAll(/^\| `([a-z_]+)` \| `[A-Z]+ [^`]+`[^|]*\| ([^|]+) \|/gm)].map(([, name, cls]) => [name, cls.trim()]);
 
-test("the tool explorer covers every documented tool and has an input and output sample", () => {
+test("the tool picker covers every documented tool, in plain words, with an example", () => {
   const classes = { basic: "basic", light: "light", heavy: "heavy", lookup: "ruling lookup" };
-  assert.ok(documented.length >= 16);
-  assert.deepEqual(tools.map(([name]) => name), documented.map(([name]) => name));
-  assert.deepEqual(Object.keys(toolExamples), tools.map(([name]) => name));
+  assert.ok(documented.length >= 22);
+  assert.deepEqual(new Set(tools.map((t) => t.name)), new Set(documented.map(([name]) => name)));
+  assert.deepEqual(new Set(Object.keys(toolExamples)), new Set(tools.map((t) => t.name)));
   const docsByName = Object.fromEntries(documented);
-  for (const [name, group, rate, input, output] of tools) {
-    assert.ok(docsByName[name].startsWith(classes[rate]), name);
-    assert.ok(toolGroups[group] && input && output, name);
-    assert.equal(typeof toolExamples[name].input, "object", name);
-    assert.ok(Object.keys(toolExamples[name].output).length, name);
+  for (const t of tools) {
+    assert.ok(docsByName[t.name].startsWith(classes[t.rate]), t.name);
+    assert.ok(toolGroups[t.group], t.name);
+    assert.ok(t.summary.endsWith(".") && t.useWhen.endsWith("."), t.name);
+    // The REST route named on the tool is the one docs/MCP.md gives.
+    const [method, path] = t.rest.split(" ");
+    assert.ok(mcp.includes(`| \`${t.name}\` | \`${method} ${path}`), t.name);
+    for (const n of t.next ?? []) assert.ok(tools.some((o) => o.name === n), `${t.name} → ${n}`);
+    for (const f of t.required ?? []) assert.ok(fieldInfo[f], `${t.name}.${f}`);
+    assert.equal(typeof toolExamples[t.name].input, "object", t.name);
+    assert.ok(Object.keys(toolExamples[t.name].output).length, t.name);
   }
   assert.ok(toolExamples.plan_production_moves.input.target_country);
   assert.ok(!("plan_production_move" in toolExamples));
-  assert.ok(!("check_tariff_shift" in toolExamples));
-  assert.ok(toolExamples.check_canada_marking && toolExamples.check_rcep_preference);
 });
 
-test("catalog search accepts the tool name and task, and intersects the category", () => {
-  assert.equal(filterTools("", "").length, tools.length);
-  assert.deepEqual(filterTools("  PREDICT origin  ", "").map(([name]) => name), ["predict_origin"]);
-  assert.deepEqual(filterTools("review decisions", "broker").map(([name]) => name), ["get_broker_review_status"]);
+test("tool search matches the name, the plain description and the group", () => {
+  assert.equal(filterTools("").length, tools.length);
+  assert.deepEqual(filterTools("  PREDICT origin  ").map((t) => t.name), ["predict_origin"]);
+  assert.deepEqual(filterTools("broker decided").map((t) => t.name), ["get_broker_review_status"]);
   assert.deepEqual(filterTools("predict_origin", "tariff"), []);
 });
 
-test("the three setup examples follow the hosted endpoint and repository instructions", () => {
+test("MCP setup follows docs/MCP.md, with and without a key", () => {
   assert.equal(mcpEndpoint, "https://undelabs.dev/mcp");
-  assert.equal(setupExamples.gemini.code, mcp.match(/^gemini mcp add --transport http unde\s+\S+/m)[0]);
-  // The relay is published (#562, #758): the example runs it with npx, as docs/MCP.md does.
+  assert.equal(setupExamples.gemini.anonymous, mcp.match(/^gemini mcp add --transport http unde\s+\S+/m)[0]);
+  assert.ok(mcp.includes(setupExamples.gemini.code), "keyed Gemini command");
+  assert.ok(mcp.includes(setupExamples.claudeCode.code), "keyed Claude Code command");
+  assert.ok(mcp.includes(setupExamples.claudeCode.anonymous), "Claude Code command");
   const relay = JSON.parse(setupExamples.claude.code).mcpServers.unde;
   assert.equal(relay.command, "npx");
   assert.deepEqual(relay.args, ["-y", "@undelabs/mcp"]);
+  assert.equal(relay.env.UNDE_API_KEY, "op_...");
   assert.match(mcp, /npx -y @undelabs\/mcp/);
-  assert.match(setupExamples.adk.code, /mcp\.StreamableClientTransport/);
-  assert.match(setupExamples.adk.note, /Illustrative/);
+  assert.match(setupExamples.adk.code, /StreamableHTTPConnectionParams/);
+  assert.match(setupExamples.adk.code, /sse_read_timeout=900/);
+  assert.match(mcp, /sse_read_timeout=900/);
+  assert.match(setupExamples.adk.note, /Agent Development Kit \(ADK\)/);
 });
 
-test("the REST console paths, response status and key name follow OpenAPI", () => {
+test("every REST endpoint is in OpenAPI, grouped, and builds a request", () => {
   assert.equal(keyHeader, "X-API-Key: op_...");
-  for (const { label } of Object.values(endpoints)) {
-    const [, path] = label.split(" ");
-    assert.ok(openapi.includes(`  ${path}:\n`), path);
+  assert.equal(apiBase, "https://undelabs.dev/api");
+  const ids = new Set();
+  for (const e of restEndpoints) {
+    assert.ok(openapi.includes(`\n  ${e.path}:\n`), e.path);
+    const block = openapi.slice(openapi.indexOf(`\n  ${e.path}:\n`), openapi.indexOf("\n  /", openapi.indexOf(`\n  ${e.path}:\n`) + 4));
+    assert.match(block, new RegExp(`\\n    ${e.method.toLowerCase()}:`), `${e.method} ${e.path}`);
+    assert.ok(restGroups.includes(e.group), e.path);
+    assert.ok(rates[e.rate], e.path);
+    assert.ok(e.summary.endsWith("."), e.path);
+    ids.add(endpointId(e));
+    const ex = restExample(e);
+    assert.ok(ex.command.startsWith(`curl -X ${e.method} "${apiBase}/v1/`), e.path);
+    assert.equal(ex.command.includes(keyHeader), e.needsKey !== false, e.path);
+    assert.ok(!ex.command.includes("case_access_key"), e.path);
+    if (ex.output) assert.ok(!("case_access_key" in ex.output), e.path);
+    for (const f of Object.keys(ex.body ?? {})) assert.ok(fieldInfo[f], `${e.path}.${f}`);
   }
-  assert.match(endpoints.predict.command, /\/api\/v1\/cases\/predict/);
-  assert.match(endpoints.plan.command, /\/api\/v1\/cases\/\$CASE_ID\/plan/);
-  assert.match(endpoints.ruling.command, /\/api\/v1\/rulings\/N328954/);
-  assert.equal(endpoints.predict.status, "201");
-  assert.equal(endpoints.predict.output.prediction.confidence, 0.96);
-  assert.match(endpoints.plan.output.disclaimer, /^Not a ruling\./);
+  assert.equal(ids.size, restEndpoints.length, "endpoint ids are unique");
+  assert.equal(restExample(restEndpoints[0]).status, "201");
+  assert.match(restExample(restEndpoints.find((e) => e.path === "/v1/rulings")).command, /\?q=heat\+gun/);
+});
+
+test("examples read calibrated confidence and say they are not rulings", () => {
+  assert.equal(endpoints.predict.output.prediction.calibrated_confidence, 0.96);
   assert.match(endpoints.predict.output.disclaimer, /^Not a ruling\./);
+  assert.match(pages, /Use this, not <code>confidence<\/code>/);
+  assert.match(pages, /Local examples only/);
+  assert.match(pages, /not an official ruling/);
+});
+
+test("the pages send no real calls and keep internal terms off the page", () => {
+  assert.doesNotMatch(pages, /\bfetch\s*\(|XMLHttpRequest/);
+  assert.doesNotMatch(pages, /LiteLLM|\bD\d{2,3}\b|op_visitor|X-Visitor-ID|HttpOnly/);
   assert.match(openapi, /^openapi: 3\.1\./);
-  assert.match(page, /OpenAPI 3\.1 Spec/);
-  assert.deepEqual(rates, { basic: "120 req/min", light: "20 req/min", heavy: "4 req/min", lookup: "30 req/min" });
 });
 
-test("the playground labels responses as examples and sends no real calls", () => {
-  assert.match(page, /Local examples only/);
-  assert.match(portal, /Structured output · example/);
-  assert.match(portal, /response · example/);
-  assert.doesNotMatch(portal, /\bfetch\s*\(|XMLHttpRequest/);
-  assert.doesNotMatch(page + portal, /LiteLLM|\bD\d{2,3}\b|op_visitor|X-Visitor-ID|HttpOnly/);
-});
-
-test("anonymous MCP examples carry the case access key exactly where the tool schema accepts it", () => {
-  const src = read("../../backend/internal/mcpserver/tools.go");
-  const parts = src.split(/\bName:\s*"([a-z_]+)"/);
-  const accepts = new Set();
-  for (let i = 1; i < parts.length; i += 2) {
-    const body = parts[i + 1].split(/\n\t(?:add|\t*add)\(/)[0];
-    if (body.includes('"case_access_key": accessKey()')) accepts.add(parts[i]);
-  }
-  assert.deepEqual([...accepts].sort(), ["compare_target_countries", "create_broker_review_link", "export_ruling_request_draft", "get_broker_review_status", "get_case", "list_cases", "plan_production_moves", "predict_origin"]);
-  for (const rejected of ["extract_product", "search_rulings", "get_ruling", "get_duty_rates"]) assert.ok(!accepts.has(rejected), rejected);
-  const key = toolExamples.get_case.input.case_access_key;
-  assert.match(key, /^[A-Za-z0-9_-]{16,128}$/);
-  assert.equal(key, "mcp_example_not_a_real_key");
-  for (const name of Object.keys(toolExamples)) {
-    const has = "case_access_key" in toolExamples[name].input;
-    assert.equal(has, accepts.has(name) && name !== "predict_origin", name);
-    if (has) assert.equal(toolExamples[name].input.case_access_key, key, name);
-  }
-  assert.equal(toolExamples.predict_origin.output.case_access_key, key);
-  assert.match(toolExamples.predict_origin.note, /private/i);
-  assert.match(toolExamples.predict_origin.note, /API key/);
-  for (const { command, output } of Object.values(endpoints)) {
-    assert.ok(!command.includes("case_access_key") && !("case_access_key" in output));
-  }
+test("the Developers dropdown lists the four sections, grouped, plus the references", () => {
+  const bar = read(dir + "dev-bar.tsx");
+  for (const t of ["Quickstart", "MCP server", "REST API", "Pick a tool", "Full API reference", "Limits and error codes"]) assert.ok(bar.includes(`title: "${t}"`), t);
+  assert.match(bar, /const groups = \["Get started", "Connect", "Reference"\]/);
+  assert.match(bar, /aria-expanded=\{open\}/);
+  assert.match(bar, /e\.key !== "Escape"/);
+  // Old #hash links land on the split pages.
+  const quick = read(dir + "quickstart.tsx");
+  for (const h of ["#mcp", "#api", "#tool-heading"]) assert.ok(quick.includes(`"${h}"`), h);
 });

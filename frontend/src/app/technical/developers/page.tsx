@@ -1,38 +1,71 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { AppBar, Main } from "@/components/op/chrome";
 import { copy } from "@/lib/copy";
-import { DevelopersPortal } from "./portal";
+import { OldHashRedirect, QuickRequest } from "./quickstart";
+import { CodeBlock, Legend } from "./dev-ui";
 
-export const metadata: Metadata = { title: "API and MCP" };
+export const metadata: Metadata = { title: "Developers: Quickstart" };
+
+const answer = `{ "prediction": {
+    "origin_country": "China",
+    "calibrated_confidence": 0.96,
+    "cited_rulings": ["N328954"] },
+  "disclaimer": "Not a ruling. …" }`;
 
 export default function Page() {
-  const repo = copy.landing.repo;
-
   return (
     <>
-      <AppBar active="api" />
-      <Main className="flex flex-col gap-5 sm:gap-7">
-        <header className="grid items-start gap-3 border-b border-line pb-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-8 sm:pb-5">
-          <h1 className="max-w-[34ch] text-2xl font-medium leading-[1.08] tracking-[-0.05em] sm:text-4xl lg:text-5xl">
-            Connect UndeLabs to your agent or software
-          </h1>
-          <a
-            href={`${repo}/blob/main/docs/api/openapi.yaml`}
-            className="inline-flex min-h-10 max-sm:min-h-11 justify-self-end items-center gap-2 rounded-sm border border-edge bg-sheet px-3 text-xs text-ok hover:bg-ok-wash sm:px-4 sm:text-sm"
-          >
-            OpenAPI 3.1 Spec <span aria-hidden="true">↗</span>
-          </a>
-          <p className="duo text-xs text-dim sm:col-span-2">Local examples only. Predictions are not rulings.</p>
-          <p className="duo text-xs text-dim sm:col-span-2">
-            {copy.developers.keyLead}{" "}
-            <Link href="/settings" className="text-ok underline underline-offset-2">
-              {copy.developers.keyLink}
-            </Link>
+      <OldHashRedirect />
+      <div className="dev-head">
+        <p className="dev-eyebrow">Quickstart</p>
+        <h1>Your first answer</h1>
+        <p className="dev-sub">
+          UndeLabs tells you the country customs will most likely call your product’s origin. Get a key, send one request, read four fields.
+        </p>
+      </div>
+      <div className="dev-quick">
+        <section className="dev-card" aria-labelledby="qs-key">
+          <h2 id="qs-key">Get an API key</h2>
+          <p className="dev-fine">
+            Sign in, open <b>Settings</b>, then <b>API keys</b>. Each key can make 200 requests a day.
           </p>
-        </header>
-        <DevelopersPortal repo={repo} />
-      </Main>
+          <div className="dev-key">
+            <span>Shown once. Copy it now.</span>
+            <span className="m" aria-hidden="true">op_7f3c2e…b81a91e</span>
+          </div>
+          <p className="dev-fine">
+            {copy.developers.keyLead}{" "}
+            <Link href="/settings">{copy.developers.keyLink}</Link>
+          </p>
+        </section>
+        <section className="dev-card" aria-labelledby="qs-send">
+          <h2 id="qs-send">Send one request</h2>
+          <p className="dev-fine">Use MCP if you work with an AI agent. Use REST if you write your own code.</p>
+          <QuickRequest />
+        </section>
+        <section className="dev-card" aria-labelledby="qs-read">
+          <h2 id="qs-read">Read the answer</h2>
+          <p className="dev-fine">You get back a case. These four fields are all you need to start.</p>
+          <CodeBlock
+            label="Response · example"
+            value={answer}
+            json
+            copy={false}
+            marks={{ 1: 1, 2: 2, 3: 3, 4: 4 }}
+          />
+          <Legend
+            items={[
+              "The likely origin.",
+              <span key="sure">How sure, from 0 to 1. Use this, not <code>confidence</code>.</span>,
+              "Past official decisions the answer is based on.",
+              "Always show this to your users.",
+            ]}
+          />
+        </section>
+      </div>
+      <p className="dev-fine">
+        Call from your server or a terminal, not from a web page: browsers block calls to our API from other sites. Local examples only. The answer is a likely result, not an official ruling.
+      </p>
     </>
   );
 }
