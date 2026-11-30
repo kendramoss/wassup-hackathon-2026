@@ -268,3 +268,48 @@ func Expected() [][]string {
 	}
 	return out
 }
+
+// Table is one printed table: a header row, the rows under it and the x
+// position of each column.
+type Table struct {
+	Header Row
+	Rows   []Row
+	ColX   []float64
+}
+
+// TablePDF returns a one-page text PDF with a title line and the tables below
+// it, each at its own column positions. An empty cell prints nothing, as a
+// blank cell does on paper.
+func TablePDF(title string, tables []Table, size float64) []byte {
+	var c strings.Builder
+	text := func(x, y float64, s string) {
+		fmt.Fprintf(&c, "BT /F1 %.1f Tf %.1f %.1f Td (%s) Tj ET\n", size, x, y, esc(s))
+	}
+	y := 750.0
+	text(40, y, title)
+	y -= 36
+	for _, tb := range tables {
+		for i, h := range tb.Header {
+			text(tb.ColX[i], y, h)
+		}
+		y -= 24
+		for _, r := range tb.Rows {
+			for i, v := range r {
+				if v != "" {
+					text(tb.ColX[i], y, v)
+				}
+			}
+			y -= 24
+		}
+		y -= 28
+	}
+	content := c.String()
+	objs := []string{
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+		fmt.Sprintf("<< /Length %d >>\nstream\n%sendstream", len(content), content),
+		"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+	}
+	return assemble(objs, false)
+}

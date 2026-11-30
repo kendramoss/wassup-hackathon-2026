@@ -11,6 +11,7 @@ import (
 	"unicode"
 
 	"github.com/xuri/excelize/v2"
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/bom"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/media"
@@ -32,7 +33,7 @@ func isSheet(in media.Info) bool { return in.MIMEType == XLSXMIME || in.MIMEType
 // ranges and "L<row>: cell | cell" lines with original row numbers, "(blank)"
 // for an empty cell. A cell that could be mistaken for structure (it holds
 // "|", a quote, a backslash, a control character, edge spaces or a marker
-// word) is written as a quoted Go string, so cell content can never start a
+// word, or any character a compatibility fold would change) is written as a quoted Go string, so cell content can never start a
 // line or add a column. The sheet title is a scoped caption for the privacy
 // compiler to sanitize like any other visible text.
 func prepareSheets(ctx context.Context, sheets []bom.Sheet, file int) (media.Prepared, error) {
@@ -95,7 +96,7 @@ func encodeCell(c string) string {
 	if c == "" {
 		return "(blank)"
 	}
-	if c == "(blank)" || c == "[unclear]" || strings.TrimSpace(c) != c || strings.ContainsAny(c, `|"\`) || strings.Contains(c, "===") {
+	if c == "(blank)" || c == "[unclear]" || strings.TrimSpace(c) != c || strings.ContainsAny(c, `|"\`) || strings.Contains(c, "===") || norm.NFKC.String(c) != c {
 		return strconv.Quote(c)
 	}
 	for _, r := range c {

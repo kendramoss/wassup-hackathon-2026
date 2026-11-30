@@ -16,6 +16,14 @@ import (
 type normText struct {
 	text       string
 	start, end []int
+	// fixed holds source ranges that are dialect structure (line prefixes,
+	// separators, quote marks, line ends). A detected span never replaces them.
+	fixed []atomSpan
+	// sheet is the row structure of spreadsheet blocks, parsed from the
+	// source before any normalisation; sheetArea is where those blocks sit in
+	// text.
+	sheet     []sheetLine
+	sheetArea []atomSpan
 }
 
 var (

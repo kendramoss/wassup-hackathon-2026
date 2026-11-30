@@ -203,7 +203,7 @@ func (d *Detector) Detect(ctx context.Context, text string, inv *Inventory) (Det
 	if len(text) > d.MaxBytes {
 		return Detection{}, ErrInputTooLarge
 	}
-	n := normalize(text)
+	n := normalizeSource(text)
 	t := n.text
 
 	var tokens, atoms, rulingLabels []atomSpan
@@ -286,7 +286,8 @@ func (d *Detector) Detect(ctx context.Context, text string, inv *Inventory) (Det
 	found = append(found, labelledRoles(t)...)
 	found = append(found, csvRoles(t)...)
 	found = append(found, htmlRoles(t)...)
-	found = append(found, ocrRoles(t)...)
+	found = append(found, ocrRoles(maskSheets(t, n.sheetArea))...)
+	found = append(found, sheetRoles(n)...)
 	for _, m := range reTitled.FindAllStringIndex(t, -1) {
 		add(m[0], m[1], ClassPerson)
 	}
@@ -387,8 +388,10 @@ func (d *Detector) Detect(ctx context.Context, text string, inv *Inventory) (Det
 	var out []Span
 	for _, f := range kept {
 		a, b := n.source(f.s, f.e)
-		if a < b {
-			out = append(out, Span{Start: a, End: b, Class: f.class})
+		for _, piece := range subtractFixed(a, b, n.fixed) {
+			if piece.s < piece.e {
+				out = append(out, Span{Start: piece.s, End: piece.e, Class: f.class})
+			}
 		}
 	}
 	out = Merge(out)

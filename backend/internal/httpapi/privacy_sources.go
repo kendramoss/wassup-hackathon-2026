@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -55,16 +56,23 @@ func (a *api) uploadSource(w http.ResponseWriter, r *http.Request) {
 	}
 	var value map[string]any
 	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/") {
-		files, name, family, err := readMedia(w, r)
-		if err != nil {
-			a.fail(w, r, err)
-			return
-		}
+		files, name, family, err := readSourceFiles(w, r)
 		defer func() {
 			for _, f := range files {
 				clear(f.Data)
 			}
 		}()
+		switch {
+		case errors.Is(err, errMediaTooLarge):
+			writeError(w, http.StatusRequestEntityTooLarge, "invalid_input", err.Error(), nil)
+			return
+		case errors.Is(err, errMediaType):
+			writeError(w, http.StatusUnsupportedMediaType, "invalid_input", err.Error(), nil)
+			return
+		case err != nil:
+			a.fail(w, r, err)
+			return
+		}
 		preparer, ok := a.d.MediaExtractor.(interface {
 			PrepareMedia(context.Context, []extract.File) (media.Prepared, error)
 		})

@@ -32,7 +32,50 @@ func partyRole(label string) (Class, bool) {
 		"soldto", "shipto", "billto", "notifyparty", "importerofrecord":
 		return ClassCompany, true
 	}
-	return "", false
+	return compoundPartyRole(label)
+}
+
+// compoundFiller is the closed set of ordinary column words that may stand
+// beside a party word in one label ("Process Supplier", "Item / Vendor"): a
+// printed table whose layout merged two neighbouring columns reads this way.
+// Words that mean an origin never qualify, so "Supplier Country" is not a
+// party column.
+var compoundFiller = func() map[string]bool {
+	m := map[string]bool{"name": true}
+	for k := range columnLabels {
+		if !strings.Contains(k, " ") {
+			m[k] = true
+		}
+	}
+	for _, w := range []string{"origin", "country", "coo", "made", "in", "source", "edition", "hts", "hs", "tariff", "duty", "rate"} {
+		delete(m, w)
+	}
+	return m
+}()
+
+// compoundPartyRole reads a two or three word label made of exactly one kind
+// of party word and ordinary column words.
+func compoundPartyRole(label string) (Class, bool) {
+	key := strings.ToLower(strings.Trim(label, " \t\r\n\"'"))
+	words := strings.FieldsFunc(key, func(r rune) bool { return r == ' ' || r == '_' || r == '-' || r == '/' || r == '\t' })
+	if len(words) < 2 || len(words) > 3 {
+		return "", false
+	}
+	var cls Class
+	found := false
+	for _, w := range words {
+		if c, ok := partyRole(w); ok {
+			if found && c != cls {
+				return "", false
+			}
+			cls, found = c, true
+			continue
+		}
+		if !compoundFiller[w] {
+			return "", false
+		}
+	}
+	return cls, found
 }
 
 var reRoleTail = regexp.MustCompile(`(?i)([a-z][a-z _-]{0,48})["']?[ \t]*[:=][ \t\r\n]*["'(\[]?[ \t]*["']?[ \t]*$`)

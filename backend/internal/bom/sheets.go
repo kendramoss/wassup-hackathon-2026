@@ -208,11 +208,12 @@ func readCSVSheet(ctx context.Context, b []byte) ([]Sheet, error) {
 	}
 	cr := csv.NewReader(bytes.NewReader(b))
 	cr.FieldsPerRecord = -1
-	cr.TrimLeadingSpace = true
+	// Spaces before a field are data, not padding: a field written as
+	// `a, "b"` (a quote after a space) is malformed and refused, never altered.
 	var budget scanBudget
 	var rows [][]string
 	var nums []int
-	width, rowNo := 0, 0
+	width := 0
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -224,7 +225,10 @@ func readCSVSheet(ctx context.Context, b []byte) ([]Sheet, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%w: not a readable CSV file (check the quotes and separators)", ErrInvalid)
 		}
-		rowNo++
+		// The row number is the physical line the record starts on, as a
+		// spreadsheet would show it: blank lines count and a quoted field
+		// that spans lines moves the next record down.
+		rowNo, _ := cr.FieldPos(0)
 		if err := budget.row(min(len(cols), maxSheetCols)); err != nil {
 			return nil, err
 		}

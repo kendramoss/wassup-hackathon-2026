@@ -85,6 +85,18 @@ func (a *api) extractMedia(w http.ResponseWriter, r *http.Request) {
 // readMedia reads and checks the multipart body. Error messages name a file
 // by its position only, never by its name or content.
 func readMedia(w http.ResponseWriter, r *http.Request) (files []extract.File, name, family string, err error) {
+	return readUpload(w, r, false)
+}
+
+// readSourceFiles reads the multipart body of POST /v1/sources. It takes the
+// images and PDFs readMedia takes plus CSV and .xlsx files, each recognised by
+// its bytes (extract.CheckSource) and never by a name or declared type. The
+// legacy media routes keep readMedia and still refuse spreadsheets.
+func readSourceFiles(w http.ResponseWriter, r *http.Request) ([]extract.File, string, string, error) {
+	return readUpload(w, r, true)
+}
+
+func readUpload(w http.ResponseWriter, r *http.Request, sources bool) (files []extract.File, name, family string, err error) {
 	if !isMultipart(r) {
 		return nil, "", "", fmt.Errorf("%w: send multipart/form-data with one to %d \"file\" fields", errMediaType, media.MaxFiles)
 	}
@@ -144,7 +156,11 @@ func readMedia(w http.ResponseWriter, r *http.Request) (files []extract.File, na
 	// are bounded across all files together (#504).
 	budget := media.NewBudget()
 	for i := range files {
-		info, cerr := budget.Check(files[i].Data)
+		check := budget.Check
+		if sources {
+			check = func(b []byte) (media.Info, error) { return extract.CheckSource(budget, b) }
+		}
+		info, cerr := check(files[i].Data)
 		switch {
 		case errors.Is(cerr, media.ErrUnsupported):
 			return files, "", "", fmt.Errorf("%w: file %d: %v", errMediaType, i+1, cerr)

@@ -149,7 +149,7 @@ func TestReadSheetsCSV(t *testing.T) {
 	if err != nil || len(s) != 1 {
 		t.Fatalf("%v %v", s, err)
 	}
-	if !reflect.DeepEqual(s[0].RowNumbers, []int{1, 2, 3, 4}) || !reflect.DeepEqual(s[0].Columns, []int{1, 2, 3}) {
+	if !reflect.DeepEqual(s[0].RowNumbers, []int{1, 3, 4, 6}) || !reflect.DeepEqual(s[0].Columns, []int{1, 2, 3}) {
 		t.Fatalf("%v %v", s[0].RowNumbers, s[0].Columns)
 	}
 	if s[0].Rows[2][0] != "Motor, small" || s[0].Rows[2][2] != "multi\nline" || s[0].Rows[3][1] != "" || s[0].Rows[3][2] != "0" {
@@ -157,6 +157,18 @@ func TestReadSheetsCSV(t *testing.T) {
 	}
 	if s[0].Title != "" {
 		t.Fatal("csv has no title")
+	}
+}
+
+func TestReadSheetsCSVKeepsLeadingSpacesAndRefusesSpaceBeforeQuote(t *testing.T) {
+	s, err := ReadSheets(context.Background(), strings.NewReader("Part,Note\nMotor,  indented\n"))
+	if err != nil || s[0].Rows[1][1] != "  indented" {
+		t.Fatalf("leading spaces were altered: %v %v", err, s)
+	}
+	for _, in := range []string{"a, \"b,c\"\n", "a,\"unterminated\n", "a,b\"c\n"} {
+		if _, err := ReadSheets(context.Background(), strings.NewReader(in)); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%q: malformed CSV was accepted: %v", in, err)
+		}
 	}
 }
 

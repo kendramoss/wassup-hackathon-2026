@@ -15,7 +15,7 @@ export interface paths {
         put?: never;
         /**
          * Prepare an authenticated upload and return an opaque source reference
-         * @description Originals stay in the application. Local preparation and automatic minimization precede model processing. No model is called by this endpoint. A workspace API key can use a source uploaded in the same workspace; an opaque ID alone grants no access. References expire after 30 minutes.
+         * @description Originals stay in the application. Local preparation and automatic minimization precede model processing. No model is called by this endpoint. A workspace API key can use a source uploaded in the same workspace; an opaque ID alone grants no access. References expire after 30 minutes. A multipart upload takes one to four files, 8 MB together, recognised by their bytes and never by their names, as PNG, JPEG, WebP, PDF (10 pages in all, with sheets), CSV or a plain .xlsx workbook (a spreadsheet at most 5 MB). Only visible cells are read, as shown values; hidden sheets, rows and columns, formulas, comments, properties, links and macros are not, and macro-enabled workbooks are refused. The legacy extract-media route still takes only images and PDFs.
          */
         post: operations["uploadPrivateSource"];
         delete?: never;
@@ -5332,6 +5332,8 @@ export interface operations {
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
+            413: components["responses"]["Error"];
+            415: components["responses"]["Error"];
             422: components["responses"]["Error"];
             503: components["responses"]["Error"];
         };
