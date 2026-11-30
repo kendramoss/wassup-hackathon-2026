@@ -145,8 +145,8 @@ function GeminiTerminal() {
         </p>
       </div>
       <div className="judgePersonaPreviewFoot">
-        <Link href="/technical/developers#tool-heading">Explore MCP tools →</Link>
-        <Link href="/technical/developers#api">REST API →</Link>
+        <Link href="/technical/developers/tools">Explore MCP tools →</Link>
+        <Link href="/technical/developers/rest">REST API →</Link>
       </div>
     </article>
   );
@@ -228,7 +228,7 @@ export function JudgePersonas({
             actions: (
               <div className="judgePersonaActions">
                 <p>Connect your agent to UndeLabs with MCP or call the REST API.</p>
-                <Link href="/technical/developers#mcp">View integration docs →</Link>
+                <Link href="/technical/developers/mcp">View integration docs →</Link>
               </div>
             ),
             content: <GeminiTerminal />,

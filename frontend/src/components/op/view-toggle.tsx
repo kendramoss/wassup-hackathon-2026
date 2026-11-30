@@ -27,7 +27,9 @@ const tip = {
   technical: { title: "Technical view", body: "Tables, tariff codes and the past Customs decisions in full." },
 };
 
-export function ViewToggle({ view }: { view: "business" | "technical" }) {
+// `look` picks the corners: sharp for the technical bar, soft for the
+// business bar and the Developers pages, which use the business look (#1068).
+export function ViewToggle({ view, look }: { view: "business" | "technical"; look?: "sharp" | "soft" }) {
   const router = useRouter();
   const tipId = useId();
   const business = view === "business";
@@ -56,7 +58,7 @@ export function ViewToggle({ view }: { view: "business" | "technical" }) {
   );
 
   const onBusiness = target === "business";
-  const sharp = !business;
+  const sharp = look ? look === "sharp" : !business;
   const icon = (on: boolean) =>
     cx(
       "relative z-[1] flex h-8 w-10 items-center justify-center transition-colors duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] max-sm:h-10 max-sm:w-11",
