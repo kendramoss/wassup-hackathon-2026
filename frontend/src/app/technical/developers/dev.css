@@ -85,7 +85,7 @@
 .dev-key { margin-top: auto; border-radius: 12px; background: var(--ok-wash); padding: 16px; display: flex; flex-direction: column; gap: 8px; }
 .dev-key span:first-child { font-size: 13px; font-weight: 500; color: var(--ok); }
 .dev-key .m { font-size: 15px; background: var(--sheet); border-radius: 8px; padding: 8px 12px; }
-.dev-two { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 40px; align-items: start; }
+.dev-two { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 3fr); gap: 40px; align-items: start; }
 .dev-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .dev-tbl { display: flex; flex-direction: column; }
 .dev-tbl .r { display: grid; gap: 12px; align-items: start; padding: 10px 0; border-bottom: 1px solid rgba(19, 33, 58, 0.06); font-size: 14px; line-height: 20px; }
@@ -142,3 +142,6 @@
 @media (prefers-reduced-motion: reduce) {
   .dev *, .dev *::before, .dev *::after { transition: none !important; }
 }
+/* Quickstart: no empty band under the last line, so a screen that shows all
+   of it does not scroll (1 Dec). */
+.dev-main:has(> .dev-quick) { padding-bottom: 40px; }
