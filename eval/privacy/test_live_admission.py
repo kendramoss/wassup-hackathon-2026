@@ -50,6 +50,21 @@ class LiveAdmissionTests(unittest.TestCase):
   with self.assertRaises(ValueError):m._pricing(profile,m._metadata(expensive),sources,now='2026-11-30T00:00:00Z',ends_by='2026-12-01T12:00:00Z')
   broken=copy.deepcopy(meta);broken['gemini-3.8-flash']['input_usd_per_million']='0.000001'
   with self.assertRaises(ValueError):m._pricing(profile,broken,sources,now='2026-11-30T00:00:00Z',ends_by='2026-12-01T12:00:00Z')
+ def test_refreshed_litellm_source_accepts_only_the_new_reviewed_pin(self):
+  m=self.module();url='https://docs.litellm.ai/docs/providers/gemini'
+  current='2af6a1eb985f5ffba09addf3bb095352e9f4e0d891af62786d93af03b0eaf038'
+  previous=json.loads(OLD_DEV1_CONFIG)['public_sources']
+  sources=dict(m.REVIEWED_SOURCES);sources[url]=current
+  profile=json.loads((HERE/'live-profile.json').read_bytes());meta=m._metadata(self.metadata())
+  try:result=m._pricing(profile,meta,sources,now='2026-11-30T00:00:00Z',ends_by='2026-12-01T12:00:00Z')
+  except ValueError:self.fail('the newly reviewed exact LiteLLM source must be admitted')
+  for changed in (previous[url],'0'*64):
+   stale=dict(sources);stale[url]=changed
+   with self.assertRaises(ValueError):m._pricing(profile,meta,stale,now='2026-11-30T00:00:00Z',ends_by='2026-12-01T12:00:00Z')
+  self.assertNotIn(url,m.REVIEWED_MARKDOWN_URLS)
+  self.assertEqual({u:h for u,h in m.REVIEWED_SOURCES.items() if u!=url},{u:h for u,h in previous.items() if u!=url})
+  self.assertEqual(result['forecast']['simultaneous_holds']['max_in_flight_hold_usd'],'39.6401728')
+  self.assertIn('gateway_internal_retries_and_continuations_not_attested',result['contract_assumptions'])
  def test_billable_segment_replaces_capability_hold_without_quality_or_capability_change(self):
   m=self.module();meta=m._metadata(self.metadata());profile=json.loads((HERE/'live-profile.json').read_bytes())
   self.assertEqual(meta['gemini-4-argon']['max_output_tokens'],1048576)

@@ -30,7 +30,7 @@ REVIEWED_SOURCES={
  'https://aistudio.google.com/docs/models/gemini-3.8-flash':'586a8c17a6e5e8659b4f2bcd270fc171b17e283905963c687d7c1f402f2875f9',
  'https://aistudio.google.com/docs/thinking':'a964d5cf09c78e857929495388c4b425bfe1901f83f415b2c6239fd8130d2588',
  'https://aistudio.google.com/docs/long-decode':'a23174377b3034954a84f4af7be3fe930bb2a75b5da54e7c779b23462d8fbf8a',
- 'https://docs.litellm.ai/docs/providers/gemini':'2cea46beccc192ff5c93142b7076fa598f67dcd2b68c601c31583bc4b6db1691'}
+ 'https://docs.litellm.ai/docs/providers/gemini':'2af6a1eb985f5ffba09addf3bb095352e9f4e0d891af62786d93af03b0eaf038'}
 ERROR='privacy study: live admission refused'
 APPROVED_REFERENCE_CONTEXT_SHA256='474ec7548d8c2fe2ae9f9aa6053e6e40837ba37a04a5c76bb9dbe3cb364bce3d'
 _REFERENCE_PATH=re.compile(r'~?/[^\s`\"\x27<>]+')
