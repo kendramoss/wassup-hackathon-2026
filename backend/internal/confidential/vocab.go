@@ -173,9 +173,10 @@ func (w View) value(token string) (entry, bool) {
 // CheckTokens verifies that every token-shaped string in text belongs to this
 // view. Guards use it on model output and tool arguments: a token the view
 // does not know (forged, from another case version or tenant) fails with
-// ErrUnknownToken instead of being looked up anywhere else.
+// ErrUnknownToken instead of being looked up anywhere else. The same bounded
+// normalization as FindKnown prevents an escaped spelling hiding ownership.
 func (w View) CheckTokens(text string) error {
-	for _, tok := range TokenPattern.FindAllString(text, -1) {
+	for _, tok := range TokenPattern.FindAllString(normalize(text).text, -1) {
 		if !w.Has(tok) {
 			return ErrUnknownToken
 		}
@@ -186,7 +187,9 @@ func (w View) CheckTokens(text string) error {
 // FindKnown returns the spans of text (offsets into text, no values) that
 // spell a raw value this context tokenized, case-insensitively and across
 // escapes. A guard uses it to detect a raw original in model output or a tool
-// call without being able to read any original.
+// call without being able to read any original. Matches wholly inside an exact
+// context-owned token are protocol text, not raw originals; overlapping matches
+// and matches inside unknown or foreign tokens are never excluded.
 func (w View) FindKnown(text string) []Span {
 	if w.idx == nil {
 		return nil
@@ -199,6 +202,12 @@ func (w View) FindKnown(text string) []Span {
 		}
 	})
 	n := normalize(text)
+	var owned []atomSpan
+	for _, token := range TokenPattern.FindAllStringIndex(n.text, -1) {
+		if w.Has(n.text[token[0]:token[1]]) {
+			owned = append(owned, atomSpan{token[0], token[1]})
+		}
+	}
 	var spans []Span
 	for _, it := range w.idx.res {
 		for pos := 0; pos <= len(n.text); {
@@ -206,8 +215,11 @@ func (w View) FindKnown(text string) []Span {
 			if m == nil {
 				break
 			}
-			if a, b := n.source(pos+m[2], pos+m[3]); a < b {
-				spans = append(spans, Span{Start: a, End: b, Class: it.class})
+			start, end := pos+m[2], pos+m[3]
+			if !fullyInside(nspan{s: start, e: end}, owned) {
+				if a, b := n.source(start, end); a < b {
+					spans = append(spans, Span{Start: a, End: b, Class: it.class})
+				}
 			}
 			pos += m[3]
 		}

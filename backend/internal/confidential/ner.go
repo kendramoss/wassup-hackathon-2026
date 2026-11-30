@@ -218,15 +218,23 @@ type cell struct {
 // cells splits text on delimiters into trimmed cells of two to six words.
 func cells(text string) []cell {
 	var out []cell
+	for _, value := range delimitedCells(text) {
+		if nameShaped(value.text) {
+			out = append(out, value)
+		}
+	}
+	return out
+}
+
+func delimitedCells(text string) []cell {
+	var out []cell
 	start := 0
 	flush := func(end int) {
 		raw := text[start:end]
 		t := strings.TrimSpace(raw)
 		if t != "" {
 			off := start + strings.Index(raw, t)
-			if nameShaped(t) {
-				out = append(out, cell{text: t, start: off})
-			}
+			out = append(out, cell{text: t, start: off})
 		}
 	}
 	for i := 0; i < len(text); i++ {

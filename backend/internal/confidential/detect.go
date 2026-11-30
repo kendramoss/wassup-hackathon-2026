@@ -206,9 +206,12 @@ func (d *Detector) Detect(ctx context.Context, text string, inv *Inventory) (Det
 	n := normalize(text)
 	t := n.text
 
-	var tokens, atoms []atomSpan
+	var tokens, atoms, rulingLabels []atomSpan
 	for _, m := range reToken.FindAllStringIndex(t, -1) {
 		tokens = append(tokens, atomSpan{m[0], m[1]})
+	}
+	for _, m := range rePublicRulingLabel.FindAllStringIndex(t, -1) {
+		rulingLabels = append(rulingLabels, atomSpan{m[0], m[1]})
 	}
 	for _, re := range []*regexp.Regexp{reHTS, reCite, reEdit, reValue, reCAS, reCountries, reAgency} {
 		for _, m := range re.FindAllStringIndex(t, -1) {
@@ -354,6 +357,13 @@ func (d *Detector) Detect(ctx context.Context, text string, inv *Inventory) (Det
 		}
 	}
 	for _, f0 := range combineNER(found, strongSpans) {
+		if f0.ner && !overlapsAny(f0, strongSpans) && (technicalDescriptor(t[f0.s:f0.e]) || fullyInside(f0, rulingLabels)) {
+			_, party := partyRoleBefore(t, f0.s)
+			if !party && !reCueTail.MatchString(strings.TrimRight(t[:f0.s], " ")) {
+				stats.NERSuppressed++
+				continue
+			}
+		}
 		if f0.mixed && descriptorContext(t, f0.s, f0.e) {
 			stats.NERSuppressed++
 			continue

@@ -45,7 +45,10 @@ func partyRoleBefore(text string, start int) (Class, bool) {
 
 func labelledRoles(text string) []nspan {
 	var spans []nspan
-	for _, value := range cells(text) {
+	for _, value := range delimitedCells(text) {
+		if !nameShaped(value.text) && !declaredDescriptor(value.text) {
+			continue
+		}
 		if c, ok := partyRoleBefore(text, value.start); ok {
 			spans = append(spans, nspan{s: value.start, e: value.start + len(value.text), class: c, strong: true})
 		}
