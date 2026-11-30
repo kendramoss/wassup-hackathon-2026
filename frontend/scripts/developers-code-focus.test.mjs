@@ -12,7 +12,7 @@ test("every code block shares one labelled, wrapping, focusable block", () => {
   assert.match(blocks[0], /aria-label=\{label\}/);
   const css = read("dev.css");
   assert.match(css, /\.dev-code pre \{[^}]*white-space: pre-wrap; overflow-wrap: anywhere;/);
-  for (const p of ["quickstart.tsx", "mcp/setup.tsx", "tools/picker.tsx", "rest/picker.tsx", "page.tsx"]) {
+  for (const p of ["quickstart.tsx", "mcp/setup.tsx", "tools/picker.tsx", "rest/picker.tsx", "quickstart/page.tsx"]) {
     assert.doesNotMatch(read(p), /<pre\b/, p);
   }
 });
@@ -27,5 +27,8 @@ test("copy controls announce completion and the scrollable lists are keyboard re
 });
 
 test("phones get 44 px controls below 640 px", () => {
-  assert.match(read("dev.css"), /@media \(max-width: 639px\) \{[^@]*\.dev-nav > a, \.dev-ddb, \.dev-btn, \.dev-tabs button, \.dev-li, \.dev-code header button \{ min-height: 44px; \}/);
+  assert.match(read("dev.css"), /@media \(max-width: 639px\) \{[^@]*\.dev-btn, \.dev-tabs button, \.dev-li, \.dev-code header button \{ min-height: 44px; \}/);
+  // The top bar is the site's one bar now (site-bar.css).
+  const bar = readFileSync(new URL("../src/components/op/site-bar.css", import.meta.url), "utf8");
+  assert.match(bar, /@media \(max-width: 639px\) \{[^@]*\.site-nav > a, \.site-ddb, \.site-btn \{ min-height: 44px; \}/);
 });

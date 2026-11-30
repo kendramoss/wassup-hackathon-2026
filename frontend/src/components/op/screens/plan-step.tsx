@@ -69,13 +69,13 @@ export function NoPlanTemplate({ id, family }: { id: string; family?: string }) 
           <p className="eyebrow">{stepNo} · Plan</p>
           <h1 className="text-xl tracking-[-0.04em]">No plan template for this product yet</h1>
           <p className="duo max-w-[72ch] text-sm text-dim">
-            The plan search moves work between plants using a template of the product family&apos;s production steps. {family ? "This case's family has no template yet" : "This case has no product family"}, so
+            The plan search moves work between plants using a template of the product family&apos;s production steps. {family ? "This product's family has no template yet" : "This product has no product family"}, so
             the search can&apos;t run here. Draft a ruling request for a broker to review the origin instead.
           </p>
         </div>
         <NextSteps
           steps={[{ label: "Draft for the current setup", href: `/cases/${encodeURIComponent(id)}/draft` }]}
-          suggestions={[{ label: "Start a new case with a product family", href: `/cases/new?from=${encodeURIComponent(id)}` }]}
+          suggestions={[{ label: "Start a new check with a product family", href: `/cases/new?from=${encodeURIComponent(id)}` }]}
         />
       </Main>
       <Footer>
@@ -111,7 +111,7 @@ function NoPlanForRegime({ id, label }: { id: string; label: string }) {
         <p className="eyebrow">{stepNo} · Plan</p>
         <h1 className="text-xl tracking-[-0.04em]">No plan search for {label}</h1>
         <p className="duo max-w-[72ch] text-sm text-dim">
-          This case was decided under {label}. The plan search models moves under substantial transformation only, so it doesn&apos;t run here. A broker can review the origin from the
+          This product was decided under {label}. The plan search models moves under substantial transformation only, so it doesn&apos;t run here. A broker can review the origin from the
           draft.
         </p>
       </Main>
@@ -408,8 +408,8 @@ function PlanSearch({ id, c, setCase }: CaseCtx) {
             <h1 className="text-xl tracking-[-0.04em]">Plan a move</h1>
             <p className="duo max-w-[72ch] text-sm text-dim">
               {plants
-                ? "The plan search moves work between your plants. Every plant on this case is in the origin country, so there is nowhere to move to. Add a plant in another country."
-                : "The plan search moves work between your plants, so it needs parts and plants. This case was started from a pasted description. Turn the description into parts and plants on a new case; this one stays as it is."}
+                ? "The plan search moves work between your plants. Every plant on this check is in the origin country, so there is nowhere to move to. Add a plant in another country."
+                : "The plan search moves work between your plants, so it needs parts and plants. This check was started from a pasted description. Turn the description into parts and plants on a new check; this one stays as it is."}
             </p>
           </div>
           <NextSteps
@@ -1282,7 +1282,7 @@ function BacktestPanel({
         <a href={decisionHref("D84")} target="_blank" rel="noreferrer" className="text-ok underline underline-offset-2">
           why
         </a>
-        ). The check still reads only rulings from before the case date.
+        ). The check still reads only rulings from before the check date.
       </p>
       {source ? <p className="text-xs text-dim">Source: {source}</p> : null}
       {next ? (

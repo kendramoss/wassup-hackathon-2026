@@ -7,7 +7,7 @@ import { endpointId, restEndpoints, restGroups } from "../src/app/technical/deve
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 const dir = "../src/app/technical/developers/";
-const pages = ["page.tsx", "quickstart.tsx", "mcp/page.tsx", "mcp/setup.tsx", "tools/page.tsx", "tools/picker.tsx", "rest/page.tsx", "rest/picker.tsx", "dev-bar.tsx", "dev-ui.tsx"]
+const pages = ["quickstart/page.tsx", "quickstart.tsx", "mcp/page.tsx", "mcp/setup.tsx", "tools/page.tsx", "tools/picker.tsx", "rest/page.tsx", "rest/picker.tsx", "dev-bar.tsx", "dev-ui.tsx"]
   .map((p) => read(dir + p))
   .join("\n");
 const mcp = read("../../docs/MCP.md");
@@ -100,7 +100,7 @@ test("the pages send no real calls and keep internal terms off the page", () => 
 });
 
 test("the Developers dropdown lists the four sections, grouped, plus the references", () => {
-  const bar = read(dir + "dev-bar.tsx");
+  const bar = readFileSync(new URL("../src/components/op/site-bar.tsx", import.meta.url), "utf8");
   for (const t of ["Quickstart", "MCP server", "REST API", "Pick a tool", "Full API reference", "Limits and error codes"]) assert.ok(bar.includes(`title: "${t}"`), t);
   assert.match(bar, /const groups = \["Get started", "Connect", "Reference"\]/);
   assert.match(bar, /aria-expanded=\{open\}/);

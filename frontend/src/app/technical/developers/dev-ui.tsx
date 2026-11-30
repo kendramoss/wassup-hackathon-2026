@@ -133,3 +133,4 @@ export function marksFor(text: string, pairs: [string, number][]) {
   }
   return marks;
 }
+

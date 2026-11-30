@@ -306,7 +306,7 @@ export const isDailyLimit = (e: unknown): boolean => e instanceof ApiError && da
 
 // A long JSON call (compare, triage) cut by the hosting's request timeout: the
 // answer is a non-JSON 504, but the run may still finish and be saved.
-export const TIMEOUT_MESSAGE = "This is taking longer than the page can wait. The run may still finish: check Saved cases.";
+export const TIMEOUT_MESSAGE = "This is taking longer than the page can wait. The run may still finish: look in your saved checks.";
 
 async function readError(res: Response): Promise<ApiError> {
   let body: Partial<Omit<ApiErrorBody, "code">> & { code?: string; error?: string; details?: { retry_after_s?: number } } = {};
@@ -385,6 +385,40 @@ function noOps<B extends { economics?: Economics }>(body: B): B {
   return body.economics?.operations === undefined ? body : { ...body, economics: withoutOps(body.economics) };
 }
 
+// Loads for the example cards (#1079). Each key is fetched once per page
+// load, and at most `max` fetches run at a time, so the browser keeps
+// connections free for the page's flag images. A failed load is forgotten,
+// so the next caller tries again.
+export function onceLimited<T>(max: number) {
+  const seen = new Map<string, Promise<T>>();
+  const waiting: (() => void)[] = [];
+  let running = 0;
+  const next = () => {
+    if (running < max) waiting.shift()?.();
+  };
+  return (key: string, load: () => Promise<T>): Promise<T> => {
+    const had = seen.get(key);
+    if (had) return had;
+    const p = new Promise<T>((resolve, reject) => {
+      waiting.push(() => {
+        running++;
+        load().then(resolve, reject).finally(() => {
+          running--;
+          next();
+        });
+      });
+      next();
+    });
+    seen.set(key, p);
+    p.catch(() => {
+      if (seen.get(key) === p) seen.delete(key);
+    });
+    return p;
+  };
+}
+
+const exampleLoads = onceLimited<CaseResponse>(4);
+
 export const api = {
   // #786: a signed-out visitor under STRICT_AUTH gets the 401 as a 200 body
   // (lib/backend.ts), so the browser logs no failed request; it is raised
@@ -399,45 +433,57 @@ export const api = {
   // and names each demo's pinned case, and pinned cases open without
   // sign-in (#888). Without this the landing's demo button and /cases
   // showed only a sign-in wall.
-  publicDemoCases: async (): Promise<CaseSummary[]> => {
+  // onRows (#1079): called as each case arrives, in demo order, so the page
+  // can draw the cards that are ready instead of waiting for the slowest one.
+  publicDemoCases: async (onRows?: (rows: CaseSummary[]) => void): Promise<CaseSummary[]> => {
     const { demos } = await call<DemoList>("/demos");
+    const got: (CaseSummary | null | undefined)[] = [];
+    const ready = () => got.filter((r): r is CaseSummary => Boolean(r));
     const rows = await Promise.all(
       (demos ?? [])
         .filter((d) => d.pinned_case_id)
-        .map(async (d): Promise<CaseSummary | null> => {
-          try {
-            const c = (await call<CaseResponse>(`/cases/${enc(d.pinned_case_id!)}`)) as CaseResponse & {
-              prediction?: { origin_country?: string; confidence?: number; calibrated_confidence?: number };
-              triage?: { route?: CaseSummary["triage_route"] };
-              updated_at?: string;
-              step?: CaseSummary["step"];
-              scenarios?: unknown[];
-            };
-            return {
-              id: c.id ?? d.pinned_case_id!,
-              product_name: c.product?.name ?? d.title ?? "",
-              display_name: c.display_name ?? d.title ?? "",
-              date: c.date ?? "",
-              predicted_origin: c.prediction?.origin_country ?? null,
-              triage_route: c.triage?.route ?? null,
-              confidence: c.prediction?.confidence ?? null,
-              calibrated_confidence: c.prediction?.calibrated_confidence ?? null,
-              step: c.step ?? "origin",
-              updated_at: c.updated_at ?? "",
-              watch_status: null,
-              scenario_count: c.scenarios?.length ?? 0,
-              pinned: true,
-              demo_id: d.id,
-              can_write: false,
-            };
-          } catch {
-            return null;
-          }
+        .map(async (d, i): Promise<CaseSummary | null> => {
+          const row = await (async (): Promise<CaseSummary | null> => {
+            try {
+              const c = (await api.exampleCase(d.pinned_case_id!)) as CaseResponse & {
+                prediction?: { origin_country?: string; confidence?: number; calibrated_confidence?: number };
+                triage?: { route?: CaseSummary["triage_route"] };
+                updated_at?: string;
+                step?: CaseSummary["step"];
+                scenarios?: unknown[];
+              };
+              return {
+                id: c.id ?? d.pinned_case_id!,
+                product_name: c.product?.name ?? d.title ?? "",
+                display_name: c.display_name ?? d.title ?? "",
+                date: c.date ?? "",
+                predicted_origin: c.prediction?.origin_country ?? null,
+                triage_route: c.triage?.route ?? null,
+                confidence: c.prediction?.confidence ?? null,
+                calibrated_confidence: c.prediction?.calibrated_confidence ?? null,
+                step: c.step ?? "origin",
+                updated_at: c.updated_at ?? "",
+                watch_status: null,
+                scenario_count: c.scenarios?.length ?? 0,
+                pinned: true,
+                demo_id: d.id,
+                can_write: false,
+              };
+            } catch {
+              return null;
+            }
+          })();
+          got[i] = row;
+          onRows?.(ready());
+          return row;
         }),
     );
     return rows.filter((r): r is CaseSummary => r !== null);
   },
   getCase: (id: string) => call<CaseResponse>(`/cases/${enc(id)}`),
+  // An example's case for the Cases page: fetched once per page load and at
+  // most four at a time, shared by the list and the cards (#1079).
+  exampleCase: (id: string) => exampleLoads(id, () => call<CaseResponse>(`/cases/${enc(id)}`)),
   predict: (body: PredictRequest) => post<CaseResponse>("/cases/predict", wireRequest(body)),
   uploadSource: (body: PredictRequest) => post<S["UploadedSource"]>("/sources", wireRequest(body)),
   // Original files (form fields "file" 1-4 times, "name", "family") to an

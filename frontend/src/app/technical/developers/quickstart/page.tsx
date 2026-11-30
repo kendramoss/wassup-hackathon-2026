@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { copy } from "@/lib/copy";
-import { OldHashRedirect, QuickRequest } from "./quickstart";
-import { CodeBlock, Legend } from "./dev-ui";
+import { OldHashRedirect, QuickRequest } from "../quickstart";
+import { CodeBlock, Legend } from "../dev-ui";
 
 export const metadata: Metadata = { title: "Developers: Quickstart" };
 
@@ -17,17 +17,14 @@ export default function Page() {
     <>
       <OldHashRedirect />
       <div className="dev-head">
-        <p className="dev-eyebrow">Quickstart</p>
-        <h1>Your first answer</h1>
-        <p className="dev-sub">
-          UndeLabs tells you the country customs will most likely call your product’s origin. Get a key, send one request, read four fields.
-        </p>
+        <h1>UndeLabs in your own code</h1>
+        <p className="dev-sub">Create an API key, send one request and get the answer.</p>
       </div>
       <div className="dev-quick">
         <section className="dev-card" aria-labelledby="qs-key">
           <h2 id="qs-key">Get an API key</h2>
           <p className="dev-fine">
-            Sign in, open <b>Settings</b>, then <b>API keys</b>. Each key can make 200 requests a day.
+            Sign in with the button at the top right. Then click it again, open <b>Settings</b> and go to <b>API keys</b>. Each key can make 200 requests a day.
           </p>
           <div className="dev-key">
             <span>Shown once. Copy it now.</span>

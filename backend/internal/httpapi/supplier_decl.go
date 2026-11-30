@@ -254,7 +254,7 @@ func (a *api) createSupplierRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if c.Pinned { // a public demo is not shared out, even by the admin token
-		writeError(w, http.StatusForbidden, "forbidden", "this is a pinned demo case; start a new case to ask a supplier", nil)
+		writeError(w, http.StatusForbidden, "forbidden", "this is an example; start a new check to ask a supplier", nil)
 		return
 	}
 	var in declRequestBody
@@ -335,7 +335,7 @@ func (a *api) createSupplierRequest(w http.ResponseWriter, r *http.Request) {
 		a.declFull(w)
 		return
 	case errors.Is(err, errDeclPinned):
-		writeError(w, http.StatusForbidden, "forbidden", "this is a pinned demo case; start a new case to ask a supplier", nil)
+		writeError(w, http.StatusForbidden, "forbidden", "this is an example; start a new check to ask a supplier", nil)
 		return
 	case errors.Is(err, errDeclStale):
 		writeError(w, http.StatusConflict, "conflict", "the parts list changed while the request was made; reload and ask again", nil)

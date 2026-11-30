@@ -1,8 +1,10 @@
 import type { Metadata, Viewport } from "next";
+import { Instrument_Sans } from "next/font/google";
 import localFont from "next/font/local";
 import { SkipLink } from "@/components/op/skip-link";
 import { copy } from "@/lib/copy";
 import "./globals.css";
+import "@/components/op/site-bar.css";
 
 // Paper Mono (SIL OFL 1.1, fonts/PaperMono-OFL.txt), bundled.
 const paperMono = localFont({
@@ -15,6 +17,9 @@ const paperMono = localFont({
     { path: "./fonts/PaperMono-SemiBold.woff2", weight: "600", style: "normal" },
   ],
 });
+
+// Instrument Sans, the business look's face, for the one top bar on every page.
+const instrument = Instrument_Sans({ subsets: ["latin"], variable: "--font-instrument", display: "swap" });
 
 export const metadata: Metadata = {
   title: { default: copy.name, template: `%s · ${copy.name}` },
@@ -30,7 +35,7 @@ export const viewport: Viewport = { themeColor: "#edf2f9", colorScheme: "light" 
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${paperMono.variable} h-full antialiased`}>
+    <html lang="en" className={`${paperMono.variable} ${instrument.variable} h-full antialiased`}>
       <body className="flex min-h-full flex-col">
         <SkipLink />
         {children}

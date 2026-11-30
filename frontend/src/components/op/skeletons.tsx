@@ -29,23 +29,33 @@ function Status({ label }: { label: string }) {
 
 // The demo cards on /cases: same grid as the real list.
 export function CasesSkeleton() {
-  const widths = ["70%", "55%", "80%", "62%", "74%", "50%", "66%", "58%"];
+  // The same rounded cards as the examples (cases.css): name, line under it,
+  // country, status, past decision, plan (30 Nov: no sharp blueprint boxes).
+  const widths = ["58%", "46%", "64%", "52%", "60%", "44%", "56%", "50%"];
+  const bar = cx(block, "rounded-[6px]");
   return (
-    <section className="mt-8" aria-busy="true" aria-label="Cases, loading">
-      <span className={cx(block, "mb-3 h-3 w-24")} />
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4" aria-hidden="true">
+    <section className="cs-sec" aria-busy="true" aria-label="Examples, loading">
+      <span className={cx(bar, "h-3 w-72")} />
+      <div className="cs-grid" aria-hidden="true">
         {widths.map((w, i) => (
-          <div key={i} className="flex h-[168px] flex-col gap-3 border border-edge bg-sheet p-4 shadow-btn">
-            <span className={cx(block, "h-3.5")} style={{ width: w }} />
-            <span className={cx(block, "h-2.5 w-2/5")} />
-            <span className="mt-auto flex gap-2">
-              <span className={cx(block, "h-[22px] w-[72px]")} />
-              <span className={cx(block, "h-[22px] w-[52px]")} />
+          <div key={i} className="cs-card" style={{ minHeight: 280 }}>
+            <span className="flex flex-col gap-2">
+              <span className={cx(bar, "h-4")} style={{ width: w }} />
+              <span className={cx(bar, "h-3 w-3/4")} />
+            </span>
+            <span className="flex items-center gap-2.5">
+              <span className={cx(bar, "h-5 w-7")} />
+              <span className={cx(bar, "h-7 w-28")} />
+            </span>
+            <span className={cx(block, "h-[26px] w-36 rounded-full")} />
+            <span className={cx(bar, "h-3 w-4/5")} />
+            <span className="mt-auto border-t border-[rgba(19,33,58,0.08)] pt-3">
+              <span className={cx(bar, "h-3 w-1/2")} />
             </span>
           </div>
         ))}
       </div>
-      <Status label="Loading cases…" />
+      <Status label="Loading examples…" />
     </section>
   );
 }
@@ -53,7 +63,7 @@ export function CasesSkeleton() {
 // A case page (origin and the other tabs) while the case loads.
 export function CaseSkeleton() {
   return (
-    <div className="flex max-w-[1020px] flex-col gap-5" aria-busy="true" aria-label="The case, loading">
+    <div className="flex max-w-[1020px] flex-col gap-5" aria-busy="true" aria-label="The check, loading">
       <div className="flex flex-col gap-4 border border-edge bg-sheet p-6 shadow-btn" aria-hidden="true">
         <span className="text-[12px] text-dim">Likely origin</span>
         <span className="block h-11 w-60 shadow-[inset_0_0_0_2px_#dfe7f2]" />
@@ -77,7 +87,7 @@ export function CaseSkeleton() {
           </span>
         ))}
       </div>
-      <Status label="Loading the case…" />
+      <Status label="Loading the check…" />
     </div>
   );
 }

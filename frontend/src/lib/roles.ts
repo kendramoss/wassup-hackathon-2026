@@ -16,9 +16,9 @@ export function roleNoun(r: WorkspaceRole): string {
 }
 
 export function roleSummary(r: WorkspaceRole): string {
-  if (r === "admin") return "You can change cases and manage members and their roles.";
-  if (r === "editor") return "You can read and change the workspace's cases.";
-  return "You can read the workspace's cases and preview exports. Changing them needs editor access.";
+  if (r === "admin") return "You can change checks and manage members and their roles.";
+  if (r === "editor") return "You can read and change the workspace's checks.";
+  return "You can read the workspace's checks and preview exports. Changing them needs editor access.";
 }
 
 // Creating a case from a workspace role. A user with no workspace (null) keeps

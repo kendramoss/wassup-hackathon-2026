@@ -61,10 +61,10 @@ export const MAX_ACTIVE_KEYS = 20;
 // the key is made; there is no admin key. A key from before roles has none and
 // reaches only its own cases.
 export const KEY_ROLES: readonly KeyRole[] = ["viewer", "editor"];
-export const keyRoleLabel = (r: string | undefined) => (r === "editor" ? "Editor" : r === "viewer" ? "Viewer" : "Own cases only");
+export const keyRoleLabel = (r: string | undefined) => (r === "editor" ? "Editor" : r === "viewer" ? "Viewer" : "Own checks only");
 export const keyRoleHelp: Record<KeyRole, string> = {
-  viewer: "Reads the workspace's cases.",
-  editor: "Reads, creates and changes the workspace's cases.",
+  viewer: "Reads the workspace's checks.",
+  editor: "Reads, creates and changes the workspace's checks.",
 };
 export const activeKeys = (keys: ApiKey[]) => keys.filter((k) => !k.disabled);
 
@@ -95,7 +95,7 @@ export function retentionProblem(caseDays: string, auditDays: string, lim: Limit
   if (!Number.isInteger(c) || !Number.isInteger(a) || c < 0 || a < 0) return "Use whole numbers. 0 keeps the default.";
   const cmin = lim?.min_case_days ?? 7;
   const cmax = lim?.max_case_days ?? 3650;
-  if (c !== 0 && (c < cmin || c > cmax)) return `Case days: 0, or ${cmin} to ${cmax}.`;
+  if (c !== 0 && (c < cmin || c > cmax)) return `Check days: 0, or ${cmin} to ${cmax}.`;
   const amin = lim?.min_audit_days ?? 7;
   if (a !== 0 && a < amin) return `Audit days: 0, or ${amin} or more.`;
   if (a !== 0 && lim?.max_audit_days !== undefined && a > lim.max_audit_days) return `Audit days: 0, or ${amin} to ${lim.max_audit_days}.`;
@@ -139,12 +139,12 @@ export const actorLabel = (k: string) => ACTOR_LABEL[k] ?? k;
 // The closed set of audit actions in plain words. An unknown one is shown as
 // the server sent it.
 export const ACTION_LABEL: Record<string, string> = {
-  "case.create": "Case created",
-  "case.update": "Case changed",
-  "case.export": "Case exported",
-  "case.delete": "Case deleted",
-  "case.pin": "Case pinned",
-  "case.read": "Case read",
+  "case.create": "Check created",
+  "case.update": "Check changed",
+  "case.export": "Check exported",
+  "case.delete": "Check deleted",
+  "case.pin": "Check pinned",
+  "case.read": "Check read",
   "workspace.create": "Workspace created",
   "workspace.invite": "Member invited",
   "workspace.join": "Member joined",

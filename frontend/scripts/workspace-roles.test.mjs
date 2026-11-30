@@ -193,7 +193,7 @@ test("remove needs a confirmation, then sends DELETE and re-reads", async () => 
   await app.start();
   await app.click("Remove");
   assert.equal(app.calls.filter((c) => c.method === "DELETE").length, 0, "first click only asks");
-  assert.match(app.text(), /lose access to every case in the workspace/);
+  assert.match(app.text(), /lose access to every check in the workspace/);
   await app.click("Remove member");
   assert.equal(app.calls.filter((c) => c.method === "DELETE").length, 1);
   assert.equal(lastCall(app, "DELETE").body, undefined);
@@ -307,8 +307,8 @@ test("api client: a refused write (403 forbidden) raises ACCESS_STALE; a refused
 test("ErrorBox: strict 401 shows sign-in required with the demos link and no retry; a role 403 is not the demo note", () => {
   const strict = text(html(ErrorBox, { error: new ApiError("sign in or use an API key", 401, "unauthenticated", false), onRetry: () => {} }));
   assert.match(strict, /Sign-in required/);
-  assert.match(strict, /demos stay open/);
-  assert.match(strict, /Open a demo case/);
+  assert.match(strict, /examples stay open/);
+  assert.match(strict, /Open an example/);
   assert.doesNotMatch(strict, /Try again/, "no retry for a visitor with no sign-in");
   const viewer = text(html(ErrorBox, { error: new ApiError("your role in this workspace does not allow this; ask a workspace admin for editor access", 403, "forbidden", false), onRetry: () => {} }));
   assert.match(viewer, /role in this workspace is viewer/);
@@ -316,7 +316,7 @@ test("ErrorBox: strict 401 shows sign-in required with the demos link and no ret
   assert.doesNotMatch(viewer, /pinned demo/);
   const demo = text(html(ErrorBox, { error: new ApiError("this is a pinned demo case; start a new case to change it", 403, "forbidden", false) }));
   assert.match(demo, /pinned demo case/);
-  assert.match(demo, /Start a new case from this demo/);
+  assert.match(demo, /Start a new check from this example/);
 });
 
 test("roles helpers: create is closed to viewers only; messages per status", () => {

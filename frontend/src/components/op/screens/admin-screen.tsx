@@ -420,7 +420,7 @@ export function RetentionSection({ ws, initial }: { ws: string; initial: { case_
       <PanelHead>{text.retention}</PanelHead>
       <form onSubmit={submit} className="flex flex-wrap items-end gap-2.5">
         <label className="flex flex-col gap-1.5 text-[12.5px]">
-          Delete cases after (days)
+          Delete checks after (days)
           <input className={`${field} w-40`} inputMode="numeric" value={caseDays} onChange={(e) => setCaseDays(e.target.value)} />
         </label>
         <label className="flex flex-col gap-1.5 text-[12.5px]">
@@ -906,8 +906,8 @@ export function AdminScreen() {
               {text.retry}
             </Button>
           )}
-          <Link href="/cases" className="inline-flex min-h-10 items-center text-sm text-ok underline underline-offset-2">
-            Back to cases
+          <Link href="/examples" className="inline-flex min-h-10 items-center text-sm text-ok underline underline-offset-2">
+            Back to examples and checks
           </Link>
         </div>
       </Panel>

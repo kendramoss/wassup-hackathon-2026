@@ -21,44 +21,18 @@
 /* Links inside text are underlined, so they do not rely on colour alone. */
 .dev-main :is(p, span, li, div.r) > a:not(.dev-btn):not(.dev-pill):not(.foot) { text-decoration: underline; text-underline-offset: 2px; }
 
-/* Top bar */
-.dev-bar { position: relative; z-index: 30; box-sizing: border-box; min-height: 67px; display: flex; align-items: center; gap: 40px; padding: 0 40px; border-bottom: 1px solid var(--hair); background: var(--paper); }
-.dev-logo { display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 600; color: var(--ink) !important; text-decoration: none; }
-.dev-nav { display: flex; align-items: center; gap: 24px; font-size: 14px; font-weight: 500; }
-.dev-nav > a { white-space: nowrap; position: relative; display: inline-flex; align-items: center; height: 36px; padding: 0 10px; margin: 0 -10px; border-radius: 8px; color: var(--dim); text-decoration: none; transition: background-color 150ms var(--ease), color 150ms var(--ease), transform 100ms var(--ease); }
-.dev-nav > a:hover { background: var(--wash); color: var(--ink); }
-.dev-nav > a:active { background: var(--grid); color: var(--ink); transform: scale(0.97); }
-.dev-nav > a[aria-current] { color: var(--ink); }
-.dev-dd { position: relative; display: flex; align-items: center; }
-.dev-ddb { white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 10px; margin: 0 -10px; border: 0; border-radius: 8px 8px 0 0; background: transparent; font: inherit; color: var(--ink); cursor: pointer; box-shadow: inset 0 -2px 0 var(--ok); }
-.dev-ddb[aria-expanded="true"] { background: var(--sheet); }
-.dev-ddb svg { transition: transform 150ms var(--ease); }
-.dev-ddb[aria-expanded="true"] svg { transform: rotate(180deg); }
-.dev-menu { position: absolute; top: 46px; left: -24px; width: min(820px, calc(100vw - 32px)); box-sizing: border-box; padding: 12px; border-radius: 16px; background: var(--sheet); box-shadow: 0 16px 40px rgba(19, 33, 58, 0.16), inset 0 0 0 1px var(--hair); display: flex; flex-direction: column; font-weight: 400; }
-.dev-menu-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.dev-menu-col { display: flex; flex-direction: column; gap: 2px; }
-.dev-menu-h { margin: 6px 12px; font-size: 12.5px; color: var(--dim); }
-.dev-mi { display: flex; flex-direction: column; align-items: flex-start; text-align: left; gap: 2px; padding: 10px 12px; border-radius: 10px; color: var(--ink) !important; text-decoration: none; }
-.dev-mi:hover { background: var(--paper); }
-.dev-mi[aria-current] { background: var(--ok-wash); }
-.dev-mi .t { font-size: 15px; font-weight: 500; }
-.dev-mi[aria-current] .t { color: var(--ok); }
-.dev-mi .d { font-size: 13px; color: var(--dim); }
-.dev-menu-foot { margin-top: 10px; padding: 12px 12px 4px; border-top: 1px solid var(--hair); display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px; font-size: 13px; }
-.dev-menu-foot .k { display: inline-block; width: 40px; color: var(--dim); }
-.dev-bar-end { margin-left: auto; display: flex; align-items: center; gap: 16px; }
 .dev-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 36px; padding: 0 16px; border: 0; border-radius: 8px; font: 500 14px var(--font-instrument), system-ui, sans-serif; white-space: nowrap; text-decoration: none; cursor: pointer; transition: background-color 150ms var(--ease), transform 150ms var(--ease); }
 .dev-btn:active { transform: scale(0.98); }
 .dev-btn.ink { background: var(--ink); color: var(--sheet) !important; }
 .dev-btn.ink:hover { background: var(--body); }
 .dev-btn.ghost { background: var(--sheet); color: var(--ink) !important; box-shadow: inset 0 0 0 1px var(--hair-2); }
 
-.dev-narrow { display: none; }
 
 /* Page */
 .dev-main { box-sizing: border-box; width: 100%; max-width: 1440px; margin: 0 auto; padding: 40px 64px 80px; display: flex; flex-direction: column; gap: 24px; }
 .dev-head { display: flex; flex-direction: column; gap: 10px; max-width: 760px; }
-.dev-eyebrow { margin: 0; font-size: 14px; color: var(--dim); }
+/* A page whose description runs the full width of its content. */
+.dev-head.wide { max-width: none; }
 .dev h1 { margin: 0; font-size: clamp(32px, 3.4vw, 44px); line-height: 1.06; font-weight: 500; letter-spacing: -0.03em; }
 .dev-sub { margin: 0; font-size: 17px; line-height: 26px; color: var(--body); }
 .dev-sub code, .dev-card code, .dev-note code, .dev-fine code, .dev-legend code, .dev-tbl code, .dev-steps code { font-size: 0.88em; background: var(--wash); border-radius: 4px; padding: 1px 5px; color: var(--ink); }
@@ -132,6 +106,11 @@
 .dev-li:hover { background: var(--paper); }
 .dev-li[aria-pressed="true"] { background: var(--ok-wash); color: var(--ok); font-weight: 500; }
 .dev-li .p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dev-ep { flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px; padding: 7px 10px; }
+.dev-ep .t { font-size: 14px; font-weight: 500; }
+.dev-ep .f { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; font-weight: 400; color: var(--dim); }
+.dev-ep[aria-pressed="true"] .f { color: var(--ok); }
+.dev-det-head .dev-ep-f { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 0 0; font-size: 13px; color: var(--dim); }
 .dev-det { padding: 24px 28px; display: flex; flex-direction: column; gap: 20px; min-width: 0; }
 .dev-det-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 16px; }
 .dev-det-head .name { font-size: 24px; font-weight: 500; overflow-wrap: anywhere; }
@@ -144,17 +123,10 @@
 .dev-keyrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; font-size: 13px; color: var(--dim); }
 
 @media (max-width: 1100px) {
-  .dev-wide { display: none; }
-  .dev-narrow { display: inline; }
   .dev-quick { grid-template-columns: 1fr; }
   .dev-two, .dev-det-body { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 900px) {
-  .dev-bar { flex-wrap: wrap; gap: 8px 24px; padding: 12px 16px; }
-  .dev-nav { order: 3; width: 100%; gap: 20px; overflow-x: auto; padding: 0 10px; }
-  .dev-dd { position: static; }
-  .dev-menu { top: calc(100% + 4px); left: 16px; right: 16px; width: auto; max-height: 70dvh; overflow-y: auto; }
-  .dev-menu-cols { grid-template-columns: 1fr; }
   .dev-main { padding: 28px 16px 64px; }
   .dev-pick { grid-template-columns: minmax(0, 1fr); }
   .dev-list { position: static; max-height: 360px; }
@@ -162,11 +134,10 @@
   .dev-uses { grid-template-columns: 1fr; }
 }
 @media (max-width: 639px) {
-  .dev-bar-end { gap: 12px; }
   .dev-tbl .r.kv { grid-template-columns: minmax(0, 1fr) !important; gap: 4px; }
   .dev-tbl .r.f { grid-template-columns: minmax(0, 1fr) auto !important; gap: 4px 12px; }
   .dev-tbl .r.f > :nth-child(3) { grid-column: 1 / -1; }
-  .dev-nav > a, .dev-ddb, .dev-btn, .dev-tabs button, .dev-li, .dev-code header button { min-height: 44px; }
+  .dev-btn, .dev-tabs button, .dev-li, .dev-code header button { min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .dev *, .dev *::before, .dev *::after { transition: none !important; }

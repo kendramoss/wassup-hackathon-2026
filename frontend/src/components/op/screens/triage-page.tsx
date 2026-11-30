@@ -86,8 +86,8 @@ export function TriagePage() {
 
   return (
     <Main>
-      <Link href="/cases" className="text-[13px] text-ok hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">
-        ← Cases
+      <Link href="/examples" className="text-[13px] text-ok hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">
+        ← Examples
       </Link>
       <h1 className="mt-3 text-[28px] tracking-[-0.05em]">Triage a portfolio</h1>
 
@@ -98,7 +98,7 @@ export function TriagePage() {
       ) : (
         <>
           <p className="duo mt-1 max-w-[70ch] text-dim">
-            Up to {MAX} products at once. Each becomes a case with its likely origin.
+            Up to {MAX} products at once. Each becomes a check with its likely origin.
           </p>
 
           {file && (
@@ -134,7 +134,7 @@ export function TriagePage() {
               <span className="duo text-[13px] text-dim">
                 {tooMany
                   ? `This file has ${rows!.length} products; the limit is ${MAX}. Split it and triage each part.`
-                  : "About 15–45 s and $0.07 for five products · each becomes a case"}
+                  : "About 15–45 s and $0.07 for five products · each becomes a check"}
               </span>
             </div>
           )}
@@ -216,7 +216,7 @@ export function TriagePage() {
                 [
                   ["name", true, "What you call the product"],
                   ["facts", true, "Where parts are made and what happens where, as you would tell CBP"],
-                  ["date", false, "Case date (YYYY-MM-DD); defaults to today"],
+                  ["date", false, "Check date (YYYY-MM-DD); defaults to today"],
                 ] as const
               ).map(([c, req, what]) => (
                 <tr key={c} className="border-b border-line last:border-b-0">
@@ -383,7 +383,7 @@ function Results({ file, result, onAgain }: { file: File | null; result: BatchRe
                   <td className="whitespace-nowrap px-3.5 py-3 text-right">
                     {r.case_id && (
                       <Link href={`/cases/${encodeURIComponent(r.case_id)}/origin`} className="text-ok hover:underline">
-                        Open case →
+                        Open check →
                       </Link>
                     )}
                   </td>
@@ -401,7 +401,7 @@ function Results({ file, result, onAgain }: { file: File | null; result: BatchRe
         </Button>
         <span className="text-[13px] text-dim">
           All {total - failed} are saved on{" "}
-          <Link href="/cases" className="text-ok underline underline-offset-2">
+          <Link href="/examples" className="text-ok underline underline-offset-2">
             Cases
           </Link>
         </span>

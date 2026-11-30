@@ -2,103 +2,20 @@
 
 import Link from "next/link";
 import { useStepLabel } from "./demo-tour";
-import { ViewTransition, createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, ApiError, errorText, isDailyLimit, type CaseSummary } from "@/lib/api/client";
 import { copy } from "@/lib/copy";
 import { stepIndex } from "@/lib/format";
 import { ACTIONS_ON_TOP, ActionSlot, Portal, useActionSlot, useNextSlot } from "./action-bar";
-import { LogoMark } from "./logo";
 import { isDemoRefusal, isForbidden, isSigninRequired } from "@/lib/roles";
-import { SignIn, SignInRequired } from "./sign-in";
-import { Button, ButtonLink, Spinner, cx } from "./ui";
-import { ViewToggle } from "./view-toggle";
+import { SignInRequired } from "./sign-in";
+import { Button, Spinner, cx } from "./ui";
+import { SiteBar } from "./site-bar";
 
-// The active section is passed in rather than read from the URL, so the bar
-// prerenders in the static shell of dynamic routes. Cases lives at /cases;
-// the landing page (/) passes "none".
-export function AppBar({ active = "cases", sticky = false }: { active?: "cases" | "accuracy" | "method" | "api" | "none"; sticky?: boolean }) {
-  // The sections read as buttons, not loose text (18 Oct): one segmented
-  // group, the current one filled.
-  const item = (on: boolean) =>
-    // At 320 px the four links plus their padding overflow the viewport, so
-    // tighten only that narrowest band (#509). Phones (below 640 px) get
-    // 44 px tap heights (#685); wider screens keep 40 px.
-    cx("flex min-h-10 items-center rounded-[2px] px-3 transition-colors max-sm:min-h-11 max-[359px]:px-2 lg:px-5", on ? "bg-ink text-paper" : "text-ink hover:bg-wash");
-  return (
-    // From md up the bar is three columns, so the section buttons sit in the
-    // true middle on one row: logo and case breadcrumb left, actions right.
-    <header
-      className={cx(
-        "no-print flex min-h-14 flex-wrap items-center gap-x-5 gap-y-2 max-sm:gap-x-4 border-b border-line bg-paper px-4 py-2 sm:px-10 md:grid md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] md:gap-x-4 lg:gap-x-6",
-        sticky && "sticky top-0 z-30",
-      )}
-    >
-      {/* Below sm the logo takes what the actions leave and its name may wrap,
-          so the actions never drop to a row of their own and the view toggle
-          and account tile sit where the business bar has them (#864). */}
-      <div className="flex min-w-0 items-center gap-5 max-sm:flex-1 max-sm:basis-0">
-        {/* On the landing page a link to "/" doesn't navigate, so it scrolls
-            back to the top instead; elsewhere it goes home as usual. The path
-            is read on click, so the bar still prerenders. */}
-        <Link
-          href="/technical"
-          className="flex shrink-0 items-center gap-2.5 text-[19px] font-semibold tracking-[-0.03em] max-sm:min-h-11 max-sm:shrink max-sm:leading-tight"
-          onClick={(e) => {
-            if (window.location.pathname !== "/technical") return;
-            e.preventDefault();
-            const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
-            window.scrollTo({ top: 0, behavior: reduce ? "auto" : "smooth" });
-          }}
-        >
-          <LogoMark size={24} />
-          <span>
-            Unde<i className="not-italic text-brand">Labs</i>
-          </span>
-        </Link>
-        {/* Case screens portal their case menu here, as a breadcrumb (17 Oct). */}
-        {/* Hidden below lg, where the page heading names the case (#95). */}
-        <div data-case-crumb="" className="hidden min-w-0 items-center border-line empty:hidden lg:flex lg:border-l lg:pl-5" />
-      </div>
-      {/* Below md (phones) the buttons take their own centred row under the logo. */}
-      <nav
-        aria-label="Main"
-        className="order-3 flex w-full justify-center whitespace-nowrap text-[13px] max-[359px]:text-[12px] md:order-none md:w-auto lg:text-[15px]"
-      >
-        <div className="flex gap-1 rounded-[2px] border border-edge bg-sheet p-1 shadow-btn max-[359px]:gap-0.5 max-[359px]:p-0.5 sm:gap-1.5">
-          <Link href="/cases" aria-current={active === "cases" ? "page" : undefined} className={item(active === "cases")}>
-            {copy.nav.cases}
-          </Link>
-          <Link href="/technical/accuracy" aria-current={active === "accuracy" ? "page" : undefined} className={item(active === "accuracy")}>
-            {/* Below lg the short label, so four sections fit beside the logo (390 to 1023 px). */}
-            <span className="lg:hidden">{copy.nav.accuracyShort}</span>
-            <span className="hidden lg:inline">{copy.nav.accuracy}</span>
-          </Link>
-          <Link href="/technical/method" aria-current={active === "method" ? "page" : undefined} className={item(active === "method")}>
-            {copy.nav.method}
-          </Link>
-          <Link href="/technical/developers" aria-current={active === "api" ? "page" : undefined} className={item(active === "api")}>
-            {copy.nav.api}
-          </Link>
-        </div>
-      </nav>
-      {/* "Not a ruling" left the bar on 18 Oct (owner's call); it stays in
-          the landing footer, on the accuracy page and on the broker draft. */}
-      <div className="ml-auto flex min-w-0 items-center justify-end gap-4 md:ml-0">
-        <span className="flex shrink-0 items-center gap-4">
-          <ButtonLink href="/cases/new" className="min-h-9 py-1.5 max-sm:min-h-11" aria-label={copy.cases.newCase}>
-            <span className="lg:hidden" aria-hidden="true">+ New</span>
-            <span className="hidden lg:inline" aria-hidden="true">{copy.cases.newCase}</span>
-          </ButtonLink>
-          <ViewToggle view="technical" />
-          {/* The account square ends the bar: Google's G signed out, your initial signed in. */}
-          {/* Named in both bars so it holds still while the page crossfades. */}
-          <ViewTransition name="account-tile" share="bar-keep" default="none">
-            <SignIn />
-          </ViewTransition>
-        </span>
-      </div>
-    </header>
-  );
+// The site's one top bar (site-bar.tsx). Kept as AppBar so every page's
+// call stays the same; there is no view toggle any more.
+export function AppBar({ active, sticky = false }: { active?: "cases" | "accuracy" | "method" | "api" | "none"; sticky?: boolean }) {
+  return <SiteBar active={active} sticky={sticky} />;
 }
 
 export type CaseTab = "product" | "origin" | "scenarios" | "plan" | "draft" | "checks";
@@ -152,7 +69,7 @@ export function CaseTabs({
     <div className="no-print z-20 flex min-h-[60px] flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-paper px-4 py-2 text-[13px] sm:sticky sm:top-0 sm:px-10">
     {/* The steps wrap onto a second row on a phone instead of scrolling
         sideways, where "4 Draft for broker" was cut off (judge panel round 5). */}
-    <nav aria-label="Case" className="w-full sm:w-auto">
+    <nav aria-label="Check" className="w-full sm:w-auto">
       <ul className="flex flex-wrap items-center gap-1.5 whitespace-nowrap">
         {caseTabs(followUps, current).map((t) => {
           const on = t.key === current;
@@ -202,7 +119,7 @@ export function CaseTabs({
       )}
       <div className="ml-auto flex flex-wrap items-center gap-3">
         {onAsk && (
-          <button type="button" onClick={onAsk} aria-label="Ask about this case" className="inline-flex min-h-8 items-center rounded-[2px] border border-line bg-sheet px-3 py-1 text-dim hover:border-edge hover:text-ink">
+          <button type="button" onClick={onAsk} aria-label="Ask about this check" className="inline-flex min-h-8 items-center rounded-[2px] border border-line bg-sheet px-3 py-1 text-dim hover:border-edge hover:text-ink">
             Ask
           </button>
         )}
@@ -317,7 +234,7 @@ function CaseSwitcher({ caseId, title }: { caseId?: string; title: ReactNode }) 
     const name = b?.firstElementChild?.textContent?.trim();
     if (!b || !name) return;
     b.title = name;
-    b.setAttribute("aria-label", `${name}. Switch case`);
+    b.setAttribute("aria-label", `${name}. Switch check`);
   });
   useEffect(() => {
     if (!open || cases) return;
@@ -369,10 +286,10 @@ function CaseSwitcher({ caseId, title }: { caseId?: string; title: ReactNode }) 
                 </Link>
               </li>
             ))}
-            {cases === null && <li className="px-2 py-1.5 text-dim">Loading cases…</li>}
+            {cases === null && <li className="px-2 py-1.5 text-dim">Loading…</li>}
           </ul>
           <div className="mt-1 flex justify-between border-t border-line px-2 pt-2">
-            <Link href="/cases" className="text-ok">All cases</Link>
+            <Link href="/examples" className="text-ok">All examples and checks</Link>
             <Link href="/cases/new" className="text-ok">{copy.cases.newCase}</Link>
           </div>
         </div>
@@ -460,7 +377,7 @@ export function DemoNote({ title, message }: { title?: string | null; message?: 
     <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 border border-dashed border-guide bg-sheet px-4 py-3 text-[13px]">
       <span className="duo">{message ?? "Pinned demo: changes here aren't saved."}</span>
       <Link href={demoId ? `/cases/new?demo=${encodeURIComponent(demoId)}` : "/cases/new"} className="text-ok underline underline-offset-2">
-        Start a new case from this demo →
+        Start a new check from this example →
       </Link>
     </div>
   );
@@ -477,9 +394,9 @@ function DailyLimitNote({ e }: { e: ApiError }) {
     <div role="status" className="border border-dashed border-guide bg-sheet px-4 py-3 text-[13px]">
       <p className="duo font-medium text-ink">{key ? "Today's request quota for this API key is used up." : "Today's model budget for this network is used up."}</p>
       {e.message ? <p className="duo mt-1">{sentence(errorText(e.message))}</p> : null}
-      <p className="duo mt-1 text-dim">It resets after 00:00 UTC. Saved cases and demo cases still open.</p>
-      <Link href="/cases" className="mt-1 inline-block text-ok underline underline-offset-2">
-        Open a demo case →
+      <p className="duo mt-1 text-dim">It resets after 00:00 UTC. Saved checks and examples still open.</p>
+      <Link href="/examples" className="mt-1 inline-block text-ok underline underline-offset-2">
+        Open an example →
       </Link>
     </div>
   );
@@ -491,8 +408,8 @@ function TimeoutNote({ message }: { message: string }) {
   return (
     <div role="status" className="border border-dashed border-guide bg-sheet px-4 py-3 text-[13px]">
       <p className="duo">{message}</p>
-      <Link href="/cases" className="mt-1 inline-block text-ok underline underline-offset-2">
-        Open Saved cases →
+      <Link href="/examples" className="mt-1 inline-block text-ok underline underline-offset-2">
+        Open your saved checks →
       </Link>
     </div>
   );
@@ -525,8 +442,8 @@ export function ErrorBox({ error, onRetry, demoTitle, lead }: { error: unknown; 
     return (
       <div role="status" className="border border-dashed border-guide bg-sheet px-4 py-3 text-[13px]">
         <p className="duo">{e.message ? sentence(errorText(e.message)) : "Today's demo budget for model calls is used up."}</p>
-        <Link href="/cases" className="mt-1 inline-block text-ok underline underline-offset-2">
-          Open a demo case →
+        <Link href="/examples" className="mt-1 inline-block text-ok underline underline-offset-2">
+          Open an example →
         </Link>
       </div>
     );

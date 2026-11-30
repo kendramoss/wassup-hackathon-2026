@@ -37,6 +37,9 @@ import { html } from "./render-support.mjs";
 // #771 re-captured plan, planBelow, planNone, compare and scenarios once, on
 // purpose: the step tabs gain the optional "All checks" tab (one li, its link
 // and its "· optional" mark). No other markup changed.
+// 30 Nov re-captured once, on purpose: copy only, "case" is "check" where it
+// means a person's own check (Ask about this check, Part 102 checks). No other
+// markup changed.
 globalThis.window = new EventTarget();
 globalThis.document = Object.assign(new EventTarget(), { body: { style: {} }, activeElement: null });
 stubNavigation({ id: "c1", search: "target=Thailand" });

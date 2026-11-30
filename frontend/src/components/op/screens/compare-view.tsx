@@ -175,7 +175,7 @@ function Compare({ id, c, setCase }: CaseCtx) {
               title={c.display_name}
               message={
                 ranked
-                  ? "Pinned demo: its recorded comparison is shown. Start a new case to compare others."
+                  ? "Pinned demo: its recorded comparison is shown. Start a new check to compare others."
                   : "Pinned demo: comparisons here are not saved."
               }
             />

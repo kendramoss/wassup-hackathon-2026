@@ -3,7 +3,7 @@ import { Suspense } from "react";
 import { AppBar, PageLoading } from "@/components/op/chrome";
 import { CaseRedirect } from "@/components/op/screens/case-product";
 
-export const metadata: Metadata = { title: "Case" };
+export const metadata: Metadata = { title: "Check" };
 
 export default function Page() {
   return (

@@ -2,9 +2,12 @@ package httpapi
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/adcvd"
@@ -15,13 +18,33 @@ import (
 // adcvdMaxReads caps the model questions of one request.
 const adcvdMaxReads = 60
 
-// The case view runs the scope-first check on the first parts only, within a
-// time and a call budget; POST /v1/adcvd/check takes the rest (D959).
+// The case view runs the scope-first check on the first parts only;
+// POST /v1/adcvd/check takes the rest (D959). The check runs in the
+// background and a case read waits for it only briefly (#1077).
 const (
-	adcvdCaseParts  = 10
-	adcvdCaseCalls  = 60
-	adcvdCaseWithin = 30 * time.Second
+	adcvdCaseParts = 10
+	// adcvdCaseFills is how many cases are checked at once, so the check
+	// leaves model slots for predictions and plans.
+	adcvdCaseFills = 1
+	// adcvdCaseKeep is how many case answers are kept in memory.
+	adcvdCaseKeep = 512
 )
+
+// Variables so tests can shorten them.
+var (
+	// adcvdCaseWait is how long a case read waits for a check in progress.
+	adcvdCaseWait = 2500 * time.Millisecond
+	// adcvdCaseWithin is the time budget of one background check.
+	adcvdCaseWithin = 120 * time.Second
+	// adcvdCaseRetry is how long an answer with unread parts is served before
+	// the check runs again for them. Readings already made are kept by the
+	// scope reader, so each run only asks what is still missing.
+	adcvdCaseRetry = 30 * time.Second
+)
+
+// adcvdCasePending is the reason given for a part whose check is still
+// running in the background.
+const adcvdCasePending = "Still being checked. Open the case again in a minute, or check the part on its own."
 
 // adcvdCheck answers POST /v1/adcvd/check: which parts may be subject to an
 // active U.S. antidumping or countervailing duty order, from each part's HTS
@@ -88,8 +111,17 @@ func (a *api) adcvdCaseCheck(c store.Case, contexts ...context.Context) *adcvd.R
 }
 
 // adcvdCaseScopeFirst is the case view's scope-first check: the first parts
-// that give a name and an origin, within a time and a call budget. Answers
-// are cached in memory, so reading the case again asks the model nothing.
+// that give a name and an origin. The check runs in the background, one case
+// at a time, and its answer is kept in memory. Only the read that starts a
+// check waits for it, at most adcvdCaseWait, and not at all when the check
+// waits behind another case's. Otherwise a read gets the last answer, or
+// every part that needs a model reading marked as still being checked, and
+// the check goes on.
+//
+// A read that carries a privacy operation never shares the background cache
+// below: its answers are kept only in the scope-aware memo of that operation,
+// the check runs under the read's own context and waits at most adcvdCaseWait,
+// and any part not yet read is marked as still being checked.
 func (a *api) adcvdCaseScopeFirst(c store.Case, contexts ...context.Context) *adcvd.Result {
 	var in adcvd.Input
 	for _, comp := range c.Product.Components {
@@ -104,8 +136,179 @@ func (a *api) adcvdCaseScopeFirst(c store.Case, contexts ...context.Context) *ad
 	if len(in.Parts) == 0 {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(privacyContext(contexts), adcvdCaseWithin)
-	defer cancel()
-	res := a.d.ADCVD.CheckScopeFirstCtx(ctx, in, a.d.ADCVDScopeFirst, adcvdCaseCalls)
+	if ctx := privacyContext(contexts); privacyStateOf(ctx) != nil {
+		ctx, cancel := context.WithTimeout(ctx, adcvdCaseWait)
+		defer cancel()
+		res := caseScopeRun(ctx, a.d.ADCVD, a.d.ADCVDScopeFirst, in)
+		for i := range res.Parts {
+			if res.Parts[i].Status == adcvd.StatusNotChecked {
+				res.Parts[i].Reason = adcvdCasePending
+			}
+		}
+		return &res
+	}
+	res := caseScopeCacheOf(a.d.ADCVDScopeFirst).get(a.d.ADCVD, a.d.ADCVDScopeFirst, in)
 	return &res
+}
+
+// caseScope is one case's check: running until done is closed, then res.
+type caseScope struct {
+	// started is closed when the check takes its turn; a read does not wait
+	// for a check still waiting behind another case's.
+	started  chan struct{}
+	done     chan struct{}
+	res      adcvd.Result
+	complete bool
+	at       time.Time
+	// last is the previous run's answer, served while this one runs.
+	last *adcvd.Result
+}
+
+type caseScopeCache struct {
+	mu    sync.Mutex
+	m     map[string]*caseScope
+	fills chan struct{}
+}
+
+// caseScopeCaches holds one cache per scope reader, so the check's answers
+// live as long as the reader's own readings.
+var caseScopeCaches sync.Map
+
+func caseScopeCacheOf(sf *adcvd.ScopeFirst) *caseScopeCache {
+	if c, ok := caseScopeCaches.Load(sf); ok {
+		return c.(*caseScopeCache)
+	}
+	c, _ := caseScopeCaches.LoadOrStore(sf, &caseScopeCache{m: map[string]*caseScope{}, fills: make(chan struct{}, adcvdCaseFills)})
+	return c.(*caseScopeCache)
+}
+
+func caseScopeKey(in adcvd.Input) string {
+	h := sha256.New()
+	for _, p := range in.Parts {
+		fmt.Fprintf(h, "%s\x00%s\x00%s\x01", strings.TrimSpace(p.Name), strings.TrimSpace(p.HTS), strings.TrimSpace(p.Origin))
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+func (cc *caseScopeCache) get(t *adcvd.Table, sf *adcvd.ScopeFirst, in adcvd.Input) adcvd.Result {
+	key := caseScopeKey(in)
+	cc.mu.Lock()
+	e := cc.m[key]
+	fresh := false
+	if e != nil {
+		select {
+		case <-e.done:
+			if e.complete || time.Since(e.at) < adcvdCaseRetry {
+				cc.mu.Unlock()
+				return e.res
+			}
+			prev := e.res
+			e, fresh = cc.start(key, t, sf, in, &prev), true
+		default:
+		}
+	} else {
+		e, fresh = cc.start(key, t, sf, in, nil), true
+	}
+	cc.mu.Unlock()
+	if !fresh {
+		select {
+		case <-e.done:
+			return e.res
+		default:
+		}
+		if e.last != nil {
+			return *e.last
+		}
+		return caseScopePending(t, sf, in)
+	}
+	select {
+	case <-e.started:
+		timer := time.NewTimer(adcvdCaseWait)
+		defer timer.Stop()
+		select {
+		case <-e.done:
+			return e.res
+		case <-timer.C:
+		}
+	default:
+	}
+	if e.last != nil {
+		return *e.last
+	}
+	return caseScopePending(t, sf, in)
+}
+
+// start runs the check in the background; cc.mu is held.
+func (cc *caseScopeCache) start(key string, t *adcvd.Table, sf *adcvd.ScopeFirst, in adcvd.Input, last *adcvd.Result) *caseScope {
+	if len(cc.m) >= adcvdCaseKeep {
+		for k, old := range cc.m {
+			select {
+			case <-old.done:
+				delete(cc.m, k)
+			default:
+			}
+		}
+	}
+	e := &caseScope{started: make(chan struct{}), done: make(chan struct{}), last: last}
+	cc.m[key] = e
+	// Take a free turn now, so a read that starts the check can wait for it.
+	turn := false
+	select {
+	case cc.fills <- struct{}{}:
+		turn = true
+		close(e.started)
+	default:
+	}
+	go func() {
+		if !turn {
+			cc.fills <- struct{}{}
+			close(e.started)
+		}
+		defer func() { <-cc.fills }()
+		ctx, cancel := context.WithTimeout(context.Background(), adcvdCaseWithin)
+		defer cancel()
+		res := caseScopeRun(ctx, t, sf, in)
+		// A part left unread is checked again on a later read.
+		complete := true
+		for i := range res.Parts {
+			if res.Parts[i].Status == adcvd.StatusNotChecked {
+				complete = false
+				res.Parts[i].Reason = adcvdCasePending
+			}
+		}
+		cc.mu.Lock()
+		e.res, e.complete, e.at = res, complete, time.Now()
+		cc.mu.Unlock()
+		close(e.done)
+	}()
+	return e
+}
+
+// caseScopeRun checks the parts one after another, so one case never has
+// more than a part's readers waiting on the model while predictions and plans
+// need it too. Each part asks at most a screen and ScopeFirstK readings.
+func caseScopeRun(ctx context.Context, t *adcvd.Table, sf *adcvd.ScopeFirst, in adcvd.Input) adcvd.Result {
+	var res adcvd.Result
+	for i, p := range in.Parts {
+		one := t.CheckScopeFirstCtx(ctx, adcvd.Input{Parts: []adcvd.Part{p}}, sf, adcvd.ScopeFirstMaxCalls)
+		if i == 0 {
+			res = one
+			res.Parts = make([]adcvd.PartResult, 0, len(in.Parts))
+		}
+		res.Parts = append(res.Parts, one.Parts...)
+	}
+	return res
+}
+
+// caseScopePending is the answer while the check runs: with no model call
+// allowed, a part that needs no reading gets its answer and every other part
+// is marked as still being checked.
+func caseScopePending(t *adcvd.Table, sf *adcvd.ScopeFirst, in adcvd.Input) adcvd.Result {
+	res := t.CheckScopeFirstCtx(context.Background(), in, sf, 0)
+	for i := range res.Parts {
+		if res.Parts[i].Status == adcvd.StatusNotChecked {
+			res.Parts[i].Reason = adcvdCasePending
+		}
+	}
+	return res
 }
