@@ -30,6 +30,9 @@
 .site-ddb svg { transition: transform 150ms var(--ease); }
 .site-ddb[aria-expanded="true"] svg { transform: rotate(180deg); }
 .site-menu { position: absolute; top: 46px; left: -24px; width: min(520px, calc(100vw - 32px)); box-sizing: border-box; padding: 8px; border-radius: 12px; background: var(--sheet); box-shadow: 0 16px 40px rgba(19, 33, 58, 0.16), inset 0 0 0 1px var(--hair); display: flex; flex-direction: column; font-weight: 400; }
+/* Opens with a short ease-in (fade and a 4 px drop); closes at once (hidden). */
+.site-menu:not([hidden]) { animation: site-menu-in 180ms cubic-bezier(0.22, 1, 0.36, 1); }
+@keyframes site-menu-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
 .site-menu-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; }
 .site-menu-col { display: flex; flex-direction: column; gap: 2px; }
 .site-menu-h { margin: 4px 10px; font-size: 11px; color: var(--dim); }
@@ -67,4 +70,5 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .site-bar *, .site-bar *::before { transition: none !important; }
+  .site-menu:not([hidden]) { animation: none; }
 }
