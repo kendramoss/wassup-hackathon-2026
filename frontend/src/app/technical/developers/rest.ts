@@ -65,3 +65,11 @@ export const restEndpoints: Endpoint[] = [
 
 export const endpointId = (e: Pick<Endpoint, "method" | "path">) =>
   `${e.method.toLowerCase()}-${e.path.replace(/^\/v1\//, "").replace(/[{}]/g, "").replace(/[^a-z0-9]+/gi, "-")}`;
+
+/** The short name shown as the title, such as /predict or /watch. The full
+ *  path stays underneath. Keeps /cases/{id} whole so it never reads "/{id}". */
+export function shortPath(path: string) {
+  const p = path.replace(/^\/v1/, "");
+  const rest = p.replace(/^\/(cases(\/\{id\})?|products|rules)(?=\/)/, "").replace(/\/check$/, "");
+  return rest && rest !== "/{id}" ? rest : p;
+}
