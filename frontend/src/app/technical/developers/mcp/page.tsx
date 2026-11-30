@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { copy } from "@/lib/copy";
 import { McpSetup } from "./setup";
+import { Crumb } from "../dev-ui";
 
 export const metadata: Metadata = { title: "Developers: MCP server" };
 
@@ -11,7 +12,7 @@ export default function Page() {
   return (
     <>
       <div className="dev-head">
-        <p className="dev-eyebrow">MCP server</p>
+        <Crumb page="MCP server" />
         <h1>Connect your AI agent</h1>
         <p className="dev-sub">
           MCP is a standard way for AI agents to use outside tools. Add our server once, and your agent can use 22 UndeLabs tools by itself.

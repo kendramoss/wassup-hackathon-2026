@@ -59,7 +59,9 @@ const nextConfig: NextConfig = {
       { source: "/business", destination: "/", permanent: false },
       { source: "/accuracy", destination: "/technical/accuracy", permanent: false },
       { source: "/method", destination: "/technical/method", permanent: false },
-      { source: "/developers", destination: "/technical/developers", permanent: false },
+      { source: "/developers", destination: "/technical/developers/quickstart", permanent: false },
+      // Quickstart has its own address (30 Nov); the Developers root opens it.
+      { source: "/technical/developers", destination: "/technical/developers/quickstart", permanent: false },
       { source: "/examples/:path*", destination: "/technical/examples/:path*", permanent: false },
     ];
   },

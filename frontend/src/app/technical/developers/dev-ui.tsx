@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 // A dark code block. `marks` puts a numbered label beside a line (0-based
@@ -132,4 +133,16 @@ export function marksFor(text: string, pairs: [string, number][]) {
     if (at >= 0) marks[at] = n;
   }
   return marks;
+}
+
+// Where you are in Developers (30 Nov): "Developers / Quickstart", in place of
+// the small heading that named the page above its title.
+export function Crumb({ page }: { page: string }) {
+  return (
+    <nav aria-label="Breadcrumb" className="dev-crumb">
+      <Link href="/technical/developers/quickstart">Developers</Link>
+      <span aria-hidden="true">/</span>
+      <span aria-current="page">{page}</span>
+    </nav>
+  );
 }
