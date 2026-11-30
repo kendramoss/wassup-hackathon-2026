@@ -237,15 +237,7 @@ export function BusinessStory() {
           <Chapter i={2}>
             <Text n={3} title="Make all parts in Thailand" sub="Then it likely counts as made in Thailand. A similar product got this answer in a past official decision" />
             <Actions next="Next: the savings" />
-            <div className="biz-move">
-              <span className="biz-move-h">Today · from China</span>
-              <span className="biz-move-h" style={{ gridColumn: 3 }}>After · made in Thailand</span>
-              {parts3d.filter((p) => p.cn).map((p) => (
-                <MoveRow key={p.k} {...p} />
-              ))}
-              <p className="biz-move-note">Based on past official decision N345938. A likely answer, not an official decision</p>
-            </div>
-            <AfterGun />
+            <MoveAndGun />
           </Chapter>
 
           <Savings />
@@ -435,8 +427,27 @@ function Savings() {
   );
 }
 
-function AfterGun() {
+// Chapter 3: the parts list and the heat gun share one state. The column
+// that matches the gun shown is at full strength and the other is dimmed:
+// the red (China) gun lights "Today · from China", the Thailand gun "After".
+function MoveAndGun() {
   const [after, setAfter] = useState(true);
+  return (
+    <>
+      <div className={`biz-move ${after ? "show-th" : "show-cn"}`}>
+        <span className="biz-move-h was">Today · from China</span>
+        <span className="biz-move-h now" style={{ gridColumn: 3 }}>After · made in Thailand</span>
+        {parts3d.filter((p) => p.cn).map((p) => (
+          <MoveRow key={p.k} {...p} />
+        ))}
+        <p className="biz-move-note">Based on past official decision N345938. A likely answer, not an official decision</p>
+      </div>
+      <AfterGun after={after} setAfter={setAfter} />
+    </>
+  );
+}
+
+function AfterGun({ after, setAfter }: { after: boolean; setAfter: (f: (a: boolean) => boolean) => void }) {
   const flip = () => setAfter((a) => !a);
   return (
     <figure className="biz-after">
@@ -445,7 +456,6 @@ function AfterGun() {
       <figcaption aria-live="polite">
         <span className={`biz-stamp-th${after ? "" : " cn"}`}>{after ? "MADE IN THAILAND" : "MADE IN CHINA"}</span>
         <span className="biz-after-tax">import tax <span className={`mono${after ? "" : " cn"}`}>{after ? "≈16.7%" : "≈41.7%"}</span></span>
-        {after && <span className="biz-after-note"><span className="biz-tag th" role="img" aria-label="Thailand">TH</span>Housing was already in Thailand</span>}
       </figcaption>
     </figure>
   );
@@ -535,7 +545,7 @@ function MoveRow({ k, name }: { k: string; name: string }) {
         <span className="biz-tag cn" role="img" aria-label="China">CN</span>
       </div>
       <svg className="biz-move-arrow" width="40" height="14" viewBox="0 0 40 14" aria-hidden="true" fill="none" stroke="var(--ok)" strokeWidth="1.6"><path d="M2 7h34M30 2l6 5-6 5" /></svg>
-      <div className="biz-move-row">
+      <div className="biz-move-row now">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={`/biz/parts/${k}-th.png`} alt="" />
         <span>{name}<span className="sr-only">: moves from China to Thailand</span></span>

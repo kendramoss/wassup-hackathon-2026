@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { copy } from "@/lib/copy";
 import { OldHashRedirect, QuickRequest } from "../quickstart";
-import { Crumb, CodeBlock, Legend } from "../dev-ui";
+import { CodeBlock, Legend } from "../dev-ui";
 
 export const metadata: Metadata = { title: "Developers: Quickstart" };
 
@@ -17,7 +17,6 @@ export default function Page() {
     <>
       <OldHashRedirect />
       <div className="dev-head">
-        <Crumb page="Quickstart" />
         <h1>UndeLabs in your own code</h1>
         <p className="dev-sub">Create an API key, send one request and get the answer.</p>
       </div>
@@ -25,7 +24,7 @@ export default function Page() {
         <section className="dev-card" aria-labelledby="qs-key">
           <h2 id="qs-key">Get an API key</h2>
           <p className="dev-fine">
-            Sign in, open <b>Settings</b>, then <b>API keys</b>. Each key can make 200 requests a day.
+            Sign in with the button at the top right. Then click it again, open <b>Settings</b> and go to <b>API keys</b>. Each key can make 200 requests a day.
           </p>
           <div className="dev-key">
             <span>Shown once. Copy it now.</span>

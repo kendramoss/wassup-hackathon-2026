@@ -475,7 +475,10 @@
 .biz-move { position: absolute; left: var(--pad-l); top: 228px; width: 448px; display: grid; grid-template-columns: 196px 56px 196px; gap: 8px 0; align-items: center; }
 .biz-move-h { font-size: 13px; color: var(--dim); }
 .biz-move-row { display: flex; align-items: center; gap: 8px; height: 60px; padding: 0 10px; border-radius: 10px; background: var(--sheet); box-shadow: inset 0 0 0 1px #c9d7f3; font-size: 12px; }
-.biz-move-row.was { opacity: .55; box-shadow: inset 0 0 0 1px #f1c9c6; }
+.biz-move-row.was { box-shadow: inset 0 0 0 1px #f1c9c6; }
+/* The column that matches the heat gun shown is at full strength (30 Nov). */
+.biz-move-row, .biz-move-h { transition: opacity 250ms ease; }
+.biz-move.show-th .was, .biz-move.show-cn .now { opacity: .55; }
 .biz-move-row img { width: 44px; height: 44px; object-fit: contain; }
 .biz-move-row span:first-of-type { flex: 1; }
 .biz-move-arrow { justify-self: center; }
@@ -486,14 +489,12 @@
 .biz-after figcaption { position: absolute; left: 13px; top: 440px; width: 520px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; font-size: 14px; color: var(--dim); }
 .biz-after-tax .mono { font-size: 24px; color: var(--ok); }
 .biz-after-tax .mono.cn { color: var(--fail); }
-.biz-after-note { display: flex; align-items: center; gap: 6px; font-size: 12px; }
 .biz-gun3d.clickable .biz-gun3d-canvas { cursor: pointer; }
 .biz-gun3d.compact .biz-gun3d-label { padding: 4px 8px; font-size: 11px; line-height: 14px; display: flex; align-items: center; gap: 8px; }
 .biz-gun3d.compact .biz-gun3d-label b { display: inline; margin: 0; font-size: 11px; font-weight: 400; }
 .biz-gun3d.compact .biz-gun3d-label .where { display: none; }
 .biz-gun3d.compact .biz-gun3d-label .biz-tag { margin: 0; }
 .biz-after figcaption > * { white-space: nowrap; flex-shrink: 0; }
-.biz-after-note { flex-basis: 100%; }
 
 /* Content glides with the panel (canvas frames A1-A3): the layout switches
    at once, and the story starts where it was and moves to its new place on
