@@ -136,7 +136,7 @@ Each tool runs exactly one REST operation in-process, so it has that operation's
 |---|---|---|---|
 | `predict_origin` | `POST /v1/cases/predict` (`predictCase`) | light | writes a new case |
 | `extract_product` | `POST /v1/products/extract` (`extractProduct`) | light | read-only |
-| `extract_product_from_media` | `POST /v1/products/extract-media` (`extractProductFromMedia`) | light | read-only |
+| `extract_product_from_media` | `POST /v1/sources/{source}/extract` (`extractUploadedSource`) | light | read-only; takes an authenticated `source_id` |
 | `plan_production_moves` | `POST /v1/cases/{id}/plan` (`planCase`) | heavy | writes the case's plan |
 | `compare_target_countries` | `POST /v1/cases/{id}/compare-targets` (`compareTargets`) | heavy | writes the case's comparison |
 | `search_rulings` | `GET /v1/rulings?q=` (`searchRulings`) | ruling lookup | read-only |

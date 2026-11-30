@@ -26,8 +26,7 @@ test("the tool picker covers every documented tool, in plain words, with an exam
     assert.ok(t.summary.endsWith(".") && t.useWhen.endsWith("."), t.name);
     // The REST route named on the tool is the one docs/MCP.md gives.
     const [method, path] = t.rest.split(" ");
-    // Protected media extraction runs the source route; the docs table keeps the legacy multipart row.
-    if (t.name !== "extract_product_from_media") assert.ok(mcp.includes(`| \`${t.name}\` | \`${method} ${path}`), t.name);
+    assert.ok(mcp.includes(`| \`${t.name}\` | \`${method} ${path}`), t.name);
     for (const n of t.next ?? []) assert.ok(tools.some((o) => o.name === n), `${t.name} → ${n}`);
     for (const f of t.required ?? []) assert.ok(fieldInfo[f], `${t.name}.${f}`);
     assert.equal(typeof toolExamples[t.name].input, "object", t.name);
