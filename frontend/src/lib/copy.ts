@@ -13,7 +13,7 @@ export const copy = {
     "Calibrated values come in steps: the map gives one value to each band of stated confidence (every stated confidence under 0.90 becomes 0.60, and 0.98 or more becomes 0.99), so many cases share the same value.",
   name: "UndeLabs",
   tagline: "Predicts the country of origin U.S. Customs would likely assign, citing earlier CBP rulings, and finds production moves that earlier rulings support.",
-  nav: { cases: "Cases", accuracy: "Accuracy", accuracyShort: "Accuracy", method: "How it works", api: "Developers" },
+  nav: { cases: "Cases", accuracy: "Accuracy", accuracyShort: "Accuracy", method: "Method", api: "For developers" },
 
   cases: {
     signedOut: "Sign in to see and save your own cases. The examples above open without signing in.",

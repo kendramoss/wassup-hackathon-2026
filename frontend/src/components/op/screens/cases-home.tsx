@@ -45,7 +45,7 @@ export function CasesHome() {
       async (e) => {
         if (!isSigninRequired(e)) return setError(e);
         setSignedOut(true);
-        setCases(await api.publicDemoCases().catch(() => []));
+        setCases(await api.publicDemoCases((rows) => rows.length && setCases(rows)).catch(() => []));
       },
     );
   const load = () => {
