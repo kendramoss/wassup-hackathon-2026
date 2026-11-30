@@ -17,15 +17,15 @@ const repo = copy.landing.repo;
 
 // The Developers dropdown: one wide panel, grouped by kind of document.
 export const devSections = [
-  { href: "/technical/developers", title: "Quickstart", line: "Start here: your first request in 3 steps", group: "Get started" },
+  { href: "/technical/developers", title: "Quickstart", line: "", group: "Get started" },
   { href: "/technical/developers/mcp", title: "MCP server", line: "Connect your AI agent", group: "Connect" },
-  { href: "/technical/developers/rest", title: "REST API", line: "Call UndeLabs from your own code", group: "Connect" },
-  { href: "/technical/developers/tools", title: "Pick a tool", line: "Look at each of the 22 tools", group: "Reference" },
+  { href: "/technical/developers/rest", title: "REST API", line: "Call it from code", group: "Connect" },
+  { href: "/technical/developers/tools", title: "Pick a tool", line: "Browse all 22 tools", group: "Reference" },
 ] as const;
 
 const references = [
-  { href: `${repo}/blob/main/docs/api/openapi.yaml`, title: "Full API reference", line: "Every endpoint, in OpenAPI 3.1" },
-  { href: `${repo}/blob/main/docs/api/SECURITY.md`, title: "Limits and error codes", line: "What each error means and what to do" },
+  { href: `${repo}/blob/main/docs/api/openapi.yaml`, title: "Full API reference", line: "Every endpoint in OpenAPI" },
+  { href: `${repo}/blob/main/docs/api/SECURITY.md`, title: "Limits and error codes", line: "What each error means" },
 ];
 
 const groups = ["Get started", "Connect", "Reference"] as const;
@@ -135,7 +135,7 @@ function Bar({ active, sticky = false, pathname }: BarProps & { pathname: string
                   {devSections.filter((s) => s.group === group).map((s) => (
                     <Link key={s.href} href={s.href} className="site-mi" aria-current={pathname === s.href ? "page" : undefined} onClick={() => setOpen(false)}>
                       <span className="t">{s.title}</span>
-                      <span className="d">{s.line}</span>
+                      {s.line && <span className="d">{s.line}</span>}
                     </Link>
                   ))}
                   {group === "Reference" && references.map((r) => (
