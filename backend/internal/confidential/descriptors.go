@@ -18,6 +18,7 @@ var technicalHeads = descriptorWords(`
  extrusion injection compression lamination vulcanization vulcanizing annealing tempering polishing grinding
  filtration distillation polymerization blending solution solvent resin polymer monomer pigment adhesive catalyst reagent
  inspection testing calibration metrology encapsulation passivation packaging specification specifications sla cnc
+ holder holders filter filters treatment technology technologies system systems purification disinfection sterilization
 `)
 
 var technicalModifiers = descriptorWords(`
@@ -25,6 +26,7 @@ var technicalModifiers = descriptorWords(`
  printed integrated automated automatic universal surface mount input output masked production processing manufacturing
  manufacture fabrication fabricated operation operations primary intermediate secondary key inspected tested calibrated
  extruded laminated machined
+ carbon water explanatory led lamp uva uvb uvc set sets
 `)
 
 func descriptorWords(text string) map[string]bool {
@@ -37,11 +39,16 @@ func descriptorWords(text string) map[string]bool {
 
 var rePublicRulingLabel = regexp.MustCompile(`(?i)\b(?:(?:earlier|prior|related)\s+)?CBP\s+(?:rulings?|holdings?)\b`)
 
+// reUVBand joins the ultraviolet band designators (UV-A, UV-B, UV-C) into one
+// word; any other hyphenated letter is split as before and fails as unknown.
+var reUVBand = regexp.MustCompile(`\buv-([abc])\b`)
+
 func technicalDescriptor(text string) bool {
 	if len(text) == 0 || len(text) > maxEntityBytes {
 		return false
 	}
-	words := strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return !unicode.IsLetter(r) })
+	text = reUVBand.ReplaceAllString(strings.ToLower(text), "uv$1")
+	words := strings.FieldsFunc(text, func(r rune) bool { return !unicode.IsLetter(r) })
 	if len(words) == 0 || len(words) > 8 {
 		return false
 	}

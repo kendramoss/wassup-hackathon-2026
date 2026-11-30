@@ -8,10 +8,17 @@ import (
 	"unicode/utf8"
 )
 
+// roleQualifiers is the closed set of words that may precede an existing role
+// in one label ("Primary Supplier"). One qualifier only, never alone.
+var roleQualifiers = map[string]bool{"primary": true, "secondary": true, "alternate": true, "alternative": true, "backup": true}
+
 // partyRole is shared by table headers and the descriptor disambiguator. A
 // generic "name" or a product/material/origin heading is not a party role.
 func partyRole(label string) (Class, bool) {
 	key := strings.ToLower(strings.Trim(label, " \t\r\n\"'"))
+	if words := strings.Fields(strings.NewReplacer("_", " ", "-", " ").Replace(key)); len(words) > 1 && roleQualifiers[words[0]] {
+		key = strings.Join(words[1:], "")
+	}
 	key = strings.NewReplacer("_", "", "-", "", " ", "").Replace(key)
 	switch key {
 	case "contact", "contactname", "person", "personname", "fullname", "suppliercontact",
