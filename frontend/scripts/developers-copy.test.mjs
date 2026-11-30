@@ -26,7 +26,8 @@ test("the tool picker covers every documented tool, in plain words, with an exam
     assert.ok(t.summary.endsWith(".") && t.useWhen.endsWith("."), t.name);
     // The REST route named on the tool is the one docs/MCP.md gives.
     const [method, path] = t.rest.split(" ");
-    assert.ok(mcp.includes(`| \`${t.name}\` | \`${method} ${path}`), t.name);
+    // Protected media extraction runs the source route; the docs table keeps the legacy multipart row.
+    if (t.name !== "extract_product_from_media") assert.ok(mcp.includes(`| \`${t.name}\` | \`${method} ${path}`), t.name);
     for (const n of t.next ?? []) assert.ok(tools.some((o) => o.name === n), `${t.name} → ${n}`);
     for (const f of t.required ?? []) assert.ok(fieldInfo[f], `${t.name}.${f}`);
     assert.equal(typeof toolExamples[t.name].input, "object", t.name);
@@ -126,4 +127,20 @@ test("protected MCP examples use authenticated references without human capabili
   for (const { command, output } of Object.values(endpoints)) {
     assert.ok(!command.includes("case_access_key") && !("case_access_key" in output));
   }
+});
+
+test("source-ID media extraction shows the source route with the ID in the path and no body", () => {
+  const tool = tools.find((t) => t.name === "extract_product_from_media");
+  assert.equal(tool.rest, "POST /v1/sources/{source}/extract");
+  assert.ok(openapi.includes("\n  /v1/sources/{source}/extract:\n"));
+  assert.ok(!restEndpoints.some((e) => e.path === "/v1/products/extract-media"));
+  const e = restEndpoints.find((x) => x.tool === "extract_product_from_media");
+  assert.equal(e.method, "POST");
+  assert.equal(e.path, "/v1/sources/{source}/extract");
+  const ex = restExample(e);
+  assert.match(ex.command, /^curl -X POST "https:\/\/undelabs\.dev\/api\/v1\/sources\/src_[a-f0-9]{40}\/extract"/);
+  assert.ok(ex.command.includes(keyHeader));
+  assert.ok(!ex.command.includes("source_id") && !ex.command.includes("{source}") && !ex.command.includes("-d "));
+  assert.deepEqual(ex.body ?? {}, {});
+  assert.ok(!ex.command.includes("extract-media") && !ex.command.includes("multipart"));
 });

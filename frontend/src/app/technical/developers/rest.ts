@@ -41,7 +41,7 @@ export const restEndpoints: Endpoint[] = [
   { method: "POST", path: "/v1/cases/{id}/export", group: "Plans and drafts", rate: "basic", tool: "export_ruling_request_draft", summary: "Write a draft request for an official origin ruling." },
 
   { method: "POST", path: "/v1/products/extract", group: "Products", rate: "light", tool: "extract_product", summary: "Turn a text description into a parts list. Nothing is saved." },
-  { method: "POST", path: "/v1/products/extract-media", group: "Products", rate: "light", tool: "extract_product_from_media", summary: "Turn a photo or a scanned parts list into a parts list." },
+  { method: "POST", path: "/v1/sources/{source}/extract", group: "Products", rate: "light", tool: "extract_product_from_media", summary: "Read the draft parts list of a file you uploaded in the application. The source ID goes in the path." },
   { method: "POST", path: "/v1/products/import", group: "Products", rate: "light", summary: "Turn a CSV or Excel parts list into a product." },
   { method: "POST", path: "/v1/products/parts-hts-suggest", group: "Products", rate: "light", tool: "suggest_part_hts", summary: "Suggest up to 3 tariff codes for each part." },
 

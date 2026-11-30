@@ -283,9 +283,11 @@ export const fieldInfo: Record<string, string> = {
 // path.
 export function restExample(e: Endpoint) {
   const example = e.tool ? toolExamples[e.tool] : undefined;
-  const { case_id: _id, ...rest } = (e.body ?? example?.input ?? {}) as Record<string, unknown>;
+  const { case_id: _id, source_id: sourceRef, ...rest } = (e.body ?? example?.input ?? {}) as Record<string, unknown>;
   void _id;
-  const path = e.path.replace("{id}", e.path.startsWith("/v1/rulings") ? "N328954" : "$CASE_ID");
+  const path = e.path
+    .replace("{id}", e.path.startsWith("/v1/rulings") ? "N328954" : "$CASE_ID")
+    .replace("{source}", encodeURIComponent(String(sourceRef ?? "")));
   const lines = [`curl -X ${e.method} "${apiBase}${path}${e.method === "GET" && Object.keys(rest).length ? "?" + new URLSearchParams(Object.entries(rest).map(([k, v]) => [k, String(v)])).toString() : ""}"`];
   if (e.needsKey !== false) lines.push(`  -H "${keyHeader}"`);
   const body = e.method === "POST" || e.method === "PUT" ? rest : undefined;

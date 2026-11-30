@@ -54,7 +54,7 @@ export const tools = [
     next: ["predict_origin"], required: ["facts"],
   },
   {
-    name: "extract_product_from_media", group: "check", rate: "light", rest: "POST /v1/products/extract-media",
+    name: "extract_product_from_media", group: "check", rate: "light", rest: "POST /v1/sources/{source}/extract",
     summary: "Read the minimized draft parts list of a file you uploaded in the application. Nothing new is saved.",
     useWhen: "The parts list is a picture or a PDF. Upload it at /cases/new first and copy its source ID.",
     next: ["predict_origin"], required: ["source_id"],
