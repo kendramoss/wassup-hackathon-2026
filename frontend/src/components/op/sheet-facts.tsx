@@ -7,8 +7,8 @@ type Part = NonNullable<Facts["parts"]>[number];
 
 const has = (p: Part) => Boolean(p.qty || p.unit || p.unit_cost || p.hts || p.hts_edition || p.missing?.length);
 
-// What the spreadsheet states per part, as written, with its row. Reference
-// only: the check reads the parts, countries, HTS and money above. A cell that
+// What the spreadsheet states per part, as written, with its row. The
+// prediction carries the same facts while the parts are unchanged. A cell that
 // was empty or not a plain value says so instead of being left blank.
 export function SheetFactsPanel({ facts }: { facts: Facts }) {
   const parts = (facts.parts ?? []).filter(has);
@@ -50,6 +50,13 @@ export function SheetFactsPanel({ facts }: { facts: Facts }) {
           </tbody>
         </table>
       </div>
+      {(facts.cost_unclear ?? []).length > 0 && (
+        <ul className="mt-2 text-dim">
+          {(facts.cost_unclear ?? []).map((c) => (
+            <li key={`${c.file}-${c.sheet}-${c.row}`}>Row {c.row}: not in group costs, {c.reason}.</li>
+          ))}
+        </ul>
+      )}
       {facts.truncated && <p className="mt-1 text-dim">Only the first rows are shown.</p>}
     </details>
   );

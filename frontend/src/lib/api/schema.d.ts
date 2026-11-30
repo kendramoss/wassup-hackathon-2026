@@ -4223,6 +4223,11 @@ export interface components {
                 };
             }[];
             /**
+             * @description Whether the uploaded document's own facts (source_facts of its draft) went into the facts this prediction read. Absent when the case came from no such source.
+             * @enum {string}
+             */
+            source_facts_status?: "included" | "omitted_product_edited" | "omitted_too_long" | "omitted_unavailable";
+            /**
              * @description What the case's own prediction read (D220): parts_list when its facts are the structured product rendered with the family template, as scenarios and plan moves are; pasted when they are text the user gave, such as CBP's own facts. The two can give different answers for the same setup. Absent without a product.
              * @enum {string}
              */
@@ -5315,7 +5320,10 @@ export interface operations {
                 "multipart/form-data": {
                     file: string[];
                     name?: string;
+                    /** @description A family the user chose: binding, an unknown one is refused */
                     family?: string;
+                    /** @description A default to group the draft's rows by when no family is given and the file names none; never reported as given, an unknown one is ignored */
+                    family_hint?: string;
                 };
             };
         };
@@ -5390,13 +5398,18 @@ export interface operations {
                         trace?: Record<string, never>;
                         /** @description The template the draft was grouped by, when there is one */
                         family?: string;
-                        /** @enum {string} */
-                        family_source?: "given" | "file";
+                        /**
+                         * @description given: the user's choice; file: the sheet's family column; default: a non-binding hint the rows were grouped by
+                         * @enum {string}
+                         */
+                        family_source?: "given" | "file" | "default";
                         /**
                          * @description Absent when the user's own name was kept
                          * @enum {string}
                          */
                         name_source?: "file" | "ai";
+                        /** @description The document's own facts (quantity, unit, unit cost, tariff code and edition as written, what is empty or unclear, and a PDF or photo's local reading). A prediction carries them only when the server finds the product unchanged from this draft; a client cannot supply them. */
+                        source_facts?: string;
                         /** @description Only when the file states an annual import value (annual units times unit price) */
                         economics?: components["schemas"]["Economics"];
                         /** @description Which fields came from the file: hts, annual_import_value_usd */
@@ -5425,6 +5438,15 @@ export interface operations {
                                 missing?: string[];
                                 /** @description Cells that are not a plain number or code */
                                 unclear?: string[];
+                                /** @description Its cost is in a group cost */
+                                costed?: boolean;
+                            }[];
+                            /** @description Parts with a unit cost that is not in a group cost, with the reason */
+                            cost_unclear?: {
+                                file?: number;
+                                sheet?: number;
+                                row?: number;
+                                reason?: string;
                             }[];
                             labels?: {
                                 [key: string]: string;

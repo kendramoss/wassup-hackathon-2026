@@ -88,7 +88,7 @@ export function BomDrop({
         economics: draft.economics,
         economics_sources: draft.economics_sources,
         name_source: draft.name_source,
-        family_source: draft.family_source,
+        family_source: draft.family_source === "default" ? undefined : draft.family_source,
       };
       if (isLatest()) onImported(r, picked[0].name);
     } catch (e) {

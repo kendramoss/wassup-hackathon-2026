@@ -506,6 +506,7 @@ test("a listed family picked before the upload goes with it and beats a draft th
     app.select(csv("f.csv"));
     await settle(app);
     assert.equal(b.requests[0].form.get("family"), "led_lights", "the explicit choice is sent for the backend to honour");
+    assert.equal(b.requests[0].form.has("family_hint"), false, "an explicit choice is not also a hint");
     b.ok("src:f.csv", "X"); // a misbehaving draft naming family_X from the file
     await settle(app);
     assert.equal(comboValue(app), "led_lights");
@@ -529,9 +530,27 @@ test("the untouched default family is not sent as a choice; the file's own famil
     app.select(csv("f.csv"));
     await settle(app);
     assert.equal(b.requests[0].form.has("family"), false, "the default is not an explicit selection");
+    assert.equal(b.requests[0].form.get("family_hint"), "motorised_tools_small_appliances", "it goes as a non-binding hint");
     b.ok("src:f.csv", "X");
     await settle(app);
     assert.equal(comboValue(app), "family_X");
     assert.match(app.text(), /Product family .*from your file/);
     assert.equal((await app.submit()).family, "family_X");
+  }));
+
+test("a draft grouped by the default hint keeps the default, says so, and does not count as a choice", () =>
+  fscenario(async (app, b) => {
+    app.select(csv("f.csv"));
+    await settle(app);
+    b.okWith("src:f.csv", { ...reply("X"), family: "motorised_tools_small_appliances", family_source: "default", product: { ...reply("X").product, family: "motorised_tools_small_appliances" } });
+    await settle(app);
+    assert.equal(comboValue(app), "motorised_tools_small_appliances");
+    assert.match(app.text(), /grouped as .*the default/i);
+    assert.doesNotMatch(app.text(), /Product family/, "a default is never presented as the user's or the file's choice");
+    // The next upload still sends the default as a hint, not as a choice.
+    app.tab("bom");
+    app.select(csv("g.csv"));
+    await settle(app);
+    assert.equal(b.requests.at(-2).form.has("family"), false);
+    assert.equal(b.requests.at(-2).form.get("family_hint"), "motorised_tools_small_appliances");
   }));

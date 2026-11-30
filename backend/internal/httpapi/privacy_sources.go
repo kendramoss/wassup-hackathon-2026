@@ -58,7 +58,7 @@ func (a *api) uploadSource(w http.ResponseWriter, r *http.Request) {
 	}
 	var value map[string]any
 	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/") {
-		files, name, family, err := readSourceFiles(w, r)
+		files, name, family, hint, err := readSourceFiles(w, r)
 		defer func() {
 			for _, f := range files {
 				clear(f.Data)
@@ -94,6 +94,9 @@ func (a *api) uploadSource(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		value = map[string]any{"facts": sourceMediaFacts(prepared), "name": name, "family": family, "unreadable": prepared.Unreadable}
+		if _, known := a.d.Templates[hint]; hint != "" && known {
+			value["family_hint"] = hint
+		}
 		if sf := extract.ReadSheetFacts(r.Context(), files); sf != nil {
 			value["sheet_facts"] = sf
 		}
@@ -153,6 +156,13 @@ func (a *api) extractSource(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	if family == "" && familySource == "" {
+		if hint, _ := in["family_hint"].(string); hint != "" {
+			if _, known := a.d.Templates[hint]; known {
+				family, familySource = hint, "default"
+			}
+		}
+	}
 	var tm *planner.Template
 	if family != "" {
 		t, known := a.d.Templates[family]
@@ -179,6 +189,7 @@ func (a *api) extractSource(w http.ResponseWriter, r *http.Request) {
 		draft.Family, draft.FamilySource = family, familySource
 	}
 	sf.Apply(&draft)
+	draft.SourceFacts = sf.FactsBlock(facts)
 	if metadata, ok := in["source_unreadable"]; ok {
 		raw, _ := json.Marshal(metadata)
 		var missing []extract.Unreadable
@@ -193,6 +204,10 @@ func (a *api) sourceBody(r *http.Request, body any, ctx context.Context, p confi
 	if !ok {
 		return body, nil, nil
 	}
+	// The document's facts and their status are decided here from the stored
+	// source; whatever a client sends under these names is discarded.
+	delete(m, "source_facts")
+	delete(m, "source_facts_status")
 	sourceID, _ := m["source_id"].(string)
 	if sourceID == "" {
 		sourceID = r.PathValue("source")
@@ -240,12 +255,21 @@ func (a *api) sourceBody(r *http.Request, body any, ctx context.Context, p confi
 		if missing, ok := stored["unreadable"]; ok {
 			out["source_unreadable"] = missing
 		}
-		if sf, ok := stored["sheet_facts"]; ok {
-			out["sheet_facts"] = sf
+		for _, k := range []string{"sheet_facts", "family_hint"} {
+			if v, ok := stored[k]; ok {
+				out[k] = v
+			}
 		}
 	}
 	if r.URL.Path == "/v1/cases/predict" {
 		delete(out, "name")
+		if block, _ := stored["source_facts"].(string); block != "" {
+			out["source_facts"], out["source_facts_status"] = block, "included"
+			if m["product"] != nil && !sameProduct(stored["product"], m["product"]) {
+				delete(out, "source_facts")
+				out["source_facts_status"] = "omitted_product_edited"
+			}
+		}
 	}
 	return out, &ref, nil
 }
@@ -289,4 +313,24 @@ func (a *api) addDraftReference(r *http.Request, b *privacyBuffer) error {
 	}
 	b.body = *bytes.NewBuffer(raw)
 	return nil
+}
+
+// sameProduct reports whether a request's product reads the same, for a
+// prediction, as the draft the source stored (extract.ProductFingerprint).
+// Anything that does not decode as a product is a difference.
+func sameProduct(stored, request any) bool {
+	a, b := asProduct(stored), asProduct(request)
+	return a != nil && b != nil && extract.ProductFingerprint(*a) == extract.ProductFingerprint(*b)
+}
+
+func asProduct(v any) *domain.Product {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return nil
+	}
+	var p domain.Product
+	if json.Unmarshal(raw, &p) != nil {
+		return nil
+	}
+	return &p
 }

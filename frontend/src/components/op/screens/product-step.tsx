@@ -868,6 +868,7 @@ export function ProductStep() {
               <BomImport
                 name={nameIsAuto ? "" : name}
                 family={!japan && explicitFamily ? family : ""}
+                familyHint={!japan && !explicitFamily ? family : ""}
                 onDrafted={(r) => {
                   captureSource(r);
                   // Contract (#346, #351): BomImport only calls this for the latest
@@ -884,6 +885,7 @@ export function ProductStep() {
                     autoFamily.current = true;
                     said.push(`Product family ${familyName(r.family)}, from your file.`);
                   }
+                  if (!japan && r.family && r.family_source === "default") said.push(`Parts grouped as ${familyName(r.family)}, the default. Pick a product family above to change it.`);
                   setProduct(r.product);
                   const read = r.product.name;
                   // The name as it is now: one typed while the file was read stays.
@@ -1655,6 +1657,7 @@ async function shrink(f: File): Promise<File> {
 function BomImport({
   name,
   family,
+  familyHint,
   onDrafted,
   onPicked,
   onFailed,
@@ -1662,6 +1665,8 @@ function BomImport({
   name: string;
   // Only a family the user chose or cloned; the untouched default is "".
   family: string;
+  // The default family: groups the draft's rows, but is never a choice.
+  familyHint: string;
   onPicked?: (nameGuess: string) => void;
   onFailed?: () => void;
   onDrafted: (r: SourceDraft) => void;
@@ -1727,7 +1732,7 @@ function BomImport({
       if (big) throw new Error(big);
       // Files go to the authenticated source upload, then its draft: no
       // other importer is tried when either step fails.
-      const r = await draftFromFiles(ready, { name: productName, family, signal: ctl.signal });
+      const r = await draftFromFiles(ready, { name: productName, family, familyHint, signal: ctl.signal });
       if (isLatest()) onDrafted(r);
     } catch (e) {
       if (!isLatest()) return;

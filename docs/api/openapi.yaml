@@ -114,7 +114,8 @@ paths:
               properties:
                 file: { type: array, maxItems: 4, items: { type: string, format: binary } }
                 name: { type: string }
-                family: { type: string }
+                family: { type: string, description: "A family the user chose: binding, an unknown one is refused" }
+                family_hint: { type: string, description: "A default to group the draft's rows by when no family is given and the file names none; never reported as given, an unknown one is ignored" }
       responses:
         "201":
           description: Opaque authenticated reference, not an original-file capability
@@ -161,8 +162,9 @@ paths:
                   simulated: { type: boolean }
                   trace: { type: object }
                   family: { type: string, description: "The template the draft was grouped by, when there is one" }
-                  family_source: { type: string, enum: [given, file] }
+                  family_source: { type: string, enum: [given, file, default], description: "given: the user's choice; file: the sheet's family column; default: a non-binding hint the rows were grouped by" }
                   name_source: { type: string, enum: [file, ai], description: "Absent when the user's own name was kept" }
+                  source_facts: { type: string, description: "The document's own facts (quantity, unit, unit cost, tariff code and edition as written, what is empty or unclear, and a PDF or photo's local reading). A prediction carries them only when the server finds the product unchanged from this draft; a client cannot supply them." }
                   economics: { description: "Only when the file states an annual import value (annual units times unit price)", allOf: [{ $ref: "#/components/schemas/Economics" }] }
                   economics_sources: { type: object, additionalProperties: { type: string, enum: [file] }, description: "Which fields came from the file: hts, annual_import_value_usd" }
                   sheet_facts:
@@ -186,6 +188,8 @@ paths:
                             hts_edition: { type: string }
                             missing: { type: array, items: { type: string }, description: "Labelled columns whose cell is empty" }
                             unclear: { type: array, items: { type: string }, description: "Cells that are not a plain number or code" }
+                            costed: { type: boolean, description: "Its cost is in a group cost" }
+                      cost_unclear: { type: array, items: { type: object, properties: { file: { type: integer }, sheet: { type: integer }, row: { type: integer }, reason: { type: string } } }, description: "Parts with a unit cost that is not in a group cost, with the reason" }
                       labels: { type: object, additionalProperties: { type: string } }
                       hts: { type: string }
                       truncated: { type: boolean }
@@ -6163,6 +6167,7 @@ components:
                       description: { type: string }
                       net_per_year: { type: number }
                       target: { type: string }
+            source_facts_status: { type: string, enum: [included, omitted_product_edited, omitted_too_long, omitted_unavailable], description: "Whether the uploaded document's own facts (source_facts of its draft) went into the facts this prediction read. Absent when the case came from no such source." }
             facts_source: { type: string, enum: [parts_list, pasted], description: "What the case's own prediction read (D220): parts_list when its facts are the structured product rendered with the family template, as scenarios and plan moves are; pasted when they are text the user gave, such as CBP's own facts. The two can give different answers for the same setup. Absent without a product." }
             rule_check: { $ref: "#/components/schemas/RuleCheck" }
             textile_rule_check: { $ref: "#/components/schemas/TextileRuleCheck" }

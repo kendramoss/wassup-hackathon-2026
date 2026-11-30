@@ -6,11 +6,12 @@
 import { api, type SourceDraft } from "./api/client";
 import { sourceReference } from "./privacy-source";
 
-export async function draftFromFiles(files: File[], opts: { name?: string; /* only a family the user chose or cloned, never the untouched default */ family?: string; signal?: AbortSignal } = {}): Promise<SourceDraft> {
+export async function draftFromFiles(files: File[], opts: { name?: string; /* only a family the user chose or cloned, never the untouched default */ family?: string; /* a default to group by, never a choice */ familyHint?: string; signal?: AbortSignal } = {}): Promise<SourceDraft> {
   const form = new FormData();
   files.forEach((f, i) => form.append("file", f, `upload-${i + 1}`));
   if (opts.name) form.append("name", opts.name);
   if (opts.family) form.append("family", opts.family);
+  else if (opts.familyHint) form.append("family_hint", opts.familyHint);
   const uploaded = await api.uploadSourceFiles(form, opts.signal);
   const source = sourceReference(uploaded);
   if (!source) throw new Error("The upload came back without a usable reference. Try again.");

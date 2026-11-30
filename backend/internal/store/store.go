@@ -50,9 +50,13 @@ type Case struct {
 	// Answers are the requester's answers to clarify questions, in order.
 	Answers []Answer `json:"answers,omitempty"`
 	// OriginalFacts is the facts before answers were appended.
-	OriginalFacts string    `json:"original_facts,omitempty"`
-	CreatedAt     time.Time `json:"created_at"`
-	UpdatedAt     time.Time `json:"updated_at"`
+	OriginalFacts string `json:"original_facts,omitempty"`
+	// SourceFactsStatus says what happened to the uploaded document's own
+	// facts for this prediction: included, omitted_product_edited or
+	// omitted_too_long. Empty when the case had no such source.
+	SourceFactsStatus string    `json:"source_facts_status,omitempty"`
+	CreatedAt         time.Time `json:"created_at"`
+	UpdatedAt         time.Time `json:"updated_at"`
 	// ExportedAt is set when a ruling-request draft was produced.
 	ExportedAt *time.Time `json:"exported_at,omitempty"`
 	// Scenarios are alternative production setups predicted side by side.

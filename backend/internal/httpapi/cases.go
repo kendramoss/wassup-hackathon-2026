@@ -503,6 +503,10 @@ type predictRequest struct {
 	// ca, jp, kr, au, mx or other. Omitted: read from the text, else us.
 	Jurisdiction string             `json:"jurisdiction"`
 	Japan        *domain.JapanInput `json:"japan"`
+	// SourceFacts and its status are set only by the server from a stored
+	// source (sourceBody); a client's values are discarded before this.
+	SourceFacts       string `json:"source_facts"`
+	SourceFactsStatus string `json:"source_facts_status"`
 }
 
 func (a *api) predict(w http.ResponseWriter, r *http.Request) {
@@ -664,6 +668,21 @@ func (a *api) newCase(r *http.Request, in predictRequest) (store.Case, domain.Ca
 		}
 		return store.Case{}, domain.Case{}, fmt.Errorf("%w: exclude_rulings: %q is not a ruling number for this market", domain.ErrInvalid, id)
 	}
+	factsStatus := ""
+	if in.SourceFactsStatus != "" && in.Product != nil {
+		factsStatus = in.SourceFactsStatus
+		if block := strings.TrimSpace(in.SourceFacts); block != "" && factsStatus == "included" {
+			joined := strings.TrimRight(facts, "\n") + "\n\n" + block
+			switch {
+			case facts == "":
+				factsStatus = "omitted_unavailable"
+			case utf8.RuneCountInString(joined) > domain.MaxFactsRunes:
+				factsStatus = "omitted_too_long"
+			default:
+				facts = joined
+			}
+		}
+	}
 	// Feed facts in the format the engine was benchmarked on: corpus facts
 	// files (and rendered products) end with one newline (D20).
 	if facts != "" && !strings.HasSuffix(facts, "\n") {
@@ -687,6 +706,7 @@ func (a *api) newCase(r *http.Request, in predictRequest) (store.Case, domain.Ca
 	now := time.Now().UTC()
 	sc := store.Case{ID: c.ID, Date: in.Date.Format(time.DateOnly), Facts: facts, Family: in.Family, Product: in.Product,
 		Exclude: in.Exclude, Jurisdiction: &market, Japan: in.Japan, CurrentOrigin: in.CurrentOrigin, CreatedAt: now, UpdatedAt: now, Economics: in.Economics, DisplayName: displayName,
+		SourceFactsStatus: factsStatus,
 	}
 	sc.Owner, sc.Workspace = a.principalOf(r).newCaseScope() // a signed-in user's (D68), else the credential owner
 	return sc, c, nil
@@ -945,6 +965,9 @@ func (a *api) caseFieldsBase(r *http.Request, c store.Case) map[string]any {
 	// What the case's own prediction read (D220), present only when known.
 	if src := a.factsSource(c); src != "" {
 		f["facts_source"] = src
+	}
+	if c.SourceFactsStatus != "" {
+		f["source_facts_status"] = c.SourceFactsStatus
 	}
 	// The rule check, only on a case that gives the codes it needs (D363),
 	// so every other case reads byte for byte as before.

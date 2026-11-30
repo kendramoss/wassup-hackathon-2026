@@ -94,6 +94,10 @@ type Draft struct {
 	Economics        *planner.Economics `json:"economics,omitempty"`
 	EconomicsSources map[string]string  `json:"economics_sources,omitempty"`
 	SheetFacts       *SheetFacts        `json:"sheet_facts,omitempty"`
+	// SourceFacts is the document's own facts for the prediction (FactsBlock).
+	// It is stored with the draft; the server, never a client, decides whether
+	// a prediction may carry it.
+	SourceFacts string `json:"source_facts,omitempty"`
 }
 
 // Unreadable is a place in the media the model could not read.

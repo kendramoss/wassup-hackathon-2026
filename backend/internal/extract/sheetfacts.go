@@ -27,6 +27,8 @@ type SheetPart struct {
 	File  int `json:"file"`
 	Sheet int `json:"sheet"`
 	bom.PartFact
+	// Costed is true when the part's cost went into a group cost.
+	Costed bool `json:"costed,omitempty"`
 }
 
 // SheetFacts are the deterministic facts of the uploaded spreadsheets: the
@@ -46,6 +48,8 @@ type SheetFacts struct {
 	Family      string            `json:"family,omitempty"`
 	Warnings    []string          `json:"warnings,omitempty"`
 	Truncated   bool              `json:"truncated,omitempty"`
+	// CostUnclear lists the parts whose unit cost is not in a group cost.
+	CostUnclear []CostUnclear `json:"cost_unclear,omitempty"`
 }
 
 // ReadSheetFacts reads the spreadsheets among files, or returns nil when there
@@ -129,8 +133,12 @@ func (sf *SheetFacts) Apply(d *Draft) {
 		d.Economics = &planner.Economics{Illustrative: true, AnnualImportValueUSD: sf.Annual}
 		sources["annual_import_value_usd"] = "file"
 	}
-	if len(sources) > 0 {
-		d.EconomicsSources = sources
+	sf.Join(d)
+	for k, v := range sources {
+		if d.EconomicsSources == nil {
+			d.EconomicsSources = map[string]string{}
+		}
+		d.EconomicsSources[k] = v
 	}
 	recognised := 0
 	for _, s := range sf.Sheets {
@@ -144,12 +152,7 @@ func (sf *SheetFacts) Apply(d *Draft) {
 	if sf.Truncated {
 		d.Warnings = append(d.Warnings, fmt.Sprintf("Only the first %d spreadsheet rows were kept as part facts.", MaxFactParts))
 	}
-	if sf.AnnualUnits > 0 {
-		for _, p := range sf.Parts {
-			if p.UnitCost != "" {
-				d.Warnings = append(d.Warnings, "Unit costs were read per part, but the yearly cost of each operation group is not filled in; add it under money inputs.")
-				break
-			}
-		}
+	if len(sf.CostUnclear) > 0 {
+		d.Warnings = append(d.Warnings, fmt.Sprintf("%d part row(s) with a unit cost are not in the group costs (see the reason for each); add them under money inputs.", len(sf.CostUnclear)))
 	}
 }
