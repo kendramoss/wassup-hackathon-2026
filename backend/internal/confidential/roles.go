@@ -234,7 +234,7 @@ func ocrRoles(t string) []nspan {
 			roles = nil
 			continue
 		}
-		header, allLabels, known := map[int]Class{}, true, 0
+		header, allLabels := map[int]Class{}, true
 		for i, c := range cells {
 			label := content[c.s:c.e]
 			if cl, ok := partyRole(label); ok {
@@ -243,29 +243,30 @@ func ocrRoles(t string) []nspan {
 			if !headerCell(label) {
 				allLabels = false
 			}
-			if columnLabel(label) {
-				known++
+		}
+		// Same transition as spreadsheet blocks: a row that names a party
+		// role and reads as labels ADDS its party columns to the protected
+		// ones; no row removes a column. Only a page boundary or a line
+		// outside the table dialect does.
+		candidate := len(header) > 0 && allLabels
+		if candidate {
+			if roles == nil {
+				roles = map[int]Class{}
+			}
+			for col, cl := range header {
+				mergeRole(roles, col, cl)
 			}
 		}
-		// Same boundary rule as spreadsheet blocks: with roles active, a new
-		// header needs an ordinary label and three known labels in all.
-		if len(header) > 0 && allLabels && (roles == nil || known >= 1 && known+len(header) >= 3) {
-			roles = header
-			continue
-		}
-		if len(header) == 0 && knownColumnHeader(content, cells) {
-			roles = nil
-			continue
-		}
-		labelRow := allLabels && known >= 2
 		for col, field := range cells {
 			c, ok := roles[col]
 			if !ok {
 				continue
 			}
 			raw := content[field.s:field.e]
-			if labelRow && columnLabel(raw) {
-				continue
+			if candidate {
+				if _, party := partyRole(raw); party || columnLabel(raw) {
+					continue
+				}
 			}
 			if v, ok := roleCellValue(raw, c); ok {
 				off := start + len(prefix) + field.s + strings.Index(raw, v)

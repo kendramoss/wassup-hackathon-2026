@@ -3,6 +3,7 @@ package extract
 import (
 	"context"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -279,6 +280,106 @@ func TestSheetDataRowsAndPartialLabelRowsCannotRedefineRoles(t *testing.T) {
 	for _, leak := range []string{"Quillfeather", "Zorbexa", "Hallowell", "Oddleigh", "Marlowe", "Lindqvist"} {
 		if strings.Contains(out, leak) {
 			t.Fatalf("%q survived:\n%s", leak, out)
+		}
+	}
+}
+
+type sheetCase struct {
+	name   string
+	rows   [][]string // nil row = blank line
+	leaks  []string
+	keeps  []string
+	reason string
+}
+
+func csvOf(rows [][]string) string {
+	var b strings.Builder
+	for _, r := range rows {
+		b.WriteString(strings.Join(r, ",") + "\n")
+	}
+	return b.String()
+}
+
+func xlsxOf(t *testing.T, rows [][]string) File {
+	t.Helper()
+	f := excelize.NewFile()
+	for i, r := range rows {
+		if len(r) == 0 {
+			continue
+		}
+		cells := make([]any, len(r))
+		for j, c := range r {
+			cells[j] = c
+			if n, err := strconv.ParseFloat(c, 64); err == nil && c != "" {
+				cells[j] = n
+			}
+		}
+		cell, _ := excelize.CoordinatesToCellName(1, i+1)
+		_ = f.SetSheetRow("Sheet1", cell, &cells)
+	}
+	return xlsxFile(t, f)
+}
+
+// Every ambiguity case is run as a real CSV and a real XLSX through
+// PrepareMedia and the real Detect with the local NER.
+func TestSheetPartyColumnsAreNeverReleasedOrMissedAcrossAmbiguousTableRows(t *testing.T) {
+	cases := []sheetCase{
+		{name: "restated header with two recognised labels", rows: [][]string{
+			{"Part", "Supplier", "Country"}, {"Motor", "Acme", "Vietnam"}, {},
+			{"Part", "Lead time days", "Vendor", "Incoterm"}, {"Fan", "12", "Quillfeather Brightwater", "FOB"}},
+			leaks: []string{"Quillfeather", "Brightwater"}, keeps: []string{"| 12 |", "| FOB", "Vietnam"}},
+		{name: "restated header with one recognised label and a shifted vendor", rows: [][]string{
+			{"Part", "Supplier", "Country"}, {"Motor", "Acme", "Vietnam"}, {},
+			{"SKU", "Lead time days", "Incoterm", "Vendor"}, {"Fan", "12", "FOB", "Quillfeather Brightwater"}},
+			leaks: []string{"Quillfeather", "Brightwater"}, keeps: []string{"| 12 |", "| FOB |", "Vietnam"}},
+		{name: "first table has unknown labels", rows: [][]string{
+			{"Item no", "Lead time days", "Vendor", "Incoterm"}, {"Fan", "12", "Quillfeather Brightwater", "FOB"}},
+			leaks: []string{"Quillfeather", "Brightwater"}, keeps: []string{"| 12 |", "| FOB"}},
+		{name: "party labels shift between tables", rows: [][]string{
+			{"Part", "Supplier", "Contact", "Country"}, {"Motor", "Hallowell", "Wendell Marlowe", "Vietnam"}, {},
+			{"Part", "Contact", "Supplier", "Country"}, {"Fan", "Mara Lindqvist", "Quillfeather", "China"}},
+			leaks: []string{"Hallowell", "Marlowe", "Lindqvist", "Quillfeather"}, keeps: []string{"Vietnam", "China"}},
+		{name: "header-like data row with a party word", rows: [][]string{
+			{"Part", "Supplier", "Contact", "Country"}, {"Motor", "Hallowell", "Wendell Marlowe", "Vietnam"},
+			{"Plant", "Manager", "Total", ""}, {"Fan", "Quillfeather", "Mara Lindqvist", "China"}},
+			leaks: []string{"Hallowell", "Marlowe", "Quillfeather", "Lindqvist"}, keeps: []string{"Vietnam", "China"}},
+		{name: "supplier whose private name equals a label word", rows: [][]string{
+			{"Part", "Supplier", "Country"}, {"Motor", "Quillfeather", "Vietnam"},
+			{"Origin", "Group", "Qty"}, {"Fan", "Zorbexa", "4"}},
+			leaks: []string{"Quillfeather", "Zorbexa", "Group"}, keeps: []string{"Vietnam", "| 4"}},
+		// Documented fact loss, not a pass: the party-less second table's
+		// column 1 sits where Supplier was, and no label row may release it,
+		// so its process text is tokenized. Columns 0 and 2 survive.
+		{name: "party-less second table with unknown manufacturing columns", rows: [][]string{
+			{"Part", "Supplier", "Country"}, {"Motor", "Quillfeather", "Vietnam"}, {},
+			{"Part", "Surface finish", "Tooling", "Country"}, {"Fan", "Powder coating", "Die", "China"}},
+			leaks: []string{"Quillfeather", "Powder coating"}, keeps: []string{"Vietnam", "China", "| Die |"}},
+	}
+	for _, c := range cases {
+		for format, file := range map[string]func(*testing.T) File{
+			"csv":  func(*testing.T) File { return csvFile(csvOf(c.rows)) },
+			"xlsx": func(t *testing.T) File { return xlsxOf(t, c.rows) },
+		} {
+			t.Run(c.name+"/"+format, func(t *testing.T) {
+				p, err := New(nil, "m").PrepareMedia(context.Background(), []File{file(t)})
+				if err != nil {
+					t.Fatal(err)
+				}
+				out := minimize(t, p.Text)
+				for _, leak := range c.leaks {
+					if strings.Contains(out, leak) {
+						t.Fatalf("%q survived:\n%s", leak, out)
+					}
+				}
+				for _, keep := range c.keeps {
+					if !strings.Contains(out, keep) {
+						t.Errorf("fact %q lost:\n%s", keep, out)
+					}
+				}
+				if again := minimize(t, out); again != out {
+					t.Errorf("re-preparation changed the text:\n%s\nvs\n%s", out, again)
+				}
+			})
 		}
 	}
 }

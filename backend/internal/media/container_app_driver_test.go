@@ -10,7 +10,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
+	"net/textproto"
 	"os"
 	"os/exec"
 	"regexp"
@@ -19,6 +21,9 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/xuri/excelize/v2"
+
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/media/mediatest"
 )
 
 // Production /server smoke inside the image built by the existing gate.
@@ -46,8 +51,18 @@ const (
 
 var appSourceIDShape = regexp.MustCompile(`^src_[0-9a-f]{40}$`)
 
+// Private values planted in the uploaded FILES (a printed PDF with Supplier and
+// Contact columns, a CSV and a workbook). They must not appear in any answer,
+// MCP channel, saved case or server log.
+const (
+	appFileSupplier = "Zephyrine Holdings Ltd"
+	appFileVendor   = "Brightwater Quillfeather"
+	appFileContact  = "Mara Lindqvist"
+	appFileNotes    = "Wendell Quillfeather"
+)
+
 func appPlantedValues() []string {
-	return []string{appPlantedName, "Tarquin", "Oddleigh", appPlantedEmail}
+	return []string{appPlantedName, "Tarquin", "Oddleigh", appPlantedEmail, appFileSupplier, "Zephyrine", appFileVendor, "Quillfeather", appFileContact, "Lindqvist"}
 }
 
 type appSecrets struct{ PrivacyKey, Admin string }
@@ -303,6 +318,208 @@ func checkCaseBody(label string, raw []byte, secrets []string) (id string, err e
 	return body.ID, nil
 }
 
+// appFile is one real document uploaded to /v1/sources as multipart. keep is
+// what must still be readable in the saved case; the private values in
+// appPlantedValues must not be.
+type appFile struct {
+	label, name, mime string
+	data              []byte
+	keep              []string
+}
+
+// appSourceFiles builds the real documents the production image must prepare:
+// a printed PDF table (read by the image's own tesseract and poppler), a CSV
+// with a title row, blank lines and a restated second table, and a workbook.
+func appSourceFiles() ([]appFile, error) {
+	pdf := mediatest.TablePDF("Cordless drill supplier costs", []mediatest.Table{
+		{Header: mediatest.Row{"Item", "Part", "Process", "Supplier", "Contact", "Country"}, ColX: []float64{40, 80, 190, 290, 420, 520}, Rows: []mediatest.Row{
+			{"1", "Motor housing", "Moulding", appFileSupplier, appPlantedName, "Vietnam"},
+			{"2", "Gearbox", "Machining", appFileVendor, appFileContact, "China"},
+			{"3", "Battery pack", "Assembly", appFileSupplier, appPlantedName, ""},
+		}},
+	}, 10)
+	rows := [][]string{
+		{"Cordless drill sourcing"}, {},
+		{"Part", "Process", "Supplier", "Contact", "Country", "HTS", "Qty"},
+		{"Housing", "Injection moulding", appFileSupplier, appPlantedName, "Vietnam", "8467.21.0030", "4"},
+		{"Gearbox", "CNC machining", appFileVendor, appFileContact, "China", "8483.40.5010", "12"},
+		{},
+		{"Part", "Lead time days", "Vendor", "Incoterm"},
+		{"Fan", "9", appFileNotes, "FOB"},
+	}
+	var csv strings.Builder
+	for _, r := range rows {
+		csv.WriteString(strings.Join(r, ",") + "\n")
+	}
+	f := excelize.NewFile()
+	for i, r := range rows {
+		if len(r) == 0 {
+			continue
+		}
+		cells := make([]any, len(r))
+		for j, c := range r {
+			cells[j] = c
+		}
+		cell, _ := excelize.CoordinatesToCellName(1, i+1)
+		if err := f.SetSheetRow("Sheet1", cell, &cells); err != nil {
+			return nil, err
+		}
+	}
+	xb, err := f.WriteToBuffer()
+	if err != nil {
+		return nil, err
+	}
+	// The restated table's Incoterm column (FOB) sits where Contact was, so it
+	// is tokenized with that protected column: a documented fact loss, not
+	// asserted as kept.
+	sheetKeep := []string{"Injection moulding", "CNC machining", "Vietnam", "China", "8467.21.0030", "8483.40.5010", "| 12", "| 9 |"}
+	return []appFile{
+		{"printed PDF", "costs.pdf", "application/pdf", pdf, []string{"Vietnam", "China", "Moulding", "Machining", "Assembly", "(blank)"}},
+		{"CSV", "bom.csv", "text/csv", []byte(csv.String()), sheetKeep},
+		{"workbook", "bom.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", xb.Bytes(), sheetKeep},
+	}, nil
+}
+
+// doMultipart posts one file as multipart/form-data.
+func (h appHTTP) doMultipart(ctx context.Context, path string, headers map[string]string, f appFile) (int, []byte, error) {
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	part, err := mw.CreatePart(textproto.MIMEHeader{
+		"Content-Disposition": {fmt.Sprintf(`form-data; name="file"; filename=%q`, f.name)},
+		"Content-Type":        {f.mime},
+	})
+	if err != nil {
+		return 0, nil, err
+	}
+	_, _ = part.Write(f.data)
+	if err := mw.Close(); err != nil {
+		return 0, nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, "POST", h.base+path, &buf)
+	if err != nil {
+		return 0, nil, err
+	}
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	resp, err := h.client.Do(req)
+	if err != nil {
+		return 0, nil, fmt.Errorf("POST %s: request failed", path)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	return resp.StatusCode, b, nil
+}
+
+// checkSourceCaseBody asserts a case made from an uploaded FILE: no planted
+// private value anywhere, the readable manufacturing facts kept, and owned
+// tokens where the party cells were.
+func checkSourceCaseBody(label string, raw []byte, secrets []string, keep []string) (string, error) {
+	if k := leakKind(raw, secrets); k != "" {
+		return "", fmt.Errorf("%s carries %s", label, k)
+	}
+	var body struct {
+		ID         string `json:"id"`
+		Facts      string `json:"facts"`
+		Provider   string `json:"llm_provider"`
+		Prediction struct {
+			Origin string `json:"origin_country"`
+		} `json:"prediction"`
+	}
+	if json.Unmarshal(raw, &body) != nil || body.ID == "" {
+		return "", fmt.Errorf("%s is not a case", label)
+	}
+	if body.Provider != "" && body.Provider != "fake" {
+		return "", fmt.Errorf("%s was not made by the fake provider", label)
+	}
+	for _, k := range keep {
+		if !strings.Contains(body.Facts, k) {
+			return "", fmt.Errorf("%s lost the readable fact %q", label, k)
+		}
+	}
+	if !strings.Contains(body.Facts, "[COMPANY_") || !strings.Contains(body.Facts, "[PERSON_") {
+		return "", fmt.Errorf("%s has no owned token where the party cells were", label)
+	}
+	if body.Prediction.Origin == "" {
+		return "", fmt.Errorf("%s has no prediction", label)
+	}
+	return body.ID, nil
+}
+
+// driveSourceFile uploads one real document and follows the same guarantees as
+// the JSON source: authentication, a foreign key's refusal, MCP prediction by
+// source_id, the saved case in the model view. The image's fake provider does
+// not prove the final provider bytes; the in-process httpapi tests do.
+func driveSourceFile(ctx context.Context, h appHTTP, cs *mcp.ClientSession, keyA, keyB string, secrets []string, f appFile, logf func(string, ...any)) error {
+	code, _, err := h.doMultipart(ctx, "/v1/sources", nil, f)
+	if err != nil {
+		return err
+	}
+	if code != 401 && code != 403 {
+		return fmt.Errorf("%s: unauthenticated upload answered %d, want 401", f.label, code)
+	}
+	code, body, err := h.doMultipart(ctx, "/v1/sources", map[string]string{"X-API-Key": keyA}, f)
+	if err != nil {
+		return err
+	}
+	var src struct {
+		ID string `json:"source_id"`
+	}
+	if code != 201 || json.Unmarshal(body, &src) != nil {
+		return fmt.Errorf("%s: authenticated upload answered %d", f.label, code)
+	}
+	if !appSourceIDShape.MatchString(src.ID) {
+		return fmt.Errorf("%s: upload returned a source id that is not an opaque reference", f.label)
+	}
+	if k := leakKind(body, secrets); k != "" {
+		return fmt.Errorf("%s: upload response carries %s", f.label, k)
+	}
+	code, _, body, err = h.do(ctx, "POST", "/v1/cases/predict", map[string]string{"X-API-Key": keyB}, `{"source_id":"`+src.ID+`","date":"2026-01-01"}`)
+	if err != nil {
+		return err
+	}
+	if code < 400 || code >= 500 {
+		return fmt.Errorf("%s: another key could use the source (status %d)", f.label, code)
+	}
+	if k := leakKind(body, secrets); k != "" {
+		return fmt.Errorf("%s: the refusal for another key carries %s", f.label, k)
+	}
+	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "predict_origin", Arguments: map[string]any{"source_id": src.ID, "date": "2026-01-01"}})
+	if err != nil {
+		return fmt.Errorf("%s: mcp predict_origin call failed", f.label)
+	}
+	if res.IsError {
+		return fmt.Errorf("%s: mcp predict_origin failed for the source owner", f.label)
+	}
+	var text bytes.Buffer
+	for _, c := range res.Content {
+		if tc, ok := c.(*mcp.TextContent); ok {
+			text.WriteString(tc.Text + "\n")
+		}
+	}
+	if k := leakKind(text.Bytes(), secrets); k != "" {
+		return fmt.Errorf("%s: mcp text channel carries %s", f.label, k)
+	}
+	structured, _ := json.Marshal(res.StructuredContent)
+	caseID, err := checkSourceCaseBody(f.label+" predict_origin result", structured, secrets, f.keep)
+	if err != nil {
+		return err
+	}
+	code, hdr, body, err := h.do(ctx, "GET", "/v1/cases/"+caseID, map[string]string{"X-API-Key": keyA}, "")
+	if err != nil {
+		return err
+	}
+	if code != 200 || hdr.Get("X-Unde-Privacy-View") != "model" {
+		return fmt.Errorf("%s: saved case read answered %d or was not in the model view", f.label, code)
+	}
+	if _, err := checkSourceCaseBody(f.label+" saved case", body, secrets, f.keep); err != nil {
+		return err
+	}
+	logf("file %s: authenticated upload, foreign key refused, mcp text and structured output and saved case carry no planted value and keep the readable facts", f.label)
+	return nil
+}
+
 // driveApp runs the whole real-socket flow against tg and returns the first
 // broken guarantee. Its errors and logs never carry a credential or the planted
 // identity.
@@ -446,6 +663,16 @@ func driveApp(ctx context.Context, tg appTarget, logf func(string, ...any)) erro
 		return err
 	}
 	logf("case: saved case served in the model view with legal facts and no identity")
+
+	files, err := appSourceFiles()
+	if err != nil {
+		return err
+	}
+	for _, f := range files {
+		if err := driveSourceFile(ctx, h, cs, keyA, keyB, secrets, f, logf); err != nil {
+			return err
+		}
+	}
 
 	code, _, body, err = h.do(ctx, "GET", "/health?deep=1", admin, "")
 	if err != nil {

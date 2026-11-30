@@ -353,26 +353,41 @@ func columnNumber(letters string) int {
 
 type mergeBox struct{ r1, c1, r2, c2 int }
 
+// mergeRole adds one protected column. A column is never released; when two
+// headers disagree about its class the company reading wins, because it also
+// covers values with digits.
+func mergeRole(protected map[int]Class, col int, c Class) {
+	if old, ok := protected[col]; ok && (old == ClassCompany || c != ClassCompany) {
+		return
+	}
+	protected[col] = c
+}
+
 // sheetRoles assigns party roles to the cells of spreadsheet rows from the
-// parsed structure. A header row names the roles of the rows under it. It is
-// replaced only by a header made of known labels (or a repeat of itself) that
-// itself names a party role, so a data row never redefines a party column and
-// no row of labels ever clears one; only a sheet boundary ends the roles. A header cell left blank by a merge inherits the party role of
-// the merged range it sits in.
+// parsed structure. Protection is accumulated, never released: every row that
+// names a party role and reads as column labels adds its party columns to the
+// ones already protected in the sheet, whatever else the row holds and however
+// many ordinary labels it has. Nothing but a sheet boundary removes a column,
+// so an ambiguous row (a restated header, a header-like data row, a row of
+// label words) can only widen the protection. In such a candidate row the
+// exact label words (party labels and ordinary column labels) are not
+// tokenized, so a restated header stays readable; any other cell, including
+// a private value that merely equals a label word in a row with no party word,
+// is. A header cell left blank by a merge inherits the party role of the
+// merged range it sits in. Strong spans from other detectors always apply.
 func sheetRoles(n normText) []nspan {
 	if len(n.sheet) == 0 {
 		return nil
 	}
 	t := n.text
 	var out []nspan
-	var roles map[int]Class
-	var active []string
+	protected := map[int]Class{}
 	var cols []int
 	var merges []mergeBox
 	for _, ln := range n.sheet {
 		switch ln.kind {
 		case sheetWrapper:
-			roles, active, cols, merges = nil, nil, nil, nil
+			protected, cols, merges = map[int]Class{}, nil, nil
 			continue
 		case sheetColumns:
 			cols = cols[:0]
@@ -392,64 +407,43 @@ func sheetRoles(n normText) []nspan {
 		case sheetTitle:
 			continue
 		}
-		if len(ln.cells) == 0 {
+		if len(ln.cells) < 2 {
 			continue
 		}
-		labels := make([]string, len(ln.cells))
+		header, allLabels := map[int]Class{}, true
 		for i, c := range ln.cells {
-			labels[i] = t[c.s:c.e]
-		}
-		if len(labels) < 2 {
-			roles, active = nil, nil
-			continue
-		}
-		if active != nil && sameLabels(labels, active) {
-			continue
-		}
-		header, allLabels, known := map[int]Class{}, true, 0
-		for i, label := range labels {
+			label := t[c.s:c.e]
 			if cl, ok := partyRole(label); ok {
 				header[i] = cl
 			}
 			if !headerCell(label) {
 				allLabels = false
 			}
-			if columnLabel(label) {
-				known++
-			}
 		}
-		// A genuine new header names a party role and reads as labels only.
-		// With roles already active it also needs shape evidence that it
-		// starts a table: at least one ordinary label and three known labels
-		// in all (party labels count). Unknown extra labels ("Unit price
-		// USD") do not matter; a data row with a party word or two known
-		// labels never qualifies.
-		if len(header) > 0 && allLabels && (roles == nil || known >= 1 && known+len(header) >= 3) {
-			for i, label := range labels {
-				if _, ok := header[i]; ok || label != "(blank)" {
+		candidate := len(header) > 0 && allLabels
+		if candidate {
+			for i, c := range ln.cells {
+				if _, ok := header[i]; ok || t[c.s:c.e] != "(blank)" {
 					continue
 				}
 				if cl, ok := mergedRole(header, cols, merges, ln.row, i); ok {
 					header[i] = cl
 				}
 			}
-			roles, active = header, labels
-			continue
+			for col, cl := range header {
+				mergeRole(protected, col, cl)
+			}
 		}
-		if len(header) == 0 && roles == nil {
-			continue
-		}
-		// A row of ordinary labels (another table's header) keeps the
-		// roles, but its own label words are not party values.
-		labelRow := allLabels && known >= 2
 		for col, cell := range ln.cells {
-			c, ok := roles[col]
+			c, ok := protected[col]
 			if !ok {
 				continue
 			}
 			raw := t[cell.s:cell.e]
-			if labelRow && columnLabel(raw) {
-				continue
+			if candidate {
+				if _, party := partyRole(raw); party || columnLabel(raw) {
+					continue
+				}
 			}
 			if v, ok := roleCellValue(raw, c); ok {
 				off := cell.s + strings.Index(raw, v)
@@ -458,18 +452,6 @@ func sheetRoles(n normText) []nspan {
 		}
 	}
 	return out
-}
-
-func sameLabels(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if !strings.EqualFold(strings.TrimSpace(a[i]), strings.TrimSpace(b[i])) {
-			return false
-		}
-	}
-	return true
 }
 
 // mergedRole returns the party role of the header cell at the top-left of a

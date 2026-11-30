@@ -155,6 +155,25 @@ func TestBuiltBackendImageReadsPrintedDocuments(t *testing.T) {
 		}
 	})
 
+	// The image's own tesseract/poppler on a printed table with Supplier and
+	// Contact columns (the layout the /v1/sources smoke below relies on). Words
+	// the image fails to read fail this subtest: it never skips.
+	t.Run("printed party-column table", func(t *testing.T) {
+		files, err := appSourceFiles()
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, code := run(t, files[0].data)
+		if code != 0 || !res.OK {
+			t.Fatalf("exit %d: %+v", code, res)
+		}
+		for _, want := range []string{"Item | Part | Process | Supplier | Contact | Country", "Moulding | " + appFileSupplier + " | " + appPlantedName + " | Vietnam", "Machining | " + appFileVendor + " | " + appFileContact + " | China", "Assembly | " + appFileSupplier + " | " + appPlantedName + " | (blank)"} {
+			if !strings.Contains(res.Text, want) {
+				t.Errorf("the image did not read %q:\n%s", want, res.Text)
+			}
+		}
+	})
+
 	t.Run("scanned image and a rotated scan", func(t *testing.T) {
 		pngBytes, err := os.ReadFile("testdata/bom150.png")
 		if err != nil {

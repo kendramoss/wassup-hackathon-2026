@@ -114,18 +114,25 @@ func lineOf(out, prefix string) string {
 	return ""
 }
 
-func TestOCRDialectAdjacentNonPartyTableResetsRoles(t *testing.T) {
+// Fix round 2 (N1): no row of label words releases a protected party column,
+// because a private value can equal a label word ("Group", "Material") and
+// nothing in a row of labels proves it is a header. A later party-less table
+// therefore keeps the earlier party column's position protected; only a page
+// or file boundary ends it. This pins the over-redaction honestly: the
+// Material column of such a stacked table is tokenized, every other column and
+// the supplier protection stay as they were.
+func TestOCRDialectStackedPartyLessTableKeepsTheEarlierPartyColumnProtected(t *testing.T) {
 	text := ocrLines("=== FILE 1 PAGE 1 ===", "L1: Part | Supplier", "L2: Motor | Jordan Steel", "L3: Part | Material", "L4: Cord | Vietnam Cotton")
 	out, _ := fix4Output(t, text, nil)
-	if strings.Contains(lineOf(out, "L2:"), "Jordan Steel") {
-		t.Fatalf("the supplier row is no longer protected: %q", out)
+	if strings.Contains(lineOf(out, "L2:"), "Jordan Steel") || strings.Contains(out, "Vietnam Cotton") {
+		t.Fatalf("a protected column was released: %q", out)
 	}
-	if lineOf(out, "L3:") != "L3: Part | Material" || lineOf(out, "L4:") != "L4: Cord | Vietnam Cotton" {
-		t.Fatalf("the following Material table was masked as a supplier column: %q", out)
+	if !strings.HasPrefix(lineOf(out, "L3:"), "L3: Part | ") || !strings.HasPrefix(lineOf(out, "L4:"), "L4: Cord | ") {
+		t.Fatalf("the unprotected column was damaged: %q", out)
 	}
 }
 
-func TestOCRDialectCredibleHeadersResetWithoutSeparatorOrSameColumnCount(t *testing.T) {
+func TestOCRDialectLabelRowsNeverReleaseAPartyColumnButLeaveOtherColumnsAlone(t *testing.T) {
 	for name, header := range map[string]string{
 		"material": "L3: Part | Material", "origin and qty": "L3: Part | Origin | Qty", "hts": "L3: HTS | Country of origin",
 		"quantity": "L3: Item | Quantity", "different count": "L3: Part | Qty | Unit cost USD | Material",
@@ -134,8 +141,12 @@ func TestOCRDialectCredibleHeadersResetWithoutSeparatorOrSameColumnCount(t *test
 			cells := strings.Count(header, "|") + 1
 			row := "L4: Cord" + strings.Repeat(" | Vietnam Cotton", cells-1)
 			out, _ := fix4Output(t, ocrLines("=== FILE 1 PAGE 1 ===", "L1: Part | Supplier", "L2: Motor | Jordan Steel", header, row), nil)
-			if strings.Contains(lineOf(out, "L2:"), "Jordan Steel") || lineOf(out, "L3:") != header || lineOf(out, "L4:") != row {
-				t.Fatalf("boundary not honoured: %q", out)
+			if strings.Contains(lineOf(out, "L2:"), "Jordan Steel") {
+				t.Fatalf("the supplier row is no longer protected: %q", out)
+			}
+			// column 0 and every column from 2 on are untouched
+			if strings.Count(lineOf(out, "L4:"), "Vietnam Cotton") != cells-2 {
+				t.Fatalf("columns outside the protected position were damaged: %q", lineOf(out, "L4:"))
 			}
 		})
 	}
@@ -153,12 +164,12 @@ func TestOCRDialectArbitraryRowsNeverResetTheSupplierColumn(t *testing.T) {
 	}
 }
 
-func TestOCRDialectRepeatedPartyHeaderReactivatesAfterAReset(t *testing.T) {
+func TestOCRDialectRepeatedPartyHeaderKeepsProtectionAndPageBoundariesEndIt(t *testing.T) {
 	text := ocrLines("=== FILE 1 PAGE 1 ===", "L1: Part | Supplier", "L2: Motor | Jordan Steel", "L3: Part | Material", "L4: Cord | Vietnam Cotton",
 		"L5: Part | Customer", "L6: Fan | Jordan Steel", "L7: Plug | Vietnam Cotton",
 		"=== FILE 1 PAGE 2 ===", "L1: Part | Origin", "L2: Fan | Vietnam", "=== FILE 2 PAGE 1 ===", "L1: Part | Consignee", "L2: Fan | Jordan Steel")
 	out, _ := fix4Output(t, text, nil)
-	if lineOf(out, "L4:") != "L4: Cord | Vietnam Cotton" || strings.Contains(lineOf(out, "L6:"), "Jordan Steel") || strings.Contains(lineOf(out, "L7:"), "Vietnam Cotton") {
+	if strings.Contains(lineOf(out, "L4:"), "Vietnam Cotton") || strings.Contains(lineOf(out, "L6:"), "Jordan Steel") || strings.Contains(lineOf(out, "L7:"), "Vietnam Cotton") {
 		t.Fatalf("roles not reactivated correctly: %q", out)
 	}
 	if !strings.Contains(out, "L2: Fan | Vietnam\n") || strings.Contains(out[strings.Index(out, "=== FILE 2"):], "Jordan Steel") {
@@ -187,10 +198,10 @@ func TestOCRDialectDataRowsNeverBecomeResetHeaders(t *testing.T) {
 	}
 }
 
-func TestOCRDialectHeaderGrammarAcceptsOnlyFormatPunctuation(t *testing.T) {
-	for _, header := range []string{"Part | Material", "PART | MATERIAL", "part_name | country-of-origin", "Part Name: | Qty.", "Unit cost (USD) | Qty", "Item / Description | Origin", "  Part  |  Material  "} {
-		out, _ := fix4Output(t, ocrLines("=== FILE 1 PAGE 1 ===", "L1: Part | Supplier", "L2: Motor | Quartz Ridge", "L3: "+header, "L4: Cord | Vietnam Cotton"), nil)
-		if lineOf(out, "L4:") != "L4: Cord | Vietnam Cotton" || strings.Contains(lineOf(out, "L2:"), "Quartz Ridge") {
+func TestOCRDialectPartyHeaderGrammarAcceptsOnlyFormatPunctuation(t *testing.T) {
+	for _, header := range []string{"Part | Supplier", "PART | SUPPLIER", "part_name | supplier-name", "Part Name: | Supplier.", "Unit cost (USD) | Vendor", "Item / Description | Customer", "  Part  |  Consignee  "} {
+		out, _ := fix4Output(t, ocrLines("=== FILE 1 PAGE 1 ===", "L1: "+header, "L2: Cord | Quartz Ridge"), nil)
+		if strings.Contains(lineOf(out, "L2:"), "Quartz Ridge") {
 			t.Errorf("header %q not honoured: %q", header, out)
 		}
 	}
@@ -220,5 +231,38 @@ func TestOCRPartyWordRowCannotRedefineRoles(t *testing.T) {
 	out, _ := fix4Output(t, text, nil)
 	if strings.Contains(out, "Quillfeather") || strings.Contains(out, "Zorbexa") {
 		t.Fatalf("a data row redefined the party column: %q", out)
+	}
+}
+
+func TestOCRPartyColumnsAreNeverReleasedOrMissedAcrossAmbiguousRows(t *testing.T) {
+	cases := map[string]struct {
+		lines       []string
+		leaks, keep []string
+	}{
+		"restated header with two recognised labels": {
+			[]string{"L1: Part | Supplier | Country", "L2: Motor | Acme | Vietnam", "L3: Part | Lead time days | Vendor | Incoterm", "L4: Fan | 12 | Quillfeather Brightwater | FOB"},
+			[]string{"Quillfeather", "Brightwater"}, []string{"| 12 |", "| FOB", "Vietnam"}},
+		"label row cannot release the column": {
+			[]string{"L1: Part | Supplier | Country", "L2: Motor | Quillfeather | Vietnam", "L3: Origin | Group | Qty", "L4: Fan | Zorbexa | 4"},
+			[]string{"Quillfeather", "Zorbexa", "Group"}, []string{"Vietnam", "| 4"}},
+		"header-like data row": {
+			[]string{"L1: Part | Supplier | Contact | Country", "L2: Motor | Hallowell | Wendell Marlowe | Vietnam", "L3: Plant | Manager | Total | (blank)", "L4: Fan | Quillfeather | Mara Lindqvist | China"},
+			[]string{"Hallowell", "Marlowe", "Quillfeather", "Lindqvist"}, []string{"Vietnam", "China"}},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			text := "=== FILE 1 PAGE 1 ===\n" + strings.Join(c.lines, "\n")
+			out, _ := fix4Output(t, text, nil)
+			for _, l := range c.leaks {
+				if strings.Contains(out, l) {
+					t.Fatalf("%q survived: %q", l, out)
+				}
+			}
+			for _, k := range c.keep {
+				if !strings.Contains(out, k) {
+					t.Errorf("fact %q lost: %q", k, out)
+				}
+			}
+		})
 	}
 }

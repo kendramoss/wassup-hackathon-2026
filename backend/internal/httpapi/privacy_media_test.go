@@ -170,7 +170,12 @@ func TestPrivacyMediaOCRPartyColumnNeverReachesTheRawRequest(t *testing.T) {
 	}
 }
 
-func TestPrivacyMediaAdjacentTablesKeepMaterialFactsAtTheRawRequest(t *testing.T) {
+// Fix round 2 (N1): a table of label words never releases the earlier party
+// column, because a private value can equal a label word. The Material table
+// that follows a Supplier table therefore loses its Material column at the raw
+// request (documented over-redaction); the Part column and every supplier
+// value are as before.
+func TestPrivacyMediaAdjacentTablesKeepTheEarlierPartyColumnProtectedAtTheRawRequest(t *testing.T) {
 	text := "=== FILE 1 PAGE 1 ===\nL1: Part | Supplier\nL2: Motor | Jordan Steel\nL3: Cord | Thailand Wool\nL4: Part | Material\nL5: Cord | Vietnam Cotton\nL6: Part | Supplier\nL7: Fan | Jordan Steel"
 	hs, raw := privacyMediaHarness(t, &simulatedOCR{text: text})
 	body, ct := mediaBody(t, []upload{{"a.png", "image/png", testPNG(t, 64, 48)}}, nil)
@@ -191,8 +196,8 @@ func TestPrivacyMediaAdjacentTablesKeepMaterialFactsAtTheRawRequest(t *testing.T
 	if strings.Contains(content, "Jordan Steel") {
 		t.Fatalf("a supplier value reached the raw request: %q", content)
 	}
-	if !strings.Contains(content, "L4: Part | Material\nL5: Cord | Vietnam Cotton\n") {
-		t.Fatalf("the Material table was masked at the raw request: %q", content)
+	if strings.Contains(content, "Vietnam Cotton") || !strings.Contains(content, "L5: Cord | [COMPANY_") || !strings.Contains(content, "L4: Part | [COMPANY_") {
+		t.Fatalf("the earlier party column was released or the contract changed: %q", content)
 	}
 	if strings.Contains(strings.SplitN(strings.SplitN(content, "L3:", 2)[1], "L4:", 2)[0], "Thailand Wool") {
 		t.Fatalf("the second supplier row (a country+material-shaped name) escaped: %q", content)

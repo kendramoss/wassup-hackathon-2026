@@ -562,3 +562,78 @@ func TestSourceUploadSecondTableWithUnknownHeadersNeverLeaksItsVendorAtTheProvid
 		})
 	}
 }
+
+// Fix round 2 (N1) at the final provider and both MCP channels: a restated
+// header with only two recognised labels and a header-like data row.
+func TestSourceUploadAmbiguousTableRowsNeverLeakAVendorAtTheProvider(t *testing.T) {
+	rows := [][]string{
+		{"Part", "Supplier", "Country"}, {"Motor", "Acme Holdings", "Vietnam"}, {},
+		{"Part", "Lead time days", "Vendor", "Incoterm"}, {"Fan", "12", "Quillfeather Brightwater", "FOB"},
+		{"Plant", "Manager", "Total", ""}, {"Chuck", "9", "Zorbex Hallowell", "CIF"},
+		{"Origin", "Zeta", "Qty", ""}, {"Cord", "Marlowe", "4", "DAP"},
+	}
+	var csv strings.Builder
+	f := excelize.NewFile()
+	for i, r := range rows {
+		csv.WriteString(strings.Join(r, ",") + "\n")
+		if len(r) == 0 {
+			continue
+		}
+		cells := make([]any, len(r))
+		for j, c := range r {
+			cells[j] = c
+		}
+		cell, _ := excelize.CoordinatesToCellName(1, i+1)
+		_ = f.SetSheetRow("Sheet1", cell, &cells)
+	}
+	xb, _ := f.WriteToBuffer()
+	for name, up := range map[string]upload{"csv": {"t.csv", "text/csv", []byte(csv.String())}, "xlsx": {"t.xlsx", xlsxMIME, xb.Bytes()}} {
+		t.Run(name, func(t *testing.T) {
+			hs, raw, keys := sourceFilesHarness(t, nil)
+			key := issueSourceKey(t, keys, "owner")
+			code, out := postSource(t, hs, key, []upload{up})
+			if code != 201 {
+				t.Fatal(code, out)
+			}
+			client := mcpClient(t, hs, map[string]string{"X-API-Key": key})
+			e, draft := callTool(t, client, "extract_product_from_media", map[string]any{"source_id": out["source_id"]})
+			p, pred := callTool(t, client, "predict_origin", map[string]any{"source_id": out["source_id"], "date": "2026-11-28"})
+			if e.IsError || p.IsError {
+				t.Fatal(text(e), text(p))
+			}
+			var provider []string
+			for _, c := range raw.Calls() {
+				provider = append(provider, stringMustJSON(c))
+			}
+			channels := map[string]string{"extract text": text(e), "extract structured": stringMustJSON(draft), "predict text": text(p), "predict structured": stringMustJSON(pred)}
+			checkChannels(t, provider, channels, []string{"Quillfeather", "Brightwater", "Zorbex", "Hallowell", "Acme"}, []string{"Vietnam", "| 12 |", "| FOB", "| CIF", "| 9 |", "| DAP"})
+		})
+	}
+}
+
+// A private vendor literally named like a column word ("Group") is tokenized
+// under the protected column. That makes "Group" a known private value, and the
+// output guard then refuses an extraction draft whose JSON field is named
+// "group": the answer is a safe refusal, never the vendor in clear. This pins
+// the fail-closed availability cost; it is not a pass for such files.
+func TestSourceUploadVendorNamedLikeALabelWordIsProtectedAndMayRefuseSafely(t *testing.T) {
+	hs, raw, keys := sourceFilesHarness(t, nil)
+	key := issueSourceKey(t, keys, "owner")
+	csv := "Part,Supplier,Country\nMotor,Acme Holdings,Vietnam\nOrigin,Group,Qty\nCord,Marlowe Pellwick,4\n"
+	code, out := postSource(t, hs, key, []upload{{"t.csv", "text/csv", []byte(csv)}})
+	if code != 201 {
+		t.Fatal(code, out)
+	}
+	client := mcpClient(t, hs, map[string]string{"X-API-Key": key})
+	e, draft := callTool(t, client, "extract_product_from_media", map[string]any{"source_id": out["source_id"]})
+	for name, p := range map[string]string{"extract text": text(e), "extract structured": stringMustJSON(draft)} {
+		if l := leaks(p, "Acme", "Marlowe", "Pellwick"); len(l) > 0 {
+			t.Errorf("%s leaks %q", name, l)
+		}
+	}
+	for i, c := range raw.Calls() {
+		if l := leaks(stringMustJSON(c), "Acme", "Marlowe", "Pellwick"); len(l) > 0 {
+			t.Errorf("provider call %d leaks %q", i, l)
+		}
+	}
+}

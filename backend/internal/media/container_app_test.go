@@ -36,6 +36,7 @@ type appFixture struct {
 	mu    sync.Mutex
 	keys  map[string]bool
 	srcs  map[string]string
+	files map[string]bool
 	polls int
 	// notReady is how many health polls fail before the fixture is ready.
 	notReady int
@@ -43,7 +44,7 @@ type appFixture struct {
 
 func newAppFixture(t *testing.T, fault string) (*appFixture, *httptest.Server) {
 	t.Helper()
-	f := &appFixture{t: t, fault: fault, keys: map[string]bool{}, srcs: map[string]string{}}
+	f := &appFixture{t: t, fault: fault, keys: map[string]bool{}, srcs: map[string]string{}, files: map[string]bool{}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", f.health)
 	mux.HandleFunc("POST /v1/admin/api-keys", f.issue)
@@ -66,7 +67,13 @@ func newAppFixture(t *testing.T, fault string) (*appFixture, *httptest.Server) {
 		if owner == "" || owner != key {
 			return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: "not found"}}}, nil, nil
 		}
+		f.mu.Lock()
+		isFile := f.files[a.SourceID]
+		f.mu.Unlock()
 		out := f.caseBody()
+		if isFile {
+			out = f.fileCaseBody()
+		}
 		text := "Likely origin: China. Case id: case_fixture1."
 		if fault == "mcp-text-leak" {
 			text += " " + appPlantedName
@@ -98,6 +105,31 @@ func (f *appFixture) caseBody() map[string]any {
 		body["triage"] = map[string]any{"route": "auto"}
 	case "facts-lost":
 		body["facts"] = "Contact: [PERSON_aaaaaaaaaaaaaaaaaaaaaaaaaa]."
+	}
+	return body
+}
+
+// fileCaseBody is the case a faithful server makes from an uploaded document:
+// owned tokens in place of the party cells and every readable fact kept.
+func (f *appFixture) fileCaseBody() map[string]any {
+	facts := "=== FILE 1 SHEET 1 ===\nL4: Housing | Injection moulding | [COMPANY_aaaaaaaaaaaaaaaaaaaaaaaaaa] | [PERSON_bbbbbbbbbbbbbbbbbbbbbbbbbb] | Vietnam | 8467.21.0030 | 4\n" +
+		"L5: Gearbox | CNC machining | [COMPANY_cccccccccccccccccccccccccc] | [PERSON_dddddddddddddddddddddddddd] | China | 8483.40.5010 | 12\n" +
+		"L8: Fan | 9 | [COMPANY_cccccccccccccccccccccccccc] | FOB\n" +
+		"=== FILE 2 PAGE 1 ===\nL3: 1 | Motor housing | Moulding | [COMPANY_aaaaaaaaaaaaaaaaaaaaaaaaaa] | Vietnam\nL4: 2 | Gearbox | Machining | China\nL5: 3 | Battery pack | Assembly | (blank)\n"
+	body := map[string]any{
+		"id":           "case_fixture2",
+		"facts":        facts,
+		"llm_provider": "fake",
+		"prediction":   map[string]any{"origin_country": "China", "confidence": 0.5},
+		"triage":       map[string]any{"route": "needs_review"},
+	}
+	switch f.fault {
+	case "file-leak":
+		body["facts"] = facts + "Supplier " + appFileSupplier
+	case "file-facts-lost":
+		body["facts"] = "=== FILE 1 SHEET 1 ===\nL4: Housing | [COMPANY_aaaaaaaaaaaaaaaaaaaaaaaaaa] | [PERSON_bbbbbbbbbbbbbbbbbbbbbbbbbb]\n"
+	case "file-untokenized":
+		body["facts"] = strings.ReplaceAll(strings.ReplaceAll(facts, "[COMPANY_", "[ORDER_"), "[PERSON_", "[ORDER_")
 	}
 	return body
 }
@@ -158,6 +190,11 @@ func (f *appFixture) upload(w http.ResponseWriter, r *http.Request) {
 	}
 	f.mu.Lock()
 	f.srcs[id] = key
+	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/") {
+		id2 := "src_" + strings.Repeat("cd", 20)
+		f.srcs[id2], f.files[id2] = key, true
+		id = id2
+	}
 	f.mu.Unlock()
 	w.Header().Set("X-Unde-Privacy-View", "model")
 	w.WriteHeader(http.StatusCreated)
@@ -177,6 +214,13 @@ func (f *appFixture) predict(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusCreated)
+	f.mu.Lock()
+	isFile := f.files[in.SourceID]
+	f.mu.Unlock()
+	if isFile {
+		_ = json.NewEncoder(w).Encode(f.fileCaseBody())
+		return
+	}
 	_ = json.NewEncoder(w).Encode(f.caseBody())
 }
 
@@ -184,7 +228,8 @@ func (f *appFixture) getCase(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	ok := f.keys[r.Header.Get("X-API-Key")]
 	f.mu.Unlock()
-	if !ok || r.PathValue("id") != "case_fixture1" {
+	id := r.PathValue("id")
+	if !ok || (id != "case_fixture1" && id != "case_fixture2") {
 		http.Error(w, `{"code":"not_found"}`, http.StatusNotFound)
 		return
 	}
@@ -192,6 +237,9 @@ func (f *appFixture) getCase(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Unde-Privacy-View", "model")
 	}
 	body := f.caseBody()
+	if id == "case_fixture2" {
+		body = f.fileCaseBody()
+	}
 	if f.fault == "case-leak" {
 		body["facts"] = "Contact: " + appPlantedName
 	}
@@ -234,6 +282,9 @@ func TestAppDriverRejectsEveryBrokenGuarantee(t *testing.T) {
 		"case-leak":               "saved case",
 		"route-auto":              "route",
 		"facts-lost":              "legal facts",
+		"file-leak":               "planted identity",
+		"file-facts-lost":         "readable fact",
+		"file-untokenized":        "owned token",
 	}
 	for fault, want := range cases {
 		t.Run(fault, func(t *testing.T) {
