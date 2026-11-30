@@ -209,10 +209,16 @@ def _recovery_records(path,errors,kind):
 
 
 def _recovery_captures(raw,errors):
-    valid=[];ids={};reservations={}
+    valid=[];ids={};reservations={};monetary={}
     for row in raw:
+        financial=row.get('programme_reservation_id');cell=row.get('cell_id')
+        amounts=[row.get(key) for key in ('cost_nanos','reported_cost_nanos') if type(row.get(key)) is int and 0<=row[key]<=9223372036854775807]
+        if type(financial) is str and re.fullmatch(r'[A-Za-z0-9_.:-]{1,200}',financial) and amounts:
+            observation=monetary.setdefault(financial,{'cost_nanos':0,'cells':set()})
+            observation['cost_nanos']=max(observation['cost_nanos'],*amounts)
+            if type(cell) is str and re.fullmatch(r'[A-Za-z0-9_.-]+/(original|automatic_tokenization|stronger_minimization)/[012]',cell):observation['cells'].add(cell)
         try:
-            ident=row.get('id');financial=row.get('programme_reservation_id');cell=row.get('cell_id');cost=row.get('cost_nanos')
+            ident=row.get('id');cost=row.get('cost_nanos')
             if not all(type(v) is str and re.fullmatch(r'[A-Za-z0-9_.:-]{1,200}',v) for v in (ident,financial)):raise ValueError(ERROR)
             if type(cell) is not str or not re.fullmatch(r'[A-Za-z0-9_.-]+/(original|automatic_tokenization|stronger_minimization)/[012]',cell):raise ValueError(ERROR)
             if type(cost) is not int or not 0<=cost<=9223372036854775807 or row.get('status','error') not in ('answered','error'):raise ValueError(ERROR)
@@ -221,10 +227,31 @@ def _recovery_captures(raw,errors):
         except Exception:errors.add('captured_records_refused')
     usable=[row for row in valid if ids[row['id']]==1 and reservations[row['programme_reservation_id']]==1]
     if len(usable)!=len(valid):errors.add('captured_records_refused')
-    return usable
+    return usable,monetary
 
 
-def _recovery_financial(raw,ledger_reader,request,errors):
+def _monetary_projection(raw,monetary,errors,ledger=None):
+    usable={row['programme_reservation_id']:row for row in raw};result=[];seen={row['id'] for row in raw}
+    by_reservation={row['id']:row for row in ledger} if ledger is not None else {}
+    for reservation,observation in sorted(monetary.items()):
+        source=usable.get(reservation)
+        if source is None:
+            ident='monetary_'+sha(reservation.encode());nonce=0
+            while ident in seen:
+                nonce+=1;ident='monetary_'+sha((reservation+'/'+str(nonce)).encode())
+            seen.add(ident);cells=observation['cells']
+            row={'id':ident,'programme_reservation_id':reservation,'cell_id':next(iter(cells)) if len(cells)==1 else 'unattributed','status':'error','cost_nanos':observation['cost_nanos'],'charge_basis':'validated_monetary_observation','latency_ms':0,'recovered':True}
+        else:row=copy.deepcopy(source)
+        if observation['cost_nanos']>row['cost_nanos']:
+            errors.add('captured_records_refused');row.update(cost_nanos=observation['cost_nanos'],status='error',charge_basis='reserve_bound_uncertain')
+        authoritative=by_reservation.get(reservation)
+        if authoritative is not None and row['cell_id']!=authoritative['cell_id']:
+            errors.add('captured_records_refused');row.update(cell_id=authoritative['cell_id'],status='error')
+        result.append(row)
+    return result
+
+
+def _recovery_financial(raw,monetary,ledger_reader,request,errors):
     try:
         ledger=ledger_reader(request)
         if type(ledger) is not list:raise ValueError(ERROR)
@@ -235,25 +262,30 @@ def _recovery_financial(raw,ledger_reader,request,errors):
                 if value is None and key=='actual':continue
                 if type(value) is not int or not 0<=value<=9223372036854775807:raise ValueError(ERROR)
         recovered,recovered_financial=execution.reconcile_attempts([],ledger)
-        try:wire,financial=execution.reconcile_attempts(raw,ledger)
+        projected=_monetary_projection(raw,monetary,errors,ledger)
+        try:wire,financial=execution.reconcile_attempts(projected,ledger)
         except Exception:
             errors.add('captured_records_refused')
-            costs={row['programme_reservation_id']:row['cost_nanos'] for row in raw}
+            costs={row['programme_reservation_id']:row['cost_nanos'] for row in projected}
             for row in recovered:
                 row['cost_nanos']=max(row['cost_nanos'],costs.get(row['programme_reservation_id'],0))
             recovered_financial['complete']=False
             recovered_financial['cost_nanos']=sum(row['cost_nanos'] for row in recovered)
             matched={row['programme_reservation_id'] for row in recovered}
-            unmatched=[row for row in raw if row['programme_reservation_id'] not in matched]
+            unmatched=[row for row in projected if row['programme_reservation_id'] not in matched]
             if unmatched:
-                recovered_financial.update(cost_nanos=None,known_minimum_cost_nanos=sum(row['cost_nanos'] for row in recovered),unconfirmed_capture_cost_nanos=sum(row['cost_nanos'] for row in unmatched),accounting_status='UNAVAILABLE_NOT_ZERO')
+                recovered_financial.update(cost_nanos=None,known_minimum_cost_nanos=sum(row['cost_nanos'] for row in recovered),unconfirmed_capture_cost_nanos=sum(row['cost_nanos'] for row in unmatched),unconfirmed_reservations=len(unmatched),accounting_status='UNAVAILABLE_NOT_ZERO')
+                for row in unmatched:
+                    row=copy.deepcopy(row);row.update(id='unconfirmed_'+sha(row['programme_reservation_id'].encode()),status='error',charge_basis='unconfirmed_capture_charge',recovered=True);recovered.append(row)
+                recovered_financial['attempts']=len(recovered)
             return recovered,recovered_financial,False
         return wire,financial,True
     except Exception:
         errors.add('financial_recovery_unavailable')
-        # Only unambiguous, individually validated captures contribute a known minimum.
-        financial={'complete':False,'cost_nanos':None,'known_minimum_cost_nanos':sum(a['cost_nanos'] for a in raw),'uncertain_reservations':None,'accounting_status':'UNAVAILABLE_NOT_ZERO'}
-        return raw,financial,False
+        # Monetary observations are deduplicated independently of rejected answers.
+        projected=_monetary_projection(raw,monetary,errors)
+        financial={'complete':False,'cost_nanos':None,'known_minimum_cost_nanos':sum(a['cost_nanos'] for a in projected),'uncertain_reservations':None,'accounting_status':'UNAVAILABLE_NOT_ZERO'}
+        return projected,financial,False
 
 
 def finalize(run,request,population,process_status,*,ledger_reader=_ledger_rows,source_consistent=True):
@@ -277,8 +309,8 @@ def finalize(run,request,population,process_status,*,ledger_reader=_ledger_rows,
     evidence='gateway_model_receipt' if public else 'unverified_execution_attempt'
     raw,raw_ok=_recovery_records(run.path/'attempts.jsonl',errors,'captured_records_refused')
     partial,partial_ok=_recovery_records(run.path/'cells.partial.jsonl',errors,'logical_records_refused')
-    raw=_recovery_captures(raw,errors)
-    wire,financial,reconcile_ok=_recovery_financial(raw,ledger_reader,request,errors)
+    raw,monetary=_recovery_captures(raw,errors)
+    wire,financial,reconcile_ok=_recovery_financial(raw,monetary,ledger_reader,request,errors)
     run.write_bytes('attempts.reconciled.jsonl',b''.join(execution.canonical(row)+b'\n' for row in wire))
     try:rows=complete_rows(keys,partial,wire,binding,evidence)
     except Exception:
