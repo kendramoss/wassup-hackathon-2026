@@ -15,6 +15,8 @@ HERE=pathlib.Path(__file__).resolve().parent
 spec=importlib.util.spec_from_file_location('admission',HERE/'study_admission.py')
 a=importlib.util.module_from_spec(spec);spec.loader.exec_module(a)
 
+OLD_DEV1_CONFIG='''{"alias_sha256":"7153cf825d0829dac9b5418fad980b73bf6fc7affded08e5fdd973ec52c50592","execution_contract":"complete_grid_three_modes_three_repeats_fresh_raw_attempts_v1","profile_sha256":"4cd5909fa7d51d08f648d28f91ca022cb35d4756234afd72276db67316f2d225","protocol_sha256":"5af2b6e546d31b54d0ff06e31b34addc6516263257ef166aadffe59780ce754e","public_sources":{"https://aistudio.google.com/docs/long-decode":"a23174377b3034954a84f4af7be3fe930bb2a75b5da54e7c779b23462d8fbf8a","https://aistudio.google.com/docs/models/gemini-3.8-flash":"586a8c17a6e5e8659b4f2bcd270fc171b17e283905963c687d7c1f402f2875f9","https://aistudio.google.com/docs/models/gemini-4-argon":"d875c7a2f6b0a54523a0b0625b9bb3989a11558952fa51d251cf0f9a64e9152b","https://aistudio.google.com/docs/pricing":"25c38f04bee177640f35fa4dc8b88bdd5c140574bd500fd91110d18b476160db","https://aistudio.google.com/docs/thinking":"a964d5cf09c78e857929495388c4b425bfe1901f83f415b2c6239fd8130d2588","https://docs.litellm.ai/docs/providers/gemini":"2cea46beccc192ff5c93142b7076fa598f67dcd2b68c601c31583bc4b6db1691"},"rates_and_limits":{"gemini-3.8-flash":{"billed_input_upper":1048576,"billed_output_and_thinking_upper":65536,"charge_input_usd_per_million":"1.35","charge_output_usd_per_million":"6.75","outbound_output_cap":8192,"per_raw_attempt_usd":"9.9100432","policy_floor_input_usd_per_million":"7.2","policy_floor_output_usd_per_million":"36","reservation_input_usd_per_million":"7.2","reservation_output_usd_per_million":"36"},"gemini-4-argon":{"billed_input_upper":1048576,"billed_output_and_thinking_upper":1048576,"charge_input_usd_per_million":"3.6","charge_output_usd_per_million":"18","outbound_output_cap":8192,"per_raw_attempt_usd":"45.2994832","policy_floor_input_usd_per_million":"7.2","policy_floor_output_usd_per_million":"36","reservation_input_usd_per_million":"7.2","reservation_output_usd_per_million":"36"}},"response_identity_policy":"exact_requested_alias_or_metadata_upstream_id","source_default_client_timeouts":"primary_and_shared30_engine_fallback60_not_measured_deployed_configuration","supplement_execution_sha256":"27c2283d4e91b92ac9b1f01d327daa8f79e6358e9aca4fda3aa36df117bb5a10"}'''
+
 class LiveAdmissionTests(unittest.TestCase):
  def module(self):
   try:
@@ -48,6 +50,64 @@ class LiveAdmissionTests(unittest.TestCase):
   with self.assertRaises(ValueError):m._pricing(profile,m._metadata(expensive),sources,now='2026-11-30T00:00:00Z',ends_by='2026-12-01T12:00:00Z')
   broken=copy.deepcopy(meta);broken['gemini-3.8-flash']['input_usd_per_million']='0.000001'
   with self.assertRaises(ValueError):m._pricing(profile,broken,sources,now='2026-11-30T00:00:00Z',ends_by='2026-12-01T12:00:00Z')
+ def test_billable_segment_replaces_capability_hold_without_quality_or_capability_change(self):
+  m=self.module();meta=m._metadata(self.metadata());profile=json.loads((HERE/'live-profile.json').read_bytes())
+  self.assertEqual(meta['gemini-4-argon']['max_output_tokens'],1048576)
+  sources=dict(m.REVIEWED_SOURCES)
+  result=m._pricing(profile,meta,sources,now='2026-11-30T00:00:00Z',ends_by='2026-12-01T12:00:00Z')
+  for alias in m.ALIASES:
+   bound=result['proofs'][alias]['billing_bound']
+   self.assertEqual((bound['output_and_thinking_tokens'],bound['input_tokens']),(65536,1048576))
+   self.assertEqual(bound['billable_output_scope'],'documented_normal_single_foreground_segment')
+   self.assertEqual(result['proofs'][alias]['outbound_output_cap'],8192)
+   self.assertEqual(result['forecast']['aliases'][alias]['per_raw_attempt_usd'],'9.9100432')
+  self.assertEqual(result['proofs']['gemini-4-argon']['billing_bound']['model_capability_output_tokens'],1048576)
+  self.assertEqual(result['proofs']['gemini-3.8-flash']['billing_bound']['model_capability_output_tokens'],65536)
+  self.assertEqual(result['forecast']['simultaneous_holds']['max_in_flight_hold_usd'],'39.6401728')
+  self.assertEqual(result['forecast']['whole_plan_raw_attempts'],33624)
+  self.assertFalse(result['forecast']['completion_affordability_guaranteed'])
+  self.assertIn('gateway_internal_retries_and_continuations_not_attested',result['contract_assumptions'])
+  self.assertNotIn('141.55776',json.dumps(result))
+  short=self.metadata();short[0]['model_info']['max_output_tokens']=65536
+  with self.assertRaises(ValueError):m._metadata(short)
+ def test_whole_logical_artifact_capacity_is_64mib_while_per_artifact_inspection_is_unchanged(self):
+  import inspect
+  m=self.module();scoring=m._module('study_scoring')
+  self.assertEqual(m.LOGICAL_ARTIFACT_LIMIT,64*1024*1024)
+  source=inspect.getsource(m._dev_selection)
+  self.assertNotIn('33554432',source)
+  self.assertEqual(source.count('LOGICAL_ARTIFACT_LIMIT'),3)
+  contract=scoring.NORMALIZATION_CONTRACT
+  self.assertEqual((contract['string_bytes'],contract['inspected_text_bytes'],contract['nodes'],contract['structural_depth'],contract['encoded_layers']),(4*1024*1024,32*1024*1024,100000,64,8))
+  with tempfile.TemporaryDirectory() as d:
+   root=pathlib.Path(d);root.chmod(0o700)
+   for size,ok in ((40*1024*1024,True),(64*1024*1024,True),(64*1024*1024+1,False)):
+    path=root/'artifact.jsonl'
+    with open(path,'wb') as stream:stream.write(b'x'*(size-1)+b'\n')
+    path.chmod(0o600)
+    if ok:self.assertEqual(len(m._read(path,m.LOGICAL_ARTIFACT_LIMIT)),size)
+    else:
+     with self.assertRaises(ValueError):m._read(path,m.LOGICAL_ARTIFACT_LIMIT)
+    path.unlink()
+ def test_v2_effective_protocol_binds_annex_and_actual_old_dev1_metadata_cannot_promote(self):
+  m=self.module();root,manifest,helper,sources,fetch=self.fixture_repository(m);role=m._module('preservation_role')
+  old=json.loads(OLD_DEV1_CONFIG);self.assertEqual(m._hash(m._canonical(old)),'4ec67353cf0ccef9f3954694783e63da43e1293a08e0c9de3e115c71a37d3acf')
+  self.assertNotIn('effective_protocol',old);self.assertEqual(old['rates_and_limits']['gemini-4-argon']['billed_output_and_thinking_upper'],1048576)
+  with mock.patch.object(m,'HERE',root/'eval/privacy'),mock.patch.object(m,'REVIEWED_SOURCES',sources),mock.patch.object(m,'_fetch',side_effect=fetch):
+   admitted=m.authorize(manifest)
+  config=admitted['config'];binding=admitted['study_binding']
+  self.assertEqual(config['effective_protocol'],role.effective_protocol(manifest['protocol_sha256']))
+  self.assertEqual(config['effective_protocol']['v1_protocol_sha256'],binding['protocol_sha256'])
+  self.assertNotEqual(binding['config_sha256'],m._hash(m._canonical(old)))
+  for alias in m.ALIASES:self.assertEqual(config['rates_and_limits'][alias]['billed_output_and_thinking_upper'],65536)
+  stale=dict(binding,config_sha256=m._hash(m._canonical(old)),schema_version=2,split='dev',mode='automatic_tokenization',assay_validity_contract='x',dev_receipts_sha256='a'*64,dev_wire_sha256='b'*64,dev_transport_sha256='c'*64,dev_execution_sha256='d'*64)
+  path=root/'eval/privacy/selection.json';path.write_text(json.dumps(stale))
+  subprocess.run(['git','-C',str(root),'add','.'],check=True,stdout=subprocess.DEVNULL);subprocess.run(['git','-C',str(root),'commit','-qm','synthetic old dev1 selection'],check=True,stdout=subprocess.DEVNULL)
+  commit=subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True).strip()
+  request={'commit':commit,'path':'eval/privacy/selection.json','sha256':a.sha256(path.read_bytes()),'evidence_directory':str(root/'missing')}
+  def never(*args,**kw):raise AssertionError('old DEV1 evidence was read')
+  with mock.patch.object(m,'HERE',root/'eval/privacy'),mock.patch.object(m,'_read',side_effect=never):
+   with self.assertRaises(ValueError):m._dev_selection(root,request,binding,config,helper)
  def test_actual_temporary_programme_status_not_copied_balance(self):
   m=self.module()
   with tempfile.TemporaryDirectory() as d:
@@ -87,7 +147,7 @@ class LiveAdmissionTests(unittest.TestCase):
  def fixture_repository(self,m):
   tmp=tempfile.TemporaryDirectory(prefix='privacy-live-synthetic-');self.addCleanup(tmp.cleanup)
   base=pathlib.Path(tmp.name);root=base/'wt/repo';folder=root/'eval/privacy';folder.mkdir(parents=True)
-  for name in ['live_admission.py','study_admission.py','study_profile.py','study_scoring.py','absolute_pricing.py','study_driver.py','programme_budget.py','live-profile.json','protocol.json','supplement-execution.json']:(folder/name).write_bytes((HERE/name).read_bytes())
+  for name in ['preservation_role.py','preservation-role-annex-v2.json','live_admission.py','study_admission.py','study_profile.py','study_scoring.py','absolute_pricing.py','study_driver.py','programme_budget.py','live-profile.json','protocol.json','supplement-execution.json']:(folder/name).write_bytes((HERE/name).read_bytes())
   (folder/'fixtures').mkdir();(folder/'fixtures/utility-dev.jsonl').write_bytes((HERE/'fixtures/utility-dev.jsonl').read_bytes())
   (root/'backend').mkdir();(root/'backend/code.go').write_text('package fixture\n');(root/'.gitignore').write_text('__pycache__/\n')
   ledger=base/'spend.jsonl';ledger.write_text('{"usd":1,"note":"synthetic"}\n');ledger.chmod(0o600)

@@ -2,9 +2,11 @@
 """Deterministic frozen-protocol scoring. This module performs no inference/network I/O."""
 import collections
 import hashlib
+import importlib.util
 import html
 import json
 import math
+import pathlib
 import random
 import re
 import statistics
@@ -239,6 +241,22 @@ def score(fixtures, rows, resamples=10000):
     return report
 
 
+def _preservation_clear(t):
+    # Legacy reports without the annex retain strict v1 semantics. A v2 report must carry
+    # the exact committed annex, keep every raw v1 flag visible and account for each one.
+    if 'preservation_role_annex' not in t and 'decision_fact_missing_v2' not in t and 'role_annex_exclusions' not in t:
+        return t.get('final_preserved_missing')==[]
+    try:
+        spec=importlib.util.spec_from_file_location('privacy_role_for_selection',pathlib.Path(__file__).resolve().with_name('preservation_role.py'))
+        role=importlib.util.module_from_spec(spec);spec.loader.exec_module(role)
+        expected=role.annex_identity()
+    except Exception:
+        return False
+    v1=t.get('final_preserved_missing');v2=t.get('decision_fact_missing_v2');excluded=t.get('role_annex_exclusions')
+    return (t.get('preservation_role_annex')==expected and type(v1) is list and v2==[] and type(excluded) is list
+            and len(v1)==len(excluded) and all(type(x) is dict and x.get('type')=='country' and type(x.get('label_start')) is int for x in excluded))
+
+
 def select(report, transport):
     if report.get('split') != 'dev':
         raise ValueError('selection is development-only')
@@ -257,7 +275,7 @@ def select(report, transport):
         if (t.get('schema_version')==1 and t.get('split')=='dev' and t.get('mode')==mode
                 and t.get('evidence_kind')=='offline_actual_boundaries_fake_model' and t.get('study_binding')==binding
                 and t.get('cases')==114 and t.get('complete') is True and t.get('no_original_binary') is True
-                and type(t.get('escapes')) is int and t['escapes']==0 and t.get('final_preserved_missing')==[]
+                and type(t.get('escapes')) is int and t['escapes']==0 and _preservation_clear(t)
                 and t.get('detector_control_or_preserved_alterations')==[] and m['new_unsafe_confident']==0
                 and all(m['comparison'][k]['disposition']=='supported' and m['comparison'][k].get('resamples')==10000 for k in ('agreement','coverage'))):
             return {'mode': mode, 'reason': 'development gates supported; reserved unscored'}

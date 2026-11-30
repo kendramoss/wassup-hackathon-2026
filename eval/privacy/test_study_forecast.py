@@ -20,7 +20,8 @@ def proof(alias,out_bound,**patch):
     value={'schema_version':2,'model':alias,'resolved_models':[alias],
            'input_usd_per_million':'7.20','output_usd_per_million':'36.00','outbound_output_cap':8192,
            'billing_bound':{'basis':'documented_absolute_including_thinking','input_tokens':1048576,
-               'output_and_thinking_tokens':out_bound,'max_upstream_calls':1,
+               'output_and_thinking_tokens':65536,'model_capability_output_tokens':out_bound,
+               'billable_output_scope':'documented_normal_single_foreground_segment','max_upstream_calls':1,
                'source_url':'https://aistudio.google.com/docs/models/'+alias,'source_sha256':'c'*64,
                'reasoning_included':True,'multiplication_policy':'single_outbound_model_request_no_adapter_continuation'},
            'verified_at':'2026-01-01T00:00:00Z','valid_until':'2026-01-03T00:00:00Z',
@@ -47,8 +48,11 @@ class RateForecastTests(unittest.TestCase):
         self.assertEqual(result['whole_plan_raw_attempts'],33624)
         self.assertEqual(result['raw_call_bounds']['mcp-source'],1546)
         self.assertEqual(result['dominating_alias'],'gemini-4-argon')
-        self.assertEqual(result['dominating_per_raw_attempt_usd'],'45.2994832')
-        self.assertEqual(result['full_worst_case_sum_usd'],'1523149.8231168')
+        self.assertEqual(result['dominating_per_raw_attempt_usd'],'9.9100432')
+        self.assertEqual(result['full_worst_case_sum_usd'],'333215.2925568')
+        self.assertEqual(result['simultaneous_holds']['max_in_flight_hold_usd'],'39.6401728')
+        self.assertEqual(result['aliases']['gemini-4-argon']['per_raw_attempt_usd'],'9.9100432')
+        self.assertEqual(result['aliases']['gemini-4-argon']['model_capability_output_tokens'],1048576)
         self.assertEqual(result['full_worst_case_basis'],'whole_plan_raw_attempts_x_dominating_alias_reserve_bound')
         self.assertEqual(result['aliases']['gemini-3.8-flash']['per_raw_attempt_usd'],'9.9100432')
         self.assertNotEqual(result['whole_plan_raw_attempts'],5724)
@@ -72,7 +76,7 @@ class RateForecastTests(unittest.TestCase):
         self.assertEqual(result['expected_spend_status'],'NOT_ESTIMATED')
         self.assertFalse(result['simultaneous_holds']['whole_plan_hold_required'])
         self.assertEqual(result['simultaneous_holds']['max_in_flight'],4)
-        self.assertEqual(result['simultaneous_holds']['max_in_flight_hold_usd'],'181.1979328')
+        self.assertEqual(result['simultaneous_holds']['max_in_flight_hold_usd'],'39.6401728')
         self.assertEqual(result['price_provenance'],'numeric_floor_check_only_not_authenticated_provenance')
         self.assertTrue(result['b2_must_verify_fresh_metadata_and_tiers'])
 

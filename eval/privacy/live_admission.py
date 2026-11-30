@@ -130,6 +130,8 @@ def _keys(value,keys):
  if type(value) is not dict or set(value)!=set(keys):raise ValueError(ERROR)
  return value
 
+LOGICAL_ARTIFACT_LIMIT=67108864
+
 def _read(path,limit=1048576):
  fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW)
  try:
@@ -251,12 +253,12 @@ def _pricing(profile,metadata,sources,*,now,ends_by):
   source='https://aistudio.google.com/docs/models/'+name
   proofs[name]={'schema_version':2,'model':name,'resolved_models':[item['resolved_model']],
    'input_usd_per_million':'7.2','output_usd_per_million':'36','outbound_output_cap':8192,
-   'billing_bound':{'basis':'documented_absolute_including_thinking','input_tokens':1048576,'output_and_thinking_tokens':item['max_output_tokens'],'max_upstream_calls':1,'source_url':source,'source_sha256':sources[source],'reasoning_included':True,'multiplication_policy':'single_outbound_model_request_no_adapter_continuation'},
+   'billing_bound':{'basis':'documented_absolute_including_thinking','input_tokens':1048576,'output_and_thinking_tokens':65536,'model_capability_output_tokens':item['max_output_tokens'],'billable_output_scope':'documented_normal_single_foreground_segment','max_upstream_calls':1,'source_url':source,'source_sha256':sources[source],'reasoning_included':True,'multiplication_policy':'single_outbound_model_request_no_adapter_continuation'},
    'verified_at':now,'valid_until':ends_by,'price_basis':'worst_applicable_tier','public_source_sha256':sources['https://aistudio.google.com/docs/pricing'],'gateway_metadata_sha256':meta_hash}
  forecast=a.profile_plan_forecast(profile,proofs,floors,charges,now=now,ends_by=ends_by)
  return {'proofs':proofs,'floors':floors,'charge_rates':charges,'forecast':forecast,'metadata_sha256':meta_hash,'public_sources':dict(sources),
   'charge_estimate_basis':'maximum_unexcluded_observed_and_reviewed_published_tiers_over_run_window',
-  'contract_assumptions':['documented_single_upstream_model_call','gateway_internal_retries_and_continuations_not_attested','no_adapter_continuation_or_streaming','contract_violation_records_known_charge_and_shared_halt']}
+  'contract_assumptions':['documented_normal_single_foreground_segment_65536_thinking_and_visible_output','model_capability_1048576_is_not_the_billable_bound','documented_single_upstream_model_call','gateway_internal_retries_and_continuations_not_attested','no_adapter_continuation_or_streaming','contract_violation_records_known_charge_and_shared_halt']}
 
 
 def _programme(helper,expected):
@@ -338,9 +340,9 @@ def _dev_selection(root,request,binding,config,helper):
   if selection.get(key)!=value:raise ValueError(ERROR)
  directory=pathlib.Path(request['evidence_directory'])
  execution_raw=_read(directory/'run.json',16777216)
- transport_raw=_read(directory/'transport.json',33554432)
- wire_raw=_read(directory/'attempts.jsonl',67108864)
- raw=_read(directory/'utility.jsonl',33554432)
+ transport_raw=_read(directory/'transport.json',LOGICAL_ARTIFACT_LIMIT)
+ wire_raw=_read(directory/'attempts.jsonl',LOGICAL_ARTIFACT_LIMIT)
+ raw=_read(directory/'utility.jsonl',LOGICAL_ARTIFACT_LIMIT)
  for field,data in (('dev_execution_sha256',execution_raw),('dev_transport_sha256',transport_raw),('dev_wire_sha256',wire_raw),('dev_receipts_sha256',raw)):
   if selection.get(field)!=_hash(data):raise ValueError(ERROR)
  execution=json.loads(execution_raw);_validate_execution(execution,binding)
@@ -387,7 +389,8 @@ def _evaluate(manifest,root,profile,metadata,sources,programme,*,now,helper=None
  if _hash(protocol)!=manifest['protocol_sha256'] or a.profile_sha256(profile)!=manifest['profile_sha256']:raise ValueError(ERROR)
  config={'profile_sha256':manifest['profile_sha256'],'protocol_sha256':manifest['protocol_sha256'],'alias_sha256':scoring.alias_hash(),
   'public_sources':dict(sources),'rates_and_limits':json.loads(_canonical(pricing['forecast']['aliases'])),'supplement_execution_sha256':_hash(_read(root/'eval/privacy/supplement-execution.json')),
-  'source_default_client_timeouts':'primary_and_shared30_engine_fallback60_not_measured_deployed_configuration','execution_contract':'complete_grid_three_modes_three_repeats_fresh_raw_attempts_v1','response_identity_policy':'exact_requested_alias_or_metadata_upstream_id'}
+  'effective_protocol':_module('preservation_role').effective_protocol(manifest['protocol_sha256']),
+ 'source_default_client_timeouts':'primary_and_shared30_engine_fallback60_not_measured_deployed_configuration','execution_contract':'complete_grid_three_modes_three_repeats_fresh_raw_attempts_v1','response_identity_policy':'exact_requested_alias_or_metadata_upstream_id'}
  # Verification timestamps are run-specific; semantic rates/limits are not.
  for entry in config['rates_and_limits'].values():entry.pop('pricing_sha256',None)
  binding={k:manifest[k] for k in ('candidate_commit','harness_commit','protocol_sha256')}

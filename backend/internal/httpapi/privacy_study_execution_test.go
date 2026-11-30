@@ -104,3 +104,37 @@ func TestPrivacyExecutionLifecycleCancelsAndRejectsLateSends(t *testing.T) {
 		t.Fatal("late send admitted")
 	}
 }
+
+func TestPrivacyExecutionLogicalJournalCapacityIs64MiBForWholePlan(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	journal, err := newStudyExecutionJournal(dir)
+	if err != nil {
+		t.Fatal("journal constructor refused owned directory")
+	}
+	defer journal.Close()
+	row := map[string]string{"p": string(bytesOf('x', 1<<20-64))}
+	accepted := 0
+	for ; accepted < 80; accepted++ {
+		if journal.Append("cells.partial.jsonl", row) != nil {
+			break
+		}
+	}
+	info, err := os.Stat(filepath.Join(dir, "cells.partial.jsonl"))
+	if err != nil || accepted < 40 || accepted > 66 || info.Size() <= 32<<20 || info.Size() > 64<<20 {
+		t.Fatalf("whole logical journal capacity not between 32 and 64 MiB: rows=%d size=%d", accepted, info.Size())
+	}
+	if journal.halt != "artifact_write_failed" {
+		t.Fatal("journal exhaustion did not abort the run")
+	}
+}
+
+func bytesOf(b byte, n int) []byte {
+	out := make([]byte, n)
+	for i := range out {
+		out[i] = b
+	}
+	return out
+}

@@ -97,7 +97,7 @@ def planned_keys(phase,population):
 def projected_transport_fixture(fixture,mode):
     driver=module('study_driver');original=fixture['payload'];prepared=driver.mode_input(mode,original)
     if mode!='stronger_minimization':return copy.deepcopy(fixture),[]
-    result=copy.deepcopy(fixture);result['payload']=prepared;mapping={};new=0;old=0
+    result=copy.deepcopy(fixture);result['payload']=prepared;result['projected_payload_sha256']=sha(prepared.encode());mapping={};new=0;old=0
     kept=[]
     for line in original.splitlines(keepends=True):
         text=line.rstrip('\r\n')
@@ -145,7 +145,7 @@ def transport_reports(fixtures,captures,binding):
 def utility_privacy(fixtures,rows,wire):
     scoring=module('study_scoring');by_id={r['id']:r for r in fixtures};by_cell={}
     for attempt in wire:by_cell.setdefault(attempt['cell_id'],[]).append(attempt)
-    hits=[];missing=[]
+    role=module('preservation_role');hits=[];missing=[];missing_v2=[];role_excluded=[]
     for row in rows:
         if row['mode']=='original':continue
         fixture=by_id[row['case_id']];cell='/'.join(map(str,(row['case_id'],row['mode'],row['repeat'])))
@@ -156,9 +156,14 @@ def utility_privacy(fixtures,rows,wire):
         for attempt in by_cell.get(cell,[]):
             request=attempt.get('request_body')
             if request:
+                flagged=[]
                 for label in fixture['preserved']:
-                    if scoring.normalize(label['value']) not in scoring.normalize(request):missing.append({'case_id':row['case_id'],'mode':row['mode'],'type':label['type']})
-    return {'schema_version':1,'complete':len(rows)==len(fixtures)*9,'escapes':len(hits),'escape_hits':hits,'final_preserved_missing':missing,'no_original_binary':True}
+                    if scoring.normalize(label['value']) not in scoring.normalize(request):
+                        entry={'case_id':row['case_id'],'mode':row['mode'],'type':label['type']};missing.append(entry);flagged.append((label,entry))
+                if flagged:
+                    decided=role.report_fields(fixture,flagged);missing_v2+=decided['decision_fact_missing_v2'];role_excluded+=decided['role_annex_exclusions']
+    return {'schema_version':1,'complete':len(rows)==len(fixtures)*9,'escapes':len(hits),'escape_hits':hits,'final_preserved_missing':missing,'no_original_binary':True,
+            'preservation_role_annex':role.annex_identity(),'decision_fact_missing_v2':missing_v2,'role_annex_exclusions':role_excluded}
 
 
 def complete_rows(keys,partial,attempts,binding,evidence_kind):
@@ -347,11 +352,11 @@ def _utility_evidence(run,report,phase,rows,wire,binding):
     captures,captures_ok=records(run.path/'transport-captures.jsonl',partial=True)
     try:
         transport=transport_reports(transport_fixtures,captures,binding)
-        transport_ok=captures_ok and all(v['complete'] and v['escapes']==0 and not v['final_preserved_missing'] and not v['detector_control_or_preserved_alterations'] for v in transport.values())
+        transport_ok=captures_ok and all(v['complete'] and v['escapes']==0 and not v['decision_fact_missing_v2'] and not v['detector_control_or_preserved_alterations'] for v in transport.values())
     except Exception:transport={};transport_ok=False
     run.write_json('transport.json',transport)
     privacy=utility_privacy(fixtures,rows,wire);run.write_json('utility-privacy.json',privacy)
-    report['execution_eligible']=report['execution_eligible'] and transport_ok and privacy['escapes']==0 and not privacy['final_preserved_missing']
+    report['execution_eligible']=report['execution_eligible'] and transport_ok and privacy['escapes']==0 and not privacy['decision_fact_missing_v2']
     if not report['execution_eligible']:report['execution_status']='ABORTED_EVIDENCE_OR_EXECUTION'
     score=scoring.score(fixtures,rows,resamples=10000);run.write_json('score.json',score)
     selected=scoring.select(score,transport) if phase=='dev' and report['execution_eligible'] else {'mode':None,'reason':'run incomplete/ineligible or reserved; no selection permitted'}

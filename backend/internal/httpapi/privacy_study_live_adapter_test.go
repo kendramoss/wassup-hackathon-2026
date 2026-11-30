@@ -51,6 +51,17 @@ func studyLiveString(object map[string]any, key string) string {
 	value, _ := object[key].(string)
 	return value
 }
+func studyLiveHex64(value string) bool {
+	if len(value) != 64 {
+		return false
+	}
+	for _, c := range value {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
 func studyLiveMap(object map[string]any, key string) map[string]any {
 	value, _ := object[key].(map[string]any)
 	return value
@@ -113,6 +124,10 @@ func newStudyGatewaysFromAdmission(authority studyBootstrapAuthority, capture fu
 	if config == nil || studyLiveHash(config) != studyLiveString(binding, "config_sha256") {
 		return nil, errStudyGateway
 	}
+	effective := studyLiveMap(config, "effective_protocol")
+	if len(effective) < 3 || studyLiveString(effective, "preservation_role_annex_version") != "preservation-role-annex-v2" || !studyLiveHex64(studyLiveString(effective, "preservation_role_annex_sha256")) || !studyLiveHex64(studyLiveString(effective, "v1_protocol_sha256")) {
+		return nil, errStudyGateway
+	}
 	programme := studyLiveMap(public, "programme")
 	if programme["ceiling_usd"] != "1000" {
 		return nil, errStudyGateway
@@ -158,11 +173,12 @@ func newStudyGatewaysFromAdmission(authority studyBootstrapAuthority, capture fu
 			return nil, errStudyGateway
 		}
 		minimumInput, minimumOutput := int64(2_000_000_000), int64(10_000_000_000)
-		billedOutput := 1_048_576
+		const billedOutput, billableScope = 65536, "documented_normal_single_foreground_segment"
+		capability := 1_048_576
 		if alias == studyAliasFallback {
-			minimumInput, minimumOutput, billedOutput = 750_000_000, 3_750_000_000, 65536
+			minimumInput, minimumOutput, capability = 750_000_000, 3_750_000_000, 65536
 		}
-		if ci < minimumInput || co < minimumOutput || studyLiveInt(price, "billed_input_upper") != 1_048_576 || studyLiveInt(price, "billed_output_and_thinking_upper") != billedOutput || studyLiveInt(price, "outbound_output_cap") != 8192 {
+		if ci < minimumInput || co < minimumOutput || studyLiveInt(price, "billed_input_upper") != 1_048_576 || studyLiveInt(price, "billed_output_and_thinking_upper") != billedOutput || studyLiveInt(price, "model_capability_output_tokens") != capability || studyLiveString(price, "billable_output_scope") != billableScope || studyLiveInt(price, "outbound_output_cap") != 8192 {
 			return nil, errStudyGateway
 		}
 		c := studyGatewayConfig{BaseURL: envelope.Connection.Base, Key: envelope.Connection.Key, Model: alias, AllowedResolved: []string{alias, "vertex_ai/" + alias}, Coordinator: helper,

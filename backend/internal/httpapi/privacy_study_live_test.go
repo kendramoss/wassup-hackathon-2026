@@ -42,15 +42,15 @@ func liveFixtureGrant(t *testing.T) map[string]any {
 	connection := map[string]string{"base_url": "https://example.com", "key": "synthetic-live-fixture-key"}
 	aliases := map[string]any{}
 	for _, alias := range []string{"gemini-4-argon", "gemini-3.8-flash"} {
-		output := 1048576
+		capability := 1048576
 		ci, co := "4", "20"
 		if alias == "gemini-3.8-flash" {
-			output = 65536
+			capability = 65536
 			ci, co = "0.75", "3.75"
 		}
-		aliases[alias] = map[string]any{"reservation_input_usd_per_million": "7.2", "reservation_output_usd_per_million": "36", "charge_input_usd_per_million": ci, "charge_output_usd_per_million": co, "billed_input_upper": 1048576, "billed_output_and_thinking_upper": output, "outbound_output_cap": 8192}
+		aliases[alias] = map[string]any{"reservation_input_usd_per_million": "7.2", "reservation_output_usd_per_million": "36", "charge_input_usd_per_million": ci, "charge_output_usd_per_million": co, "billed_input_upper": 1048576, "billed_output_and_thinking_upper": 65536, "model_capability_output_tokens": capability, "billable_output_scope": "documented_normal_single_foreground_segment", "outbound_output_cap": 8192}
 	}
-	config := map[string]any{"fixture": "synthetic authority, not live evidence"}
+	config := map[string]any{"fixture": "synthetic authority, not live evidence", "effective_protocol": map[string]any{"v1_protocol_sha256": strings.Repeat("a", 64), "preservation_role_annex_version": "preservation-role-annex-v2", "preservation_role_annex_sha256": strings.Repeat("b", 64)}}
 	admission := map[string]any{"schema_version": 1, "status": "ADMITTED_NOT_SENT", "phase": "dev", "run_id": "synthetic-live-fixture", "verified_at": time.Now().UTC().Format(time.RFC3339Nano), "ends_by": time.Now().Add(time.Hour).UTC().Format(time.RFC3339Nano), "study_binding": map[string]string{"config_sha256": liveFixtureHash(config)}, "programme": map[string]string{"programme_id": id, "coordinator_sha256": hash, "ceiling_usd": "1000"}, "pricing": map[string]any{"forecast": map[string]any{"aliases": aliases}}, "config": config, "connection_binding_sha256": liveFixtureHash(connection)}
 	bounds := studyRouteBounds(studyFrozenProfile.Quality)
 	bounds["supplemental_raw_attempts"] = 9 * (12*bounds["general"] + bounds["planner"] + bounds["chat"] + bounds["mcp-source"] + 3*bounds["media"])
@@ -104,6 +104,9 @@ func TestPrivacyLiveHTTPSFactoryUsesExplicitPricesAndActualTemporaryAuthority(t 
 	if len(captured) != 1 || captured[0].EvidenceKind != "gateway_model_receipt" || captured[0].AdmissionSHA256 == "" {
 		t.Fatal("admitted raw attempt lacks immutable admission provenance")
 	}
+	if captured[0].ReservedNanos != 9_910_043_200 || gateways["gemini-4-argon"].cfg.BillingMaxOutputTokens != 65536 || gateways["gemini-4-argon"].cfg.MaxOutputTokens != 8192 || gateways["gemini-3.8-flash"].cfg.BillingMaxOutputTokens != 65536 {
+		t.Fatal("normal foreground-segment hold arithmetic or unchanged request quality drifted")
+	}
 	profileRaw, _ := json.Marshal(studyFrozenProfile)
 	profile, err := newStudyRuntimeProfile(profileRaw, gateways)
 	if err != nil {
@@ -124,7 +127,7 @@ func TestPrivacyLiveHTTPSFactoryUsesExplicitPricesAndActualTemporaryAuthority(t 
 	}
 }
 func TestPrivacyLiveFactoryRefusesTamperedConnectionExpiredAuthorityAndUnknownFields(t *testing.T) {
-	for _, variant := range []string{"connection", "expiry", "unknown", "charge", "bounds"} {
+	for _, variant := range []string{"connection", "expiry", "unknown", "charge", "bounds", "capability-hold", "legacy-protocol", "scope"} {
 		t.Run(variant, func(t *testing.T) {
 			grant := liveFixtureGrant(t)
 			ad := grant["admission"].(map[string]any)
@@ -139,6 +142,13 @@ func TestPrivacyLiveFactoryRefusesTamperedConnectionExpiredAuthorityAndUnknownFi
 				ad["pricing"].(map[string]any)["forecast"].(map[string]any)["aliases"].(map[string]any)["gemini-3.8-flash"].(map[string]any)["charge_input_usd_per_million"] = "0"
 			case "bounds":
 				ad["pricing"].(map[string]any)["forecast"].(map[string]any)["whole_plan_raw_attempts"] = 5724
+			case "capability-hold":
+				ad["pricing"].(map[string]any)["forecast"].(map[string]any)["aliases"].(map[string]any)["gemini-4-argon"].(map[string]any)["billed_output_and_thinking_upper"] = 1048576
+			case "scope":
+				ad["pricing"].(map[string]any)["forecast"].(map[string]any)["aliases"].(map[string]any)["gemini-4-argon"].(map[string]any)["billable_output_scope"] = "unbounded_long_decode"
+			case "legacy-protocol":
+				delete(ad["config"].(map[string]any), "effective_protocol")
+				ad["study_binding"].(map[string]string)["config_sha256"] = liveFixtureHash(ad["config"])
 			}
 			delete(ad, "admission_sha256")
 			ad["admission_sha256"] = liveFixtureHash(ad)

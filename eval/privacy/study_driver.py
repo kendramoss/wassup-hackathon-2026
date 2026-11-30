@@ -19,6 +19,9 @@ _spec.loader.exec_module(_scoring)
 _admission_spec=importlib.util.spec_from_file_location('privacy_admission',HERE/'study_admission.py')
 _admission=importlib.util.module_from_spec(_admission_spec)
 _admission_spec.loader.exec_module(_admission)
+_role_spec=importlib.util.spec_from_file_location('privacy_preservation_role',HERE/'preservation_role.py')
+_role=importlib.util.module_from_spec(_role_spec)
+_role_spec.loader.exec_module(_role)
 MODES=_scoring.MODES
 
 
@@ -154,6 +157,7 @@ def code_binding(root,candidate):
     if subprocess.run(['git','-C',str(root),'merge-base','--is-ancestor',candidate,result['harness_commit']],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode:
         raise ValueError('candidate is not an ancestor of harness')
     paths=['eval/privacy/protocol.json','eval/privacy/sources.json','eval/privacy/FREEZE.sha256',
+           'eval/privacy/preservation-role-annex-v2.json','eval/privacy/preservation_role.py',
            'eval/privacy/study_scoring.py','eval/privacy/study_driver.py',
            'eval/privacy/supplemental-v1/manifest.json','eval/privacy/supplemental-v1/cases.jsonl',
            'backend/internal/httpapi/privacy_study_test.go','backend/internal/httpapi/privacy_study_capture_test.go',
@@ -161,7 +165,8 @@ def code_binding(root,candidate):
     config={'modes':list(MODES),'repeats':3,'bootstrap_resamples':10000,'triage_contract':_scoring.TRIAGE_CONTRACT,
             'stronger_policy':'closed_nondecision_values_v1','live_provider':'unconfigured_phase7a',
             'normalization':dict(_scoring.NORMALIZATION_CONTRACT),'assay_validity_contract':_scoring.ASSAY_VALIDITY_CONTRACT,
-            'selection_schema_version':2}
+            'selection_schema_version':2,
+            'effective_protocol':_role.effective_protocol(digest((HERE/'protocol.json').read_bytes()))}
     result.update(schema_version=1,status='unselected_pre_paid_development',model_calls=0,study_config=config,
                   config_sha256=digest(json.dumps(config,sort_keys=True,separators=(',',':')).encode()),
                   protocol_sha256=digest((HERE/'protocol.json').read_bytes()),alias_sha256=_scoring.alias_hash(),
@@ -245,6 +250,7 @@ def transport_report(fixtures,captures,study_binding=None):
     escapes=[]
     alterations=[]
     final_missing=[]
+    missing_v2=[];role_excluded=[]
     outcomes={}
     sink_counts={}
     for fixture in fixtures:
@@ -269,9 +275,14 @@ def transport_report(fixtures,captures,study_binding=None):
             if any(max(a,s['Start'])<min(b,s['End']) for s in spans):
                 alterations.append({'id':fixture['id'],'kind':label.get('kind',label.get('type'))})
         requests=capture['sinks'].get('provider_request',[])
+        flagged=[]
         for label in fixture['preserved']:
             if not requests or not all(_scoring.normalize(label['value']) in _scoring.normalize(x) for x in requests):
-                final_missing.append({'id':fixture['id'],'type':label['type']})
+                entry={'id':fixture['id'],'type':label['type']}
+                final_missing.append(entry);flagged.append((label,entry))
+        if flagged:
+            decided=_role.report_fields(fixture,flagged)
+            missing_v2+=decided['decision_fact_missing_v2'];role_excluded+=decided['role_annex_exclusions']
         for sink,values in capture['sinks'].items():
             sink_counts[sink]=sink_counts.get(sink,0)+len(values)
             for artifact in values:
@@ -282,7 +293,9 @@ def transport_report(fixtures,captures,study_binding=None):
             'escapes':len(escapes),'escape_hits':escapes,'detector_by_class':totals,'detector_strata':strata,
             'detector_span_count':detector_spans,'control_spans':control_count,'preserved_spans':preserved_count,
             'mode':'automatic_tokenization','development_gate':'NOT_MET' if escapes or final_missing else 'transport_only_zero_known_escapes_not_utility_pass',
-            'detector_control_or_preserved_alterations':alterations,'final_preserved_missing':final_missing,'outcomes':outcomes,'captured_sinks':sink_counts,
+            'detector_control_or_preserved_alterations':alterations,'final_preserved_missing':final_missing,
+            'preservation_role_annex':_role.annex_identity(),'decision_fact_missing_v2':missing_v2,'role_annex_exclusions':role_excluded,
+            'development_gate_v2':'NOT_MET' if escapes or missing_v2 else 'transport_only_zero_known_escapes_not_utility_pass','outcomes':outcomes,'captured_sinks':sink_counts,
             'limits':['not model accuracy','text fixture adapters do not establish real OCR or XLSX parsing utility',
                       'no original binary is placed into these text fixtures','blocked/error rows remain reported'],
             'no_original_binary':all(x.get('no_original_binary') is True for x in captures)}

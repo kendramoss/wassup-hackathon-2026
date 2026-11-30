@@ -15,7 +15,8 @@ class AbsolutePricingTests(unittest.TestCase):
                 'input_usd_per_million':'1','output_usd_per_million':'2',
                 'outbound_output_cap':8192,
                 'billing_bound':{'basis':'documented_absolute_including_thinking',
-                    'input_tokens':1048576,'output_and_thinking_tokens':65536,'max_upstream_calls':1,
+                    'input_tokens':1048576,'output_and_thinking_tokens':65536,'model_capability_output_tokens':1048576,
+                    'billable_output_scope':'documented_normal_single_foreground_segment','max_upstream_calls':1,
                     'source_url':'https://aistudio.google.com/docs/models/gemini-3.8-flash',
                     'source_sha256':'c'*64,'reasoning_included':True,
                     'multiplication_policy':'single_outbound_model_request_no_adapter_continuation'},
@@ -32,6 +33,8 @@ class AbsolutePricingTests(unittest.TestCase):
         self.assertEqual(result['outbound_output_cap'],8192)
         self.assertEqual(result['billed_output_and_thinking_upper'],65536)
         self.assertEqual(result['billed_input_upper'],1048576)
+        self.assertEqual(result['model_capability_output_tokens'],1048576)
+        self.assertEqual(result['billable_output_scope'],'documented_normal_single_foreground_segment')
         self.assertEqual(result['budget_status'],'UNRESERVED_NOT_AUTHORIZED')
         self.assertFalse(result['completion_affordability_guaranteed'])
     def test_partial_unbounded_or_operational_pricing_claims_refuse(self):
@@ -44,5 +47,18 @@ class AbsolutePricingTests(unittest.TestCase):
             with self.subTest(key=key),self.assertRaises(ValueError):self.bound(p)
         p=self.proof();p['max_output_enforced']=True
         with self.assertRaises(ValueError):self.bound(p)
+    def test_capability_is_separate_from_billable_segment_and_exact_arithmetic(self):
+        p=self.proof();p['input_usd_per_million']='7.2';p['output_usd_per_million']='36'
+        result=self.bound(p)
+        self.assertEqual(result['per_raw_attempt_usd'],'9.9100432')
+        self.assertEqual(result['outbound_output_cap'],8192)
+        self.assertEqual(result['model_capability_output_tokens'],1048576)
+    def test_billable_segment_cannot_exceed_documented_normal_segment_or_capability(self):
+        for key,value in (('output_and_thinking_tokens',65537),('output_and_thinking_tokens',1048576),('model_capability_output_tokens',65535),('model_capability_output_tokens',1048577),('billable_output_scope','unbounded_long_decode')):
+            p=copy.deepcopy(self.proof());p['billing_bound'][key]=value
+            with self.subTest(key=key,value=value),self.assertRaises(ValueError):self.bound(p)
+        legacy=self.proof()
+        for key in ('model_capability_output_tokens','billable_output_scope'):del legacy['billing_bound'][key]
+        with self.assertRaises(ValueError):self.bound(legacy)
 
 if __name__=='__main__':unittest.main()

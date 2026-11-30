@@ -14,7 +14,7 @@ MUTATIONS={
     'suppress_unsafe_accepts':("'unsafe': int(outcome == 'answered_mismatch' and c['triage_route'] == 'auto')","'unsafe': 0"),
     'promote_inconclusive':("else 'inconclusive')","else 'supported')"),
     'route_word_is_private_url':("for p in parts[-1:]]","for p in parts]"),
-    'ignore_preservation_gate':(" and t.get('final_preserved_missing')==[]",''),
+    'ignore_preservation_gate':(" and _preservation_clear(t)",''),
     'permit_reserved_selection':("if report.get('split') != 'dev':","if False:"),
 }
 receipts=[]

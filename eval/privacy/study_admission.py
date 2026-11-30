@@ -223,6 +223,7 @@ def profile_plan_forecast(profile,proofs,floors,charge_rates,*,now,ends_by):
             'policy_floor_input_usd_per_million':text(rates['floor'])[0],'policy_floor_output_usd_per_million':text(rates['floor'])[1],
             'charge_input_usd_per_million':text(rates['charge'])[0],'charge_output_usd_per_million':text(rates['charge'])[1],
             'billed_input_upper':bound['billed_input_upper'],'billed_output_and_thinking_upper':bound['billed_output_and_thinking_upper'],
+            'model_capability_output_tokens':bound['model_capability_output_tokens'],'billable_output_scope':bound['billable_output_scope'],
             'outbound_output_cap':proof['outbound_output_cap']}
     dominating=max(per_alias,key=lambda a:(decimal.Decimal(per_alias[a]['per_raw_attempt_usd']),a))
     per=decimal.Decimal(per_alias[dominating]['per_raw_attempt_usd'])

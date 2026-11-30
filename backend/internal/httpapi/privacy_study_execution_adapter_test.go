@@ -64,9 +64,6 @@ func (j *studyExecutionJournal) appendLocked(name string, value any) error {
 		return errStudyGateway
 	}
 	limit := int64(64 << 20)
-	if name == "cells.partial.jsonl" {
-		limit = 32 << 20
-	}
 	info, err := f.Stat()
 	if err != nil || info.Size()+int64(len(raw))+1 > limit {
 		j.halt = "artifact_write_failed"
