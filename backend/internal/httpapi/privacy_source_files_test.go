@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"github.com/xuri/excelize/v2"
 
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/apikey"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/extract"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/llm"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/media"
@@ -197,6 +199,9 @@ func realPDFSource(t *testing.T, pdf []byte, mustRead ...string) (provider []str
 	t.Helper()
 	for _, bin := range []string{"tesseract", "pdftoppm", "pdfinfo"} {
 		if _, err := exec.LookPath(bin); err != nil {
+			if os.Getenv("CI") != "" {
+				t.Fatalf("%s is required in CI so the real file path is proven", bin)
+			}
 			t.Skipf("%s is not installed here", bin)
 		}
 	}
@@ -210,7 +215,7 @@ func realPDFSource(t *testing.T, pdf []byte, mustRead ...string) (provider []str
 	}
 	for _, want := range mustRead {
 		if !strings.Contains(probe.Text, want) {
-			t.Skipf("the local OCR did not read %q from the fixture, so this run cannot test minimization:\n%s", want, probe.Text)
+			t.Fatalf("the local OCR did not read %q from the fixture:\n%s", want, probe.Text)
 		}
 	}
 	hs, raw, keys := sourceFilesHarness(t, ocr)
@@ -446,5 +451,114 @@ func TestSourceUploadMixedWorkbookAndImageKeepsUploadPositions(t *testing.T) {
 	p := stringMustJSON(raw.Calls()[0])
 	if !strings.Contains(p, "=== FILE 1 SHEET 1 ===") || !strings.Contains(p, "=== FILE 2 PAGE 1 ===") || !strings.Contains(p, "Malaysia") || strings.Contains(p, "Zephyrine") {
 		t.Fatalf("mixed upload:\n%s", p)
+	}
+}
+
+// partition numbers each distinct token by first appearance, so two
+// preparations in different contexts compare by which cells share an owner,
+// never by random token bytes.
+func partition(s string) string {
+	seen := map[string]int{}
+	return confidentialTokenRE.ReplaceAllStringFunc(s, func(tok string) string {
+		n, ok := seen[tok]
+		if !ok {
+			n = len(seen) + 1
+			seen[tok] = n
+		}
+		kind := tok[1:strings.IndexByte(tok, '_')]
+		return "<" + kind + "#" + string(rune('0'+n)) + ">"
+	})
+}
+
+var confidentialTokenRE = confidential.TokenPattern
+
+// factsOf returns the dialect text inside a provider call: the user message
+// of the text extractor, or the "facts" field of the case JSON.
+func factsOf(t *testing.T, call llm.Request) string {
+	t.Helper()
+	body := call.Messages[len(call.Messages)-1].Content
+	var c struct {
+		Facts string `json:"facts"`
+	}
+	if json.Unmarshal([]byte(body), &c) == nil && c.Facts != "" {
+		return c.Facts
+	}
+	return strings.TrimPrefix(body, "TEXT:\n[1] ")
+}
+
+func TestSourceUploadTokenIdentityIsStableWithinAContextAndRebasedAcrossContexts(t *testing.T) {
+	hs, raw, keys := sourceFilesHarness(t, nil)
+	key := issueSourceKey(t, keys, "owner")
+	code, up := postSource(t, hs, key, []upload{{"a.xlsx", xlsxMIME, bomWorkbook(t)}})
+	if code != 201 {
+		t.Fatal(code, up)
+	}
+	client := mcpClient(t, hs, map[string]string{"X-API-Key": key})
+	callTool(t, client, "extract_product_from_media", map[string]any{"source_id": up["source_id"]})
+	callTool(t, client, "predict_origin", map[string]any{"source_id": up["source_id"], "date": "2026-11-28"})
+	calls := raw.Calls()
+	if len(calls) != 2 {
+		t.Fatalf("%d provider calls", len(calls))
+	}
+	a, b := factsOf(t, calls[0]), factsOf(t, calls[1])
+	const want = "L3: Part | Process | Supplier | Contact <PERSON#1> | Internal ref | Country | Qty | Unit | HTS | Edition | Order | Notes\n" +
+		"L4: Housing | Injection moulding | <COMPANY#2> | <PERSON#3> | X-17 | Vietnam | 4 | pcs | 8467.21.0030 | HTSUS 2026 | <ORDER#4> | Ask <PERSON#5> or write <EMAIL#6>\n" +
+		"L5: Gearbox | CNC machining by <PERSON#5> | <COMPANY#7> | <PERSON#8> | X-18 | China | 12 | kg | 8483.40.5010 | HTSUS 2026 | <ORDER#9> | (blank)\n" +
+		"L6: Battery pack | Final assembly | <COMPANY#2> | <PERSON#3> | X-19 | (blank) | 0 | pcs | 8507.60.0010 | HTSUS 2026 | (blank) | country not printed\n"
+	pa, pb := partition(a), partition(b)
+	if !strings.Contains(pa, want) || !strings.Contains(pb, want) {
+		t.Fatalf("exact rows differ.\nextract:\n%s\npredict:\n%s", pa, pb)
+	}
+	ta, tb := confidentialTokenRE.FindAllString(a, -1), confidentialTokenRE.FindAllString(b, -1)
+	if len(ta) == 0 || len(ta) != len(tb) {
+		t.Fatalf("token counts %d %d", len(ta), len(tb))
+	}
+	for i := range ta {
+		if ta[i] == tb[i] {
+			t.Fatalf("token %q was reused across two contexts instead of being re-tokenized", ta[i])
+		}
+	}
+}
+
+func TestSourceUploadSecondTableWithUnknownHeadersNeverLeaksItsVendorAtTheProvider(t *testing.T) {
+	csv := "Part,Supplier,Country\nMotor,Quillfeather,Vietnam\nCord,Zorbex,Thailand\n\n" +
+		"Part,Qty,Process,Unit price USD,Vendor,Lead time days,Country\n" +
+		"Fan,4,Injection moulding,1.5,Quillfeather Brightwater,12,China\n" +
+		"Chuck,2,CNC machining,3.1,Zorbex Hallowell,9,Taiwan\n"
+	f := excelize.NewFile()
+	for i, r := range [][]any{{"Part", "Supplier", "Country"}, {"Motor", "Quillfeather", "Vietnam"}, {"Cord", "Zorbex", "Thailand"}, nil,
+		{"Part", "Qty", "Process", "Unit price USD", "Vendor", "Lead time days", "Country"},
+		{"Fan", 4, "Injection moulding", 1.5, "Quillfeather Brightwater", 12, "China"},
+		{"Chuck", 2, "CNC machining", 3.1, "Zorbex Hallowell", 9, "Taiwan"}} {
+		if r == nil {
+			continue
+		}
+		r := r
+		cell, _ := excelize.CoordinatesToCellName(1, i+1)
+		_ = f.SetSheetRow("Sheet1", cell, &r)
+	}
+	xb, _ := f.WriteToBuffer()
+	for name, up := range map[string]upload{"csv": {"t.csv", "text/csv", []byte(csv)}, "xlsx": {"t.xlsx", xlsxMIME, xb.Bytes()}} {
+		t.Run(name, func(t *testing.T) {
+			hs, raw, keys := sourceFilesHarness(t, nil)
+			key := issueSourceKey(t, keys, "owner")
+			code, out := postSource(t, hs, key, []upload{up})
+			if code != 201 {
+				t.Fatal(code, out)
+			}
+			client := mcpClient(t, hs, map[string]string{"X-API-Key": key})
+			e, draft := callTool(t, client, "extract_product_from_media", map[string]any{"source_id": out["source_id"]})
+			p, pred := callTool(t, client, "predict_origin", map[string]any{"source_id": out["source_id"], "date": "2026-11-28"})
+			if e.IsError || p.IsError {
+				t.Fatal(text(e), text(p))
+			}
+			var provider []string
+			for _, c := range raw.Calls() {
+				provider = append(provider, stringMustJSON(c))
+			}
+			channels := map[string]string{"extract text": text(e), "extract structured": stringMustJSON(draft), "predict text": text(p), "predict structured": stringMustJSON(pred)}
+			checkChannels(t, provider, channels, []string{"Quillfeather", "Brightwater", "Zorbex", "Hallowell"},
+				[]string{"Part | Qty | Process | Unit price USD | Vendor | Lead time days | Country", "Injection moulding", "CNC machining", "| 12 | China", "| 9 | Taiwan", "Vietnam", "Thailand"})
+		})
 	}
 }

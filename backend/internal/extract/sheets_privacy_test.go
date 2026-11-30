@@ -207,3 +207,78 @@ func TestSheetSecondPassIsStable(t *testing.T) {
 		t.Fatalf("structure damaged:\n%s", first)
 	}
 }
+
+const secondTableCSV = "Part,Supplier,Country\n" +
+	"Motor,Quillfeather,Vietnam\n" +
+	"Cord,Zorbex,Thailand\n" +
+	"\n" +
+	"Part,Qty,Process,Unit price USD,Vendor,Lead time days,Country\n" +
+	"Fan,4,Injection moulding,1.5,Quillfeather Brightwater,12,China\n" +
+	"Chuck,2,CNC machining,3.1,Zorbex Hallowell,9,Taiwan\n"
+
+func secondTableWorkbook(t *testing.T) File {
+	t.Helper()
+	f := excelize.NewFile()
+	rows := [][]any{
+		{"Part", "Supplier", "Country"},
+		{"Motor", "Quillfeather", "Vietnam"},
+		{"Cord", "Zorbex", "Thailand"},
+		nil,
+		{"Part", "Qty", "Process", "Unit price USD", "Vendor", "Lead time days", "Country"},
+		{"Fan", 4, "Injection moulding", 1.5, "Quillfeather Brightwater", 12, "China"},
+		{"Chuck", 2, "CNC machining", 3.1, "Zorbex Hallowell", 9, "Taiwan"},
+	}
+	for i, r := range rows {
+		if r == nil {
+			continue
+		}
+		r := r
+		cell, _ := excelize.CoordinatesToCellName(1, i+1)
+		_ = f.SetSheetRow("Sheet1", cell, &r)
+	}
+	return xlsxFile(t, f)
+}
+
+func TestSheetSecondTableWithUnknownHeadersGetsItsOwnPartyColumnThroughRealDetect(t *testing.T) {
+	for name, file := range map[string]File{"csv": csvFile(secondTableCSV), "xlsx": secondTableWorkbook(t)} {
+		t.Run(name, func(t *testing.T) {
+			p, err := New(nil, "m").PrepareMedia(context.Background(), []File{file})
+			if err != nil {
+				t.Fatal(err)
+			}
+			out := minimize(t, p.Text)
+			for _, leak := range []string{"Quillfeather", "Brightwater", "Zorbex", "Hallowell"} {
+				if strings.Contains(out, leak) {
+					t.Fatalf("%q survived:\n%s", leak, out)
+				}
+			}
+			for _, keep := range []string{"Part | Qty | Process | Unit price USD | Vendor | Lead time days | Country",
+				"| 4 | Injection moulding | 1.5 |", "| 12 | China", "| 2 | CNC machining | 3.1 |", "| 9 | Taiwan", "Vietnam", "Thailand"} {
+				if !strings.Contains(out, keep) {
+					t.Errorf("vital fact %q lost:\n%s", keep, out)
+				}
+			}
+		})
+	}
+}
+
+// A data row that merely contains a party word, or one or two known labels,
+// is not a new header: the party columns of the table above still apply.
+func TestSheetDataRowsAndPartialLabelRowsCannotRedefineRoles(t *testing.T) {
+	text := sheetWith(t, [][]any{
+		{"Part", "Supplier", "Contact", "Country"},
+		{"Motor", "Quillfeather", "Tarquin Oddleigh", "Vietnam"},
+		nil,
+		{"Zeta", "Customer", "Manager", "Thailand"},
+		{"Cord", "Zorbexa", "Wendell Marlowe", "Thailand"},
+		nil,
+		{"Origin", "Supplier", "Zeta", "Zeta two"},
+		{"Fan", "Hallowell", "Mara Lindqvist", "Malaysia"},
+	})
+	out := minimize(t, text)
+	for _, leak := range []string{"Quillfeather", "Zorbexa", "Hallowell", "Oddleigh", "Marlowe", "Lindqvist"} {
+		if strings.Contains(out, leak) {
+			t.Fatalf("%q survived:\n%s", leak, out)
+		}
+	}
+}

@@ -195,3 +195,30 @@ func TestOCRDialectHeaderGrammarAcceptsOnlyFormatPunctuation(t *testing.T) {
 		}
 	}
 }
+
+func TestOCRStackedTableWithUnknownHeadersGetsItsOwnPartyColumn(t *testing.T) {
+	text := strings.Join([]string{
+		"=== FILE 1 PAGE 1 ===",
+		"L1: Part | Supplier | Country",
+		"L2: Motor | Quillfeather | Vietnam",
+		"L3: Part | Qty | Process | Unit price USD | Vendor | Lead time days | Country",
+		"L4: Fan | 4 | Injection moulding | 1.5 | Hallowell Brightwater | 12 | China",
+	}, "\n")
+	out, _ := fix4Output(t, text, nil)
+	if strings.Contains(out, "Quillfeather") || strings.Contains(out, "Hallowell") || strings.Contains(out, "Brightwater") {
+		t.Fatalf("party value survived: %q", out)
+	}
+	for _, keep := range []string{"L3: Part | Qty | Process | Unit price USD | Vendor | Lead time days | Country", "| 4 | Injection moulding | 1.5 |", "| 12 | China"} {
+		if !strings.Contains(out, keep) {
+			t.Errorf("fact %q lost: %q", keep, out)
+		}
+	}
+}
+
+func TestOCRPartyWordRowCannotRedefineRoles(t *testing.T) {
+	text := "=== FILE 1 PAGE 1 ===\nL1: Part | Supplier | Country\nL2: Motor | Quillfeather | Vietnam\nL3: Zeta | Customer | Thailand\nL4: Cord | Zorbexa | Thailand"
+	out, _ := fix4Output(t, text, nil)
+	if strings.Contains(out, "Quillfeather") || strings.Contains(out, "Zorbexa") {
+		t.Fatalf("a data row redefined the party column: %q", out)
+	}
+}

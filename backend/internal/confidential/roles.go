@@ -234,7 +234,7 @@ func ocrRoles(t string) []nspan {
 			roles = nil
 			continue
 		}
-		header, allLabels := map[int]Class{}, true
+		header, allLabels, known := map[int]Class{}, true, 0
 		for i, c := range cells {
 			label := content[c.s:c.e]
 			if cl, ok := partyRole(label); ok {
@@ -243,8 +243,13 @@ func ocrRoles(t string) []nspan {
 			if !headerCell(label) {
 				allLabels = false
 			}
+			if columnLabel(label) {
+				known++
+			}
 		}
-		if len(header) > 0 && allLabels {
+		// Same boundary rule as spreadsheet blocks: with roles active, a new
+		// header needs an ordinary label and three known labels in all.
+		if len(header) > 0 && allLabels && (roles == nil || known >= 1 && known+len(header) >= 3) {
 			roles = header
 			continue
 		}
@@ -252,12 +257,16 @@ func ocrRoles(t string) []nspan {
 			roles = nil
 			continue
 		}
+		labelRow := allLabels && known >= 2
 		for col, field := range cells {
 			c, ok := roles[col]
 			if !ok {
 				continue
 			}
 			raw := content[field.s:field.e]
+			if labelRow && columnLabel(raw) {
+				continue
+			}
 			if v, ok := roleCellValue(raw, c); ok {
 				off := start + len(prefix) + field.s + strings.Index(raw, v)
 				out = append(out, nspan{s: off, e: off + len(v), class: c, strong: true})
@@ -329,7 +338,7 @@ func knownColumnHeader(content string, cells []atomSpan) bool {
 		return false
 	}
 	for _, c := range cells {
-		if !columnLabel(content[c.s:c.e]) {
+		if cell := content[c.s:c.e]; cell != "(blank)" && !columnLabel(cell) {
 			return false
 		}
 	}

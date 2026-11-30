@@ -406,7 +406,7 @@ func sheetRoles(n normText) []nspan {
 		if active != nil && sameLabels(labels, active) {
 			continue
 		}
-		header, allLabels, closed := map[int]Class{}, true, true
+		header, allLabels, known := map[int]Class{}, true, 0
 		for i, label := range labels {
 			if cl, ok := partyRole(label); ok {
 				header[i] = cl
@@ -414,11 +414,17 @@ func sheetRoles(n normText) []nspan {
 			if !headerCell(label) {
 				allLabels = false
 			}
-			if _, party := partyRole(label); !party && !columnLabel(label) && label != "(blank)" {
-				closed = false
+			if columnLabel(label) {
+				known++
 			}
 		}
-		if len(header) > 0 && allLabels && (roles == nil || closed) {
+		// A genuine new header names a party role and reads as labels only.
+		// With roles already active it also needs shape evidence that it
+		// starts a table: at least one ordinary label and three known labels
+		// in all (party labels count). Unknown extra labels ("Unit price
+		// USD") do not matter; a data row with a party word or two known
+		// labels never qualifies.
+		if len(header) > 0 && allLabels && (roles == nil || known >= 1 && known+len(header) >= 3) {
 			for i, label := range labels {
 				if _, ok := header[i]; ok || label != "(blank)" {
 					continue
@@ -433,12 +439,18 @@ func sheetRoles(n normText) []nspan {
 		if len(header) == 0 && roles == nil {
 			continue
 		}
+		// A row of ordinary labels (another table's header) keeps the
+		// roles, but its own label words are not party values.
+		labelRow := allLabels && known >= 2
 		for col, cell := range ln.cells {
 			c, ok := roles[col]
 			if !ok {
 				continue
 			}
 			raw := t[cell.s:cell.e]
+			if labelRow && columnLabel(raw) {
+				continue
+			}
 			if v, ok := roleCellValue(raw, c); ok {
 				off := cell.s + strings.Index(raw, v)
 				out = append(out, nspan{s: off, e: off + len(v), class: c, strong: true})
