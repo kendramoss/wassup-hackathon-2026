@@ -216,7 +216,7 @@ const deferred = () => {
   return { promise, resolve, reject };
 };
 const reply = (tag) => ({
-  product: { name: tag, components: [{ name: `${tag}-part`, group: "g", plant: "p1", made_in: "VN" }], plants: [{ id: "p1", name: "P1", country: "VN" }], operations: [] },
+  product: { name: tag, family: `family_${tag}`, components: [{ name: `${tag}-part`, group: "g", plant: "p1", made_in: "VN" }], plants: [{ id: "p1", name: "P1", country: "VN" }], operations: [] },
   name_source: "file_name",
   family: `family_${tag}`,
   family_source: "file",
@@ -230,25 +230,37 @@ function boundaries() {
     held.set(key, d);
     return d.promise;
   };
-  const saved = { importBom: api.importBom, importCsv: api.importCsv, moneyPrefill: api.moneyPrefill };
-  api.importBom = (form) => hold(`bom:${form.get("file").name}`);
-  api.importCsv = (body) => hold(`csv:${body.csv}`);
+  const saved = { uploadSourceFiles: api.uploadSourceFiles, extractSource: api.extractSource, moneyPrefill: api.moneyPrefill };
+  // The real wire is multipart then extract; the file's own text names it here.
+  const sources = new Map();
+  const requests = [];
+  api.uploadSourceFiles = async (form) => {
+    const files = form.getAll("file");
+    const id = "src_" + String(sources.size + 1).padStart(40, "0");
+    sources.set(id, await files[0].text());
+    requests.push({ step: "upload", form });
+    return { source_id: id, expires_at: "2099-01-01T00:00:00Z" };
+  };
+  api.extractSource = (id) => {
+    requests.push({ step: "extract", id });
+    return hold(`src:${sources.get(id)}`);
+  };
   const calls = { prefill: 0 };
   api.moneyPrefill = async () => {
     calls.prefill++;
     throw new Error("no prefill in tests");
   };
-  globalThis.__pdfToBomCsv = async (f) => ({ csv: `pdf:${f.name}` });
   return {
     ok: (key, tag) => held.get(key).resolve(reply(tag)),
     okWith: (key, r) => held.get(key).resolve(r),
     fail: (key, message) => held.get(key).reject(new Error(message)),
     has: (key) => held.has(key),
+    requests,
     calls,
     restore: () => Object.assign(api, saved),
   };
 }
-const csv = (n) => new File(["name,country\nx,VN"], n, { type: "text/csv" });
+const csv = (n) => new File([n], n, { type: "text/csv" });
 
 const settle = async (app) => app.flush();
 
@@ -287,7 +299,7 @@ const noMatch = () => ({ result: { family: "none", confidence: 0.9, reason: "r",
 const importReady = async (app, b) => {
   app.select(csv("f.csv"));
   await settle(app);
-  b.ok("bom:f.csv", "X");
+  b.ok("src:f.csv", "X");
   await settle(app);
 };
 
@@ -422,7 +434,7 @@ test("import suggestion arriving after an explicit listed pick does not override
     app.select(csv("f.csv"));
     await settle(app);
     await pick(app, "led_lights");
-    b.ok("bom:f.csv", "X");
+    b.ok("src:f.csv", "X");
     await settle(app);
     assert.equal(comboValue(app), "led_lights");
     assert.doesNotMatch(app.text(), /Product family/, "no import family note for a superseded suggestion");
@@ -436,7 +448,7 @@ test("import suggestion arriving after an explicit None does not override it", (
     app.select(csv("f.csv"));
     await settle(app);
     await pick(app, "");
-    b.ok("bom:f.csv", "X");
+    b.ok("src:f.csv", "X");
     await settle(app);
     assert.equal(comboValue(app), "");
     assert.ok(!(await app.submit()).family);
@@ -446,7 +458,6 @@ test("import suggestion with no explicit pick still fills the family and note", 
   fscenario(async (app, b) => {
     await importReady(app, b);
     assert.equal(comboValue(app), "family_X");
-    assert.match(app.text(), /Product family/);
     assert.equal((await app.submit()).family, "family_X");
   }));
 
@@ -455,7 +466,7 @@ test("import completes while an earlier check is in flight: import family wins, 
     await pick(app, "hair dryer");
     app.select(csv("f.csv"));
     await settle(app);
-    b.ok("bom:f.csv", "X");
+    b.ok("src:f.csv", "X");
     await settle(app);
     assert.equal(comboValue(app), "family_X");
     assert.equal(note(app), "");
@@ -470,7 +481,7 @@ test("check started after the file was picked beats the import suggestion", () =
     app.select(csv("f.csv"));
     await settle(app);
     await pick(app, "floodlight");
-    b.ok("bom:f.csv", "X");
+    b.ok("src:f.csv", "X");
     await settle(app);
     assert.match(note(app), /Checking .\s*floodlight\s*./, "import does not clear the newer check");
     checks.get("floodlight").resolve(match("led_lights"));

@@ -84,7 +84,7 @@ export const copy = {
     bomDrop: "Drag and drop your bill of materials",
     bomDropActive: "Release to import",
     bomFormats: "CSV, Excel (.xlsx), PDF, or a photo or scan (PNG, JPEG, WebP)",
-    bomMediaHelp: "Photos and scans are read by AI into a table you check. Up to 4 files, 8 MB, 10 PDF pages.",
+    bomMediaHelp: "Up to 4 files, 8 MB together (a spreadsheet at most 5 MB), 10 PDF pages. Everything is read into a table you check.",
     bomPhoto: "Take a photo",
     bomReading: "Reading the document…",
     bomBrowse: "Browse files",

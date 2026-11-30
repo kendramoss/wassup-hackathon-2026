@@ -4,7 +4,7 @@ import { sourceReference, withSourceReference } from "../src/lib/privacy-source.
 import { readFileSync } from "node:fs";
 import { routeFor } from "../src/lib/media-upload.ts";
 
-test("PDF uploads go through the local visible-page preparation boundary", () => { assert.deepEqual(routeFor([{name:"private.pdf",type:"application/pdf",size:100}]),{route:"media"}); });
+test("PDF uploads go through the authenticated source preparation boundary", () => { assert.deepEqual(routeFor([{name:"private.pdf",type:"application/pdf",size:100}]),{route:"source"}); });
 
 test("current developer examples never send originals or expose human capabilities",()=>{const examples=readFileSync(new URL("../src/app/technical/developers/examples.ts",import.meta.url),"utf8");assert.doesNotMatch(examples,/case_access_key|mime_type|sample-token|complete base64/);assert.match(examples,/source_id/);const catalog=readFileSync(new URL("../src/app/technical/developers/catalog.ts",import.meta.url),"utf8");assert.doesNotMatch(catalog,/create_broker_review_link/);});
 

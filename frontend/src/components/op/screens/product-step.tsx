@@ -9,7 +9,6 @@ import {
   type Component,
   type Economics,
   type ExtractMediaResponse,
-  type ImportResponse,
   type Operation,
   type Plant,
   type PredictRequest,
@@ -31,11 +30,11 @@ import type { MarketCode } from "@/lib/market";
 import { Combobox, countryOptions, type ComboOption } from "../combobox";
 import { HtsField } from "../hts-field";
 import { PartSuggestionRow, PartsHtsBar, suggestionFor, withSuggested, type PartsSuggestions } from "../parts-hts";
-import { PrefillNote, mergeDutyPrefill, prefillMoney, type Filled } from "../money-prefill";
+import { PrefillNote, type Filled } from "../money-prefill";
 import { groupName } from "../plan-bits";
-import { PdfTableError, pdfToBomCsv } from "@/lib/pdf-bom";
-import { isImage, mediaBanner, routeFor, scaledSize, tooLarge } from "@/lib/media-upload";
-import { Button, Chip, Country, Panel, PanelHead, Spinner, cx } from "../ui";
+import { draftFromFiles } from "@/lib/source-upload";
+import { isImage, isSpreadsheet, mediaBanner, routeFor, scaledSize, tooLarge } from "@/lib/media-upload";
+import { Button, Panel, PanelHead, Spinner, cx } from "../ui";
 import { VIEWER_REASON, canCreate } from "@/lib/roles";
 import { useWorkspaceRole } from "@/lib/use-role";
 import { familyName, families, groupSuggestions } from "@/lib/families";
@@ -363,7 +362,6 @@ export function ProductStep() {
     setSourceUntil(typeof value.expires_at === "string" ? value.expires_at : undefined);
   };
   const [demoTitle, setDemoTitle] = useState<string | null>(null);
-  const [imported, setImported] = useState<ImportResponse | null>(null);
   const [askName, setAskName] = useState(false);
   const [drafting, setDrafting] = useState<{ since: number } | null>(null);
   const [drafted, setDrafted] = useState<string[] | null>(null);
@@ -557,7 +555,7 @@ export function ProductStep() {
 
   // The main button says what's still missing instead of just looking off.
   // Each gap names the field to take the user to (18 Oct).
-  let gap = findGap(tab, name, date, facts, product, imported !== null, importFailed);
+  let gap = findGap(tab, name, date, facts, product, false, importFailed);
   if (japan && !japanAgreement) gap = { field: "[data-field=japan-agreement]", message: copy.japan.needAgreement };
   else if (japan && !validJapanHS(japanHts)) gap = { field: "[data-field=japan-hts]", message: copy.japan.needTariffCode };
   const missing: string | null = gap?.message ?? null;
@@ -855,11 +853,19 @@ export function ProductStep() {
             {tab === "bom" && (
               <BomImport
                 name={nameIsAuto ? "" : name}
-                family={!japan && familyTouched ? family : ""}
                 draftFamily={family}
                 onDrafted={(r) => {
                   captureSource(r);
-                  if (r.product.family && !familyTouched) {setFamily(r.product.family);autoFamily.current=true;}
+                  // Contract (#346, #351): BomImport only calls this for the latest
+                  // upload. The family it read applies only if no family choice was
+                  // made since the file was picked; it also ends any check running.
+                  if (r.product.family && familyReq.current === familyAtPick.current) {
+                    familyReq.current++;
+                    familyAtPick.current = familyReq.current;
+                    setFamily(r.product.family);
+                    setFamCheck(null);
+                    autoFamily.current = true;
+                  }
                   // An image or scan was read into a draft (nothing saved, nothing
                   // predicted). It opens in Parts and plants with a note to check it.
                   setProduct(r.product);
@@ -874,6 +880,12 @@ export function ProductStep() {
                       autoName.current = read;
                       setNameIsAuto(true);
                     }
+                  }
+                  // A file name is no product name and would land in the ruling
+                  // letter (#85): with none read or typed, ask for one.
+                  if (!read && !name.trim() && !autoName.current) {
+                    setAskName(true);
+                    setTimeout(() => document.querySelector<HTMLElement>("[data-field=name]")?.focus(), 0);
                   }
                   setExtra((x) => ({ ...x, facts: undefined, baseline: undefined }));
                   // The banner itself says a draft is simulated; do not repeat it.
@@ -902,7 +914,6 @@ export function ProductStep() {
                   if (autoHts.current) setHts("");
                   if (autoEcon.current) setEconomics(undefined);
                   autoFamily.current = autoHts.current = autoEcon.current = false;
-                  setImported(null);
                   setProduct(emptyProduct);
                   setAutoFilled(null);
                   setFilled(null);
@@ -911,85 +922,6 @@ export function ProductStep() {
                   setDraftMedia(null);
                 }}
                 onFailed={() => setImportFailed(true)}
-                imported={imported}
-                onImported={(r) => {
-                  captureSource(r);
-                  setImported(r);
-                  setProduct(r.product);
-                  // Contract (#346): BomImport only calls this for the latest
-                  // upload. The family it suggests applies only if no family
-                  // choice was made since the file was picked (#351); when it
-                  // does, it also ends any check still running.
-                  const familyFree = familyReq.current === familyAtPick.current;
-                  if (r.family && familyFree) {
-                    familyReq.current++;
-                    familyAtPick.current = familyReq.current;
-                    setFamily(r.family);
-                    setFamCheck(null);
-                  }
-                  // Name and family the file (or the AI) filled in (18 Oct).
-                  const how = (src?: string) => (src === "ai" ? "suggested by AI from the parts" : "from your file");
-                  const said: string[] = [];
-                  if (r.product.name && r.name_source) {
-                    const filledName = r.product.name;
-                    // Typed while the file was importing: the user's name stays.
-                    const userTyped = !autoName.current && name.trim() !== "";
-                    // Read now: React runs the updater later, after the ref changes below.
-                    const prevAuto = autoName.current;
-                    setName((n) => (!n.trim() || n === prevAuto ? filledName : n));
-                    if (!userTyped) {
-                      autoName.current = filledName;
-                      setNameIsAuto(true);
-                    }
-                    said.push(`Product name “${filledName}”, ${r.name_source === "file_name" ? "from the file's name" : how(r.name_source)}.`);
-                  }
-                  if (!japan && r.family && familyFree && (r.family_source === "file" || r.family_source === "ai")) {
-                    autoFamily.current = true;
-                    said.push(`Product family ${familyName(r.family)}, ${how(r.family_source)}${r.family_reason ? `: ${r.family_reason}` : "."}`);
-                  }
-                  setAutoFilled(said.length ? said : null);
-                  // Money from the file, then duty from the HTS (#235).
-                  // The money as it is now (reset when the file was picked), not
-                  // as it was when the upload started.
-                  const base = econRef.current;
-                  const fromFile = r.economics ? { ...(base ?? {}), ...r.economics } : base;
-                  if (r.product.hts) {
-                    const code = r.product.hts;
-                    setHts((h) => (h.trim() ? h : code));
-                    autoHts.current = true;
-                  }
-                  if (r.economics) {
-                    setEconomics(fromFile);
-                    autoEcon.current = true;
-                  }
-                  setFilled(null);
-                  const mine = ++lookup.current;
-                  if (!japan) void prefillMoney({ ...r.product, name: r.product.name || "Product" }, fromFile, r.economics_sources).then(({ economics: e, filled: f }) => {
-                    if (lookup.current !== mine) return; // a newer file, or the page is gone
-                    if (e && e !== fromFile) {
-                      // Rates land on the money as it is now, blank countries only.
-                      setEconomics(mergeDutyPrefill(econRef.current ?? { illustrative: true }, fromFile, e));
-                      autoEcon.current = true;
-                    }
-                    setFilled(f);
-                    if (f.htsSuggested && f.hts) {
-                      const code = f.hts;
-                      setHts((h) => h || code);
-                      autoHts.current = true;
-                    }
-                  });
-                  // The file name ("heatgun bom") is no product name and would
-                  // land in the ruling letter (#85): ask for one instead.
-                  if (!name.trim() && !autoName.current && !(r.product.name && r.name_source)) {
-                    setAskName(true);
-                    setTimeout(() => document.querySelector<HTMLElement>("[data-field=name]")?.focus(), 0);
-                  }
-                }}
-                onEdit={() => setTab("parts")}
-                onUseText={(text) => {
-                  setFacts(text.slice(0, 12000));
-                  setTab("paste");
-                }}
               />
             )}
           </div>
@@ -1676,32 +1608,21 @@ async function shrink(f: File): Promise<File> {
 
 function BomImport({
   name,
-  family,
   draftFamily,
-  imported,
-  onImported,
   onDrafted,
-  onEdit,
-  onUseText,
   onPicked,
   onFailed,
 }: {
   name: string;
-  family: string;
   // The family an image or scan is read against (as for pasted text).
   draftFamily: string;
   onPicked?: (nameGuess: string) => void;
   onFailed?: () => void;
-  imported: ImportResponse | null;
-  onImported: (r: ImportResponse) => void;
   onDrafted: (r: ExtractMediaResponse) => void;
-  onEdit: () => void;
-  onUseText: (text: string) => void;
 }) {
   const [files, setFiles] = useState<File[]>([]);
-  const [busy, setBusy] = useState<"import" | "read" | null>(null);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const [pdfText, setPdfText] = useState<string | null>(null);
   const [drag, setDrag] = useState(false);
   const [previews, setPreviews] = useState<Preview[]>([]);
   // The blob: URLs alive now, revoked when replaced or on unmount.
@@ -1717,13 +1638,15 @@ function BomImport({
   const file = files[0] ?? null;
   // Only the latest chosen file owns the import (#346). Every upload takes the
   // next number; each await below checks it is still the newest before it
-  // touches the parent (onImported / onDrafted / onFailed) or this box (busy,
+  // touches the parent (onDrafted / onFailed) or this box (busy,
   // error, PDF text). Leaving the Import tab, a new case or navigation
   // unmounts the box, which also retires the pending upload.
   const latest = useRef(0);
+  const inflight = useRef<AbortController | null>(null);
   useEffect(
     () => () => {
       latest.current++;
+      inflight.current?.abort();
     },
     [],
   );
@@ -1734,68 +1657,41 @@ function BomImport({
       setError(new Error(routed.error));
       return;
     }
-    const f = picked[0];
     const mine = ++latest.current;
     const isLatest = () => latest.current === mine;
-    // The typed name, else the file or the AI names it; the file's name is
-    // only the last resort (18 Oct).
+    // A newer pick ends the request still running for the older one.
+    inflight.current?.abort();
+    const ctl = new AbortController();
+    inflight.current = ctl;
+    // Only a name the user typed is sent: never one made from a file's name.
     const productName = name.trim();
-    const fallbackName = f.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ");
-    const hint = routed.route === "media" ? "" : nameFromFile(f.name);
-    onPicked?.(hint);
+    onPicked?.("");
     setFiles(picked);
     urls.current.forEach((u) => URL.revokeObjectURL(u));
-    const shown = routed.route === "bom" ? [] : picked.map((x) => ({ name: x.name, url: isImage(x) ? URL.createObjectURL(x) : null }));
+    // The file names show here only, beside the picker.
+    const shown = picked.filter((x) => !isSpreadsheet(x)).map((x) => ({ name: x.name, url: isImage(x) ? URL.createObjectURL(x) : null }));
     urls.current = shown.flatMap((x) => (x.url ? [x.url] : []));
     setPreviews(shown);
-    setBusy(routed.route === "media" ? "read" : "import");
+    setBusy(true);
     setError(null);
-    setPdfText(null);
     try {
-      if (routed.route === "bom") {
-        const form = new FormData();
-        form.append("file", f);
-        if (productName) form.append("name", productName);
-        form.append("fallback_name", fallbackName);
-        if (hint) form.append("name_hint", hint);
-        if (family) form.append("family", family);
-        const r = await api.importBom(form);
-        if (isLatest()) onImported(r);
-        return;
-      }
-      if (routed.route === "pdf") {
-        // A PDF with a table is read in the browser and imported as CSV; a
-        // scan (no table) is read by the model instead.
-        try {
-          const { csv } = await pdfToBomCsv(f);
-          // A newer file was chosen while the table was read: do not send this one.
-          if (!isLatest()) return;
-          const r = await api.importCsv({ csv, name: productName || undefined, fallback_name: fallbackName, name_hint: hint || undefined, family: family || undefined });
-          if (isLatest()) onImported(r);
-          return;
-        } catch (e) {
-          if (!(e instanceof PdfTableError)) throw e;
-          if (!isLatest()) return;
-          setPdfText(e.text);
-          setBusy("read");
-        }
-      }
       const ready = await Promise.all(picked.map(shrink));
       if (!isLatest()) return;
       const big = tooLarge(ready);
       if (big) throw new Error(big);
-      const form = new FormData();
-      for (const x of ready) form.append("file", x, x.name);
-      if (productName) form.append("name", productName);
-      if (draftFamily) form.append("family", draftFamily);
-      const r = await api.extractMedia(form);
+      // Files go to the authenticated source upload, then its draft: no
+      // other importer is tried when either step fails.
+      const r = await draftFromFiles(ready, { name: productName, family: draftFamily, signal: ctl.signal });
       if (isLatest()) onDrafted(r);
     } catch (e) {
       if (!isLatest()) return;
       setError(e);
       onFailed?.();
     } finally {
-      if (isLatest()) setBusy(null);
+      if (isLatest()) {
+        setBusy(false);
+        inflight.current = null;
+      }
     }
   };
 
@@ -1815,9 +1711,6 @@ function BomImport({
     const picked = Array.from(list ?? []);
     if (picked.length) void upload(picked);
   };
-
-  const p = imported?.product;
-  const groups = new Set([...(p?.components ?? []), ...(p?.operations ?? [])].map((x) => x.group).filter(Boolean));
 
   return (
     <div className="flex flex-col gap-5">
@@ -1902,17 +1795,8 @@ function BomImport({
         </label>
       </div>
       {previews.length > 0 && <MediaPreviews previews={previews} />}
-      {busy === "import" && <Spinner label="Importing…" />}
-      {busy === "read" && <Spinner label={copy.product.bomReading} />}
+      {busy && <Spinner label={copy.product.bomReading} />}
       {error ? <ErrorBox error={error} /> : null}
-      {pdfText && pdfText.trim().length > 20 && (
-        <p className="duo text-[13px]">
-          No parts table found, so it was read as a scan. The PDF also has text.{" "}
-          <button type="button" className="text-ok underline underline-offset-2" onClick={() => onUseText(pdfText)}>
-            Use its text as the description
-          </button>
-        </p>
-      )}
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 text-xs text-dim">
         <p>
           {copy.product.bomSamples}{" "}
@@ -1922,7 +1806,7 @@ function BomImport({
               <button
                 type="button"
                 className="inline-flex min-h-6 items-center text-ok underline underline-offset-2 disabled:text-dim"
-                disabled={busy !== null}
+                disabled={busy}
                 title={x.note}
                 onClick={() => void loadSample(x.file, x.type)}
               >
@@ -1981,36 +1865,6 @@ function BomImport({
         </table>
         <p className="duo mt-2 text-xs text-dim">{copy.product.bomColumnsNote}</p>
       </details>
-      {imported && p && (
-        <Panel>
-          <PanelHead right="Ready for the plan search">Imported</PanelHead>
-          <p className="text-sm">
-            {p.components.length} components · {p.operations?.length ?? 0} operations · {p.plants?.length ?? 0} plants · {groups.size} groups
-          </p>
-          {imported.warnings.length > 0 && (
-            <ul className="duo mt-3 flex flex-col gap-1 border-l-2 border-ask-line pl-3 text-[13px] text-ask">
-              {imported.warnings.map((w) => (
-                <li key={w}>{w}</li>
-              ))}
-            </ul>
-          )}
-          <div className="mt-4 grid gap-3 sm:grid-cols-2">
-            {(p.plants ?? []).map((pl) => (
-              <div key={pl.id} className="border border-line bg-white p-3 text-[13px]">
-                <Country name={pl.country} /> <span className="text-dim">· {pl.name || pl.id}</span>
-                <div className="mt-1 flex flex-wrap gap-1">
-                  {(pl.capabilities ?? []).map((c) => (
-                    <Chip key={c}>{c}</Chip>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
-          <button type="button" onClick={onEdit} className="mt-4 text-[13px] text-ok hover:underline">
-            Edit in Parts and plants →
-          </button>
-        </Panel>
-      )}
     </div>
   );
 }

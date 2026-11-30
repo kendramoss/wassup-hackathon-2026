@@ -1,5 +1,5 @@
 // Import from an image or scanned document: which path a picked file takes,
-// the limits the API enforces (POST /v1/products/extract-media), and how far
+// the limits the API enforces (POST /v1/sources), and how far
 // a large photo is scaled down before it is sent. Pure, so node:test can
 // check it; the canvas work lives in the component.
 
@@ -15,10 +15,18 @@ export const SCALE_ABOVE_BYTES = 3 << 20;
 export const SCALE_ABOVE_SIDE = 4096;
 export const SCALE_TO = 3072;
 
-export type Route = "bom" | "pdf" | "media";
+export type Route = "source";
+
+// A spreadsheet is at most 5 MiB (the server enforces it again, with the
+// 10 sheets-and-pages limit, from the bytes).
+export const SPREADSHEET_MAX_BYTES = 5 << 20;
 
 const imageTypes = new Set(["image/png", "image/jpeg", "image/webp"]);
 const imageExt = /\.(png|jpe?g|webp)$/i;
+const xlsxType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+// Suffixes that can never be read: said before the upload. Any other name is
+// left to the server, which recognises files by their bytes, never their names.
+const unreadableExt = /\.(xls|xlsm|xlsb|xltx|xltm|ods|numbers|docx?|gif|heic|heif|svg|tiff?|bmp|zip|txt|json)$/i;
 
 export function isImage(f: { name: string; type: string }): boolean {
   return imageTypes.has(f.type) || imageExt.test(f.name);
@@ -28,19 +36,22 @@ export function isPdf(f: { name: string; type: string }): boolean {
   return f.type === "application/pdf" || /\.pdf$/i.test(f.name);
 }
 
-// routeFor decides what to do with the picked files:
-// - one CSV or Excel file: the BOM import, as before ("bom");
-// - images and PDFs: local visible-page preparation through the media endpoint.
-// An error message is returned for a mix the import cannot take.
+export function isSpreadsheet(f: { name: string; type: string }): boolean {
+  return f.type === "text/csv" || f.type === xlsxType || /\.(csv|xlsx)$/i.test(f.name);
+}
+
+// routeFor checks the picked files against what POST /v1/sources takes: one to
+// four CSV, .xlsx, PDF, PNG, JPEG or WebP files in any mix, a spreadsheet at
+// most 5 MiB. Every supported file takes the one source path ("source"); the
+// message says why a pick cannot.
 export function routeFor(files: { name: string; type: string; size: number }[]): { route: Route } | { error: string } {
   if (files.length === 0) return { error: "Pick a file." };
   if (files.some((x) => x.type.startsWith("image/") && !isImage(x))) return { error: "Images can be PNG, JPEG or WebP. Save or screenshot it as one of those." };
-  if (files.length === 1 && !isImage(files[0]) && !isPdf(files[0])) return { route: "bom" };
-  if (files.some((f) => !isImage(f) && !isPdf(f))) {
-    return { error: "Import a CSV or Excel file on its own. Several files can only be images (PNG, JPEG, WebP) or PDFs." };
-  }
-  if (files.length > MEDIA_MAX_FILES) return { error: `Pick at most ${MEDIA_MAX_FILES} images or PDFs at once.` };
-  return { route: "media" };
+  if (files.some((x) => unreadableExt.test(x.name))) return { error: "These files can be CSV, Excel (.xlsx), PDF, PNG, JPEG or WebP. Save macro-enabled or older Excel files as .xlsx." };
+  if (files.length > MEDIA_MAX_FILES) return { error: `Pick at most ${MEDIA_MAX_FILES} files at once.` };
+  const sheet = files.find((x) => isSpreadsheet(x) && x.size > SPREADSHEET_MAX_BYTES);
+  if (sheet) return { error: `A spreadsheet can be at most ${SPREADSHEET_MAX_BYTES >> 20} MB; this one is ${(sheet.size / (1 << 20)).toFixed(1)} MB.` };
+  return { route: "source" };
 }
 
 // tooLarge says whether files together pass the API's size limit.

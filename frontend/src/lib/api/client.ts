@@ -438,6 +438,12 @@ export const api = {
   getCase: (id: string) => call<CaseResponse>(`/cases/${enc(id)}`),
   predict: (body: PredictRequest) => post<CaseResponse>("/cases/predict", wireRequest(body)),
   uploadSource: (body: PredictRequest) => post<S["UploadedSource"]>("/sources", wireRequest(body)),
+  // Original files (form fields "file" 1-4 times, "name", "family") to an
+  // authenticated prepared source; the browser sets the multipart header.
+  uploadSourceFiles: (form: FormData, signal?: AbortSignal) => call<S["UploadedSource"]>("/sources", { method: "POST", body: form, signal }),
+  // The draft of a prepared source: no file leaves the application again.
+  // The route reads a JSON object, so the body is an empty one.
+  extractSource: (source: string, signal?: AbortSignal) => post<ExtractMediaResponse>(`/sources/${enc(source)}/extract`, {}, signal),
   answers: (id: string, answers: { question: string; answer: string }[]) =>
     post<CaseResponse>(`/cases/${enc(id)}/answers`, { answers }),
   // Cost and time of a plan search before it runs; no model call (D87).
