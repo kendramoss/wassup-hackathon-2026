@@ -198,7 +198,7 @@ func (s *ScopeFirst) read(ctx context.Context, desc string, c Candidate) (Readin
 	if st.Lean != "" && st.Lean != "in" && st.Lean != "out" {
 		return Reading{}, false
 	}
-	v = Reading{Verdict: st.Verdict, Lean: st.Lean, Quote: st.Quote, Reason: st.Reason}
+	v = Reading(st)
 	s.keepRead(key, v)
 	return v, true
 }
