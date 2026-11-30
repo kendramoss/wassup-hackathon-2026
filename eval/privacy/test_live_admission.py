@@ -2,6 +2,7 @@
 """Synthetic admission controls; never model evidence or real programme activity."""
 import copy
 import datetime
+import html
 import importlib.util
 import json
 import pathlib
@@ -101,11 +102,15 @@ class LiveAdmissionTests(unittest.TestCase):
   git('init','-q');git('config','user.name','Synthetic Fixture');git('config','user.email','fixture@example.invalid');git('add','.');git('commit','-qm','synthetic frozen source')
   sha=git('rev-parse','HEAD');now=datetime.datetime.now(datetime.timezone.utc)
   manifest={'schema_version':1,'repository_root':str(root),'phase':'dev','run_id':'synthetic-run','candidate_commit':sha,'harness_commit':sha,'source_fingerprint':a.source_fingerprint(root,sha),'protocol_sha256':a.sha256((folder/'protocol.json').read_bytes()),'profile_sha256':a.profile_sha256(json.loads((folder/'live-profile.json').read_bytes())),'ends_by':(now+datetime.timedelta(hours=1)).isoformat(),'programme':{'programme_id':status['programme_id'],'coordinator_sha256':auth['reviewed_coordinator_sha256']}}
-  sources={url:a.sha256(('synthetic public source '+url).encode()) for url in m.REVIEWED_SOURCES}
+  def content(url):
+   prefix=m._SOURCE_HEADER+'\n' if url in m.REVIEWED_MARKDOWN_URLS else ''
+   return (prefix+'Synthetic public source '+url+'\n').encode()
+  sources={url:a.sha256(content(url)) for url in m.REVIEWED_SOURCES}
   def fetch(url,key=None):
    if url.endswith('/v1/models'):return json.dumps({'data':[{'id':x} for x in m.ALIASES]}).encode()
    if url.endswith('/model/info'):return json.dumps({'data':self.metadata()}).encode()
-   return ('synthetic public source '+url).encode()
+   if url in m.REVIEWED_MARKDOWN_URLS:return ('<html><noscript><pre>'+html.escape(content(url).decode())+'</pre></noscript></html>').encode()
+   return content(url)
   return root,manifest,helper,sources,fetch
  def test_actual_paid_temporary_receipts_not_fabricated_identifiers(self):
   m=self.module();root,manifest,helper,sources,fetch=self.fixture_repository(m)

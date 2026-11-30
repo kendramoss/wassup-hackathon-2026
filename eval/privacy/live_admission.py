@@ -7,6 +7,8 @@ It never accepts an endpoint, credential, tariff, copied balance or approval fla
 import datetime
 import decimal
 import hashlib
+import html
+from html.parser import HTMLParser
 import importlib.util
 import json
 import os
@@ -32,6 +34,15 @@ REVIEWED_SOURCES={
 ERROR='privacy study: live admission refused'
 APPROVED_REFERENCE_CONTEXT_SHA256='474ec7548d8c2fe2ae9f9aa6053e6e40837ba37a04a5c76bb9dbe3cb364bce3d'
 _REFERENCE_PATH=re.compile(r'~?/[^\s`\"\x27<>]+')
+REVIEWED_MARKDOWN_URLS=frozenset((
+ 'https://aistudio.google.com/docs/pricing',
+ 'https://aistudio.google.com/docs/models/gemini-4-argon',
+ 'https://aistudio.google.com/docs/models/gemini-3.8-flash',
+ 'https://aistudio.google.com/docs/thinking',
+ 'https://aistudio.google.com/docs/long-decode'))
+_REVIEWED_RAW_URL='https://docs.litellm.ai/docs/providers/gemini'
+_SOURCE_MAX_BYTES=4*1024*1024
+_SOURCE_HEADER='> ## AI Agent Context\n> - Full documentation index: https://aistudio.google.com/llms.txt\n'
 
 
 def _module(name):
@@ -41,6 +52,80 @@ def _module(name):
 
 def _canonical(value):return json.dumps(value,sort_keys=True,separators=(',',':'),allow_nan=False).encode()
 def _hash(value):return hashlib.sha256(value).hexdigest()
+
+
+class _ReviewedDocumentParser(HTMLParser):
+ _INERT=frozenset(('script','style','textarea','title','xmp','iframe','noembed','noframes','template'))
+ def __init__(self,text):
+  super().__init__(convert_charrefs=False)
+  self.text=text;self.lines=[0]+[match.end() for match in re.finditer('\n',text)]
+  self.inert=[];self.ns_start=None;self.has_pre=False;self.blocks=[];self.events=0
+ def _tick(self):
+  self.events+=1
+  if self.events>100000:raise ValueError(ERROR)
+ def _offset(self):
+  line,column=self.getpos();return self.lines[line-1]+column
+ def handle_starttag(self,tag,attrs):
+  self._tick()
+  if self.inert:
+   if tag in self._INERT:
+    self.inert.append(tag)
+    if len(self.inert)>64:raise ValueError(ERROR)
+   return
+  if tag in self._INERT:self.inert.append(tag);return
+  if tag=='noscript':
+   opening=self.get_starttag_text()
+   if self.ns_start is not None or attrs or re.fullmatch(r'<noscript\s*>',opening,re.IGNORECASE) is None:raise ValueError(ERROR)
+   self.ns_start=self._offset()+len(opening);self.has_pre=False
+  elif tag=='pre' and self.ns_start is not None:self.has_pre=True
+ def handle_endtag(self,tag):
+  self._tick()
+  if self.inert:
+   if self.inert[-1]==tag:self.inert.pop()
+   return
+  if tag=='noscript':
+   offset=self._offset()
+   if self.ns_start is None or re.match(r'</noscript\s*>',self.text[offset:],re.IGNORECASE) is None:raise ValueError(ERROR)
+   if self.has_pre:
+    match=re.fullmatch(r'\s*<pre\s*>([^<]*)</pre\s*>\s*',self.text[self.ns_start:offset],re.IGNORECASE|re.DOTALL)
+    if match is None:raise ValueError(ERROR)
+    self.blocks.append(match[1])
+    if len(self.blocks)>1:raise ValueError(ERROR)
+   self.ns_start=None;self.has_pre=False
+  elif tag=='pre' and self.ns_start is not None:self.has_pre=True
+ def handle_startendtag(self,tag,attrs):
+  if not self.inert and tag in ('noscript','pre'):raise ValueError(ERROR)
+  self.handle_starttag(tag,attrs);self.handle_endtag(tag)
+ def handle_data(self,data):
+  self._tick()
+  if not self.inert and self.ns_start is None and re.search(r'</?(?:noscript|pre)\b',data,re.IGNORECASE):raise ValueError(ERROR)
+ def document(self):
+  self.feed(self.text);self.close()
+  if self.ns_start is not None or self.inert or len(self.blocks)!=1:raise ValueError(ERROR)
+  # Raw source offsets avoid the parser decoding character references first.
+  decoded=html.unescape(self.blocks[0])
+  if not decoded.startswith(_SOURCE_HEADER):raise ValueError(ERROR)
+  raw=decoded.encode('utf8')
+  if len(raw)>_SOURCE_MAX_BYTES:raise ValueError(ERROR)
+  return raw
+
+
+def reviewed_source_surface(url,raw):
+ """Validate the exact reviewed representation; return stable and raw audit hashes."""
+ if type(url) is not str or type(raw) is not bytes or not 0<len(raw)<=_SOURCE_MAX_BYTES or url not in REVIEWED_SOURCES:raise ValueError(ERROR)
+ try:
+  if url in REVIEWED_MARKDOWN_URLS:
+   content=_ReviewedDocumentParser(raw.decode('utf8')).document()
+   representation='aistudio_noscript_pre_html_unescape_once_utf8'
+  elif url==_REVIEWED_RAW_URL:
+   content=raw;representation='raw_http_bytes'
+  else:raise ValueError(ERROR)
+  stable=_hash(content)
+  if stable!=REVIEWED_SOURCES[url]:raise ValueError(ERROR)
+  return {'sha256':stable,'raw_sha256':_hash(raw),'representation':representation}
+ except Exception:raise ValueError(ERROR) from None
+
+
 def _keys(value,keys):
  if type(value) is not dict or set(value)!=set(keys):raise ValueError(ERROR)
  return value
@@ -329,7 +414,7 @@ def _acquire(manifest):
  info=json.loads(_fetch(connection.base+'/model/info',connection.key),parse_float=decimal.Decimal)
  if type(info) is not dict:raise ValueError(ERROR)
  metadata=_metadata(info.get('data'))
- sources={url:_hash(_fetch(url)) for url in REVIEWED_SOURCES}
+ sources={url:reviewed_source_surface(url,_fetch(url))['sha256'] for url in REVIEWED_SOURCES}
  now=datetime.datetime.now(datetime.timezone.utc).isoformat()
  public=_evaluate(manifest,root,profile,metadata,sources,programme,now=now,helper=helper)
  public['connection_binding_sha256']=_hash(_canonical({'base_url':connection.base,'key':connection.key}))
