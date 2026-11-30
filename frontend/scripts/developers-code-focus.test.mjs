@@ -27,5 +27,8 @@ test("copy controls announce completion and the scrollable lists are keyboard re
 });
 
 test("phones get 44 px controls below 640 px", () => {
-  assert.match(read("dev.css"), /@media \(max-width: 639px\) \{[^@]*\.dev-nav > a, \.dev-ddb, \.dev-btn, \.dev-tabs button, \.dev-li, \.dev-code header button \{ min-height: 44px; \}/);
+  assert.match(read("dev.css"), /@media \(max-width: 639px\) \{[^@]*\.dev-btn, \.dev-tabs button, \.dev-li, \.dev-code header button \{ min-height: 44px; \}/);
+  // The top bar is the site's one bar now (site-bar.css).
+  const bar = readFileSync(new URL("../src/components/op/site-bar.css", import.meta.url), "utf8");
+  assert.match(bar, /@media \(max-width: 639px\) \{[^@]*\.site-nav > a, \.site-ddb, \.site-btn \{ min-height: 44px; \}/);
 });

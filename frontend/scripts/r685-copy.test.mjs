@@ -94,10 +94,9 @@ test("examples explain the two checks and say whose confidence it is", () => {
 test("phones: header controls are 44 px and shared labels are 12 px, below 640 px only", () => {
   const chrome = read("../src/components/op/chrome.tsx");
   const signIn = read("../src/components/op/sign-in.tsx");
-  // Nav links, the logo and "+ New" keep their desktop heights and add 44 px below sm.
-  assert.match(chrome, /"flex min-h-10 items-center rounded-\[2px\] px-3 transition-colors max-sm:min-h-11 /);
-  assert.match(chrome, /tracking-\[-0\.03em\] max-sm:min-h-11 /);
-  assert.match(chrome, /className="min-h-9 py-1\.5 max-sm:min-h-11"/);
+  // The one top bar (site-bar.css): nav links, Developers and "Check" are 44 px below 640 px.
+  assert.match(chrome, /return <SiteBar active=\{active\} sticky=\{sticky\} \/>;/);
+  assert.match(read("../src/components/op/site-bar.css"), /@media \(max-width: 639px\) \{[^@]*\.site-nav > a, \.site-ddb, \.site-btn \{ min-height: 44px; \}/);
   // The account tile is 40 px, 44 px below sm, in both views (#864).
   assert.match(signIn, /technical: "size-10 [^"]*max-sm:size-11/);
   assert.match(signIn, /business: "size-10 [^"]*max-sm:size-11/);
@@ -115,7 +114,7 @@ test("phones: header controls are 44 px and shared labels are 12 px, below 640 p
 test("the jargon on /method, /developers, /accuracy and /cases is plain on the visible page", () => {
   const method = read("../src/components/op/screens/method-page.tsx");
   const stages = read("../src/lib/method-inspector.ts");
-  const portal = read("../src/app/technical/developers/dev-bar.tsx") + read("../src/app/technical/developers/mcp/setup.tsx");
+  const portal = read("../src/components/op/site-bar.tsx") + read("../src/app/technical/developers/mcp/setup.tsx");
   const examples = read("../src/app/technical/developers/examples.ts");
   const accuracy = read("../src/components/op/screens/accuracy-page.tsx");
   for (const [src, gone] of [
@@ -143,7 +142,7 @@ test("the jargon on /method, /developers, /accuracy and /cases is plain on the v
 test("phones: in-page controls left under 44 px get 44 px below 640 px only", () => {
   const src = (p) => read(`../src/${p}`);
   // Developers (#1068): one 44 px rule for its controls below 640 px.
-  assert.match(src("app/technical/developers/dev.css"), /@media \(max-width: 639px\) \{[^@]*\.dev-nav > a, \.dev-ddb, \.dev-btn, \.dev-tabs button, \.dev-li/);
+  assert.match(src("app/technical/developers/dev.css"), /@media \(max-width: 639px\) \{[^@]*\.dev-btn, \.dev-tabs button, \.dev-li/);
   const accuracy = src("components/op/screens/accuracy-page.tsx");
   assert.match(accuracy, /<ButtonLink href="#misses" onClick=\{openFailures\} className="max-sm:min-h-11">/);
   assert.match(accuracy, /<ButtonLink href="\/technical\/method" variant="ghost" className="max-sm:min-h-11">/);
@@ -178,8 +177,8 @@ test("review fixes: live-run labels are true, method terms are 24 px targets, fo
 
 // #864: below 640 px the technical bar keeps its actions on the logo's row,
 // so the view toggle and the account tile do not move between views.
-test("phones: the technical bar's actions never wrap below the logo", () => {
-  const chrome = read("../src/components/op/chrome.tsx");
-  assert.match(chrome, /className="flex min-w-0 items-center gap-5 max-sm:flex-1 max-sm:basis-0"/);
-  assert.match(chrome, /max-sm:min-h-11 max-sm:shrink max-sm:leading-tight"/);
+test("phones: the top bar's actions stay on the logo's row; the sections take the next row", () => {
+  const css = read("../src/components/op/site-bar.css");
+  assert.match(css, /@media \(max-width: 900px\) \{[^@]*\.site-nav \{ order: 3; width: 100%;/);
+  assert.match(css, /\.site-bar-end \{ margin-left: auto;/);
 });

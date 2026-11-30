@@ -99,7 +99,7 @@ test("the pages send no real calls and keep internal terms off the page", () => 
 });
 
 test("the Developers dropdown lists the four sections, grouped, plus the references", () => {
-  const bar = read(dir + "dev-bar.tsx");
+  const bar = readFileSync(new URL("../src/components/op/site-bar.tsx", import.meta.url), "utf8");
   for (const t of ["Quickstart", "MCP server", "REST API", "Pick a tool", "Full API reference", "Limits and error codes"]) assert.ok(bar.includes(`title: "${t}"`), t);
   assert.match(bar, /const groups = \["Get started", "Connect", "Reference"\]/);
   assert.match(bar, /aria-expanded=\{open\}/);
