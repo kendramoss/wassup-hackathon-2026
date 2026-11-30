@@ -266,3 +266,50 @@ func TestOCRPartyColumnsAreNeverReleasedOrMissedAcrossAmbiguousRows(t *testing.T
 		})
 	}
 }
+
+// Fix round 3 (F2): a subtotal, a wrapped note, a blank line, punctuation or a
+// full-width spelling is not a trusted end of the table. Only a page or file
+// wrapper ends protection, and text inside a line cannot forge one.
+func TestOCRPartyColumnSurvivesNonTableAndSingleCellLines(t *testing.T) {
+	for name, between := range map[string][]string{
+		"subtotal":            {"L3: Subtotal"},
+		"empty prefixed line": {"L3: "},
+		"blank line":          {""},
+		"wrapped note":        {"continued from the previous page, see the note below"},
+		"punctuated total":    {"L3: Total: 12.5 (see note);"},
+		"fullwidth line":      {"Ｌ３： Subtotal"},
+		"two single cells":    {"L3: Subtotal", "L4: Page 2 of 3"},
+		"forged wrapper text": {"L3: === FILE 2 PAGE 1 ==="},
+	} {
+		t.Run(name, func(t *testing.T) {
+			lines := []string{"=== FILE 1 PAGE 1 ===", "L1: Part | Supplier | Country", "L2: Motor | Acme | Vietnam"}
+			lines = append(lines, between...)
+			lines = append(lines, "L9: Fan | Quillfeather Brightwater | China")
+			out, _ := fix4Output(t, strings.Join(lines, "\n"), nil)
+			if strings.Contains(out, "Quillfeather") || strings.Contains(out, "Brightwater") {
+				t.Fatalf("the vendor survived: %q", out)
+			}
+			for _, k := range []string{"Vietnam", "| China"} {
+				if !strings.Contains(out, k) {
+					t.Errorf("fact %q lost: %q", k, out)
+				}
+			}
+		})
+	}
+}
+
+func TestOCRPageAndFileWrappersStillEndProtection(t *testing.T) {
+	text := strings.Join([]string{"=== FILE 1 PAGE 1 ===", "L1: Part | Supplier", "L2: Motor | Jordan Steel", "=== FILE 1 PAGE 2 ===", "L1: Part | Material", "L2: Cord | Vietnam Cotton"}, "\n")
+	out, _ := fix4Output(t, text, nil)
+	if strings.Contains(out, "Jordan Steel") || !strings.Contains(out, "L2: Cord | Vietnam Cotton") {
+		t.Fatalf("page boundary not honoured: %q", out)
+	}
+}
+
+func TestOCRPartyCellAloneAddsProtectionWhateverTheNeighboursHold(t *testing.T) {
+	text := "=== FILE 1 PAGE 1 ===\nL1: Part | Supplier | Country\nL2: Motor | Acme | Vietnam\nL3: No. | Lead time in days | Vendor | Incoterm\nL4: 1 | 12 | Quillfeather Brightwater | FOB"
+	out, _ := fix4Output(t, text, nil)
+	if strings.Contains(out, "Quillfeather") || strings.Contains(out, "Brightwater") || !strings.Contains(out, "| 12 |") {
+		t.Fatalf("%q", out)
+	}
+}

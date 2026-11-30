@@ -184,6 +184,10 @@ func (f *appFixture) upload(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"code":"unauthorized"}`, http.StatusUnauthorized)
 		return
 	}
+	if f.fault == "file-refused" && strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/") {
+		http.Error(w, `{"code":"unsupported"}`, http.StatusUnsupportedMediaType)
+		return
+	}
 	id := "src_" + strings.Repeat("ab", 20)
 	if f.fault == "short-source-id" {
 		id = "src_1"
@@ -282,6 +286,7 @@ func TestAppDriverRejectsEveryBrokenGuarantee(t *testing.T) {
 		"case-leak":               "saved case",
 		"route-auto":              "route",
 		"facts-lost":              "legal facts",
+		"file-refused":            "authenticated upload",
 		"file-leak":               "planted identity",
 		"file-facts-lost":         "readable fact",
 		"file-untokenized":        "owned token",

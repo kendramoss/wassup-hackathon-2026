@@ -420,7 +420,11 @@ func sheetRoles(n normText) []nspan {
 				allLabels = false
 			}
 		}
-		candidate := len(header) > 0 && allLabels
+		// A party label cell alone adds its column to the protected set;
+		// neighbouring cells (No., Rev., long or numeric headings) are no
+		// evidence for or against it. Ordinary label words are exempt from
+		// tokenization only in a row that reads as labels throughout.
+		candidate := len(header) > 0
 		if candidate {
 			for i, c := range ln.cells {
 				if _, ok := header[i]; ok || t[c.s:c.e] != "(blank)" {
@@ -441,7 +445,7 @@ func sheetRoles(n normText) []nspan {
 			}
 			raw := t[cell.s:cell.e]
 			if candidate {
-				if _, party := partyRole(raw); party || columnLabel(raw) {
+				if _, party := partyRole(raw); party || allLabels && columnLabel(raw) {
 					continue
 				}
 			}

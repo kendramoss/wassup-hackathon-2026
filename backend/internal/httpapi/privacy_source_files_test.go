@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -199,10 +198,10 @@ func realPDFSource(t *testing.T, pdf []byte, mustRead ...string) (provider []str
 	t.Helper()
 	for _, bin := range []string{"tesseract", "pdftoppm", "pdfinfo"} {
 		if _, err := exec.LookPath(bin); err != nil {
-			if os.Getenv("CI") != "" {
-				t.Fatalf("%s is required in CI so the real file path is proven", bin)
-			}
-			t.Skipf("%s is not installed here", bin)
+			// Same precedent as media/ocr_real_test.go: the mandatory image gate
+			// (TestBuiltBackendImageReadsPrintedDocuments) proves the real file
+			// path in CI. An expected-word miss below still FAILS.
+			t.Skipf("%s is not installed here; the built-image gate covers the real file path", bin)
 		}
 	}
 	ocr, err := media.NewOCR(media.Config{TempDir: t.TempDir()})
@@ -635,5 +634,66 @@ func TestSourceUploadVendorNamedLikeALabelWordIsProtectedAndMayRefuseSafely(t *t
 		if l := leaks(stringMustJSON(c), "Acme", "Marlowe", "Pellwick"); len(l) > 0 {
 			t.Errorf("provider call %d leaks %q", i, l)
 		}
+	}
+}
+
+// Fix round 3 at the final provider and both MCP channels: F1 neighbour
+// headings (csv and xlsx) and F2 OCR subtotal lines (prepared OCR dialect).
+func TestSourceUploadNeighbourHeadingsAndOCRSubtotalNeverLeakTheVendor(t *testing.T) {
+	rows := [][]string{
+		{"Part", "Supplier", "Country"}, {"Motor", "Acme Holdings", "Vietnam"}, {},
+		{"No.", "Lead time in days", "Vendor", "Incoterm"}, {"1", "12", "Quillfeather Brightwater", "FOB"},
+		{"Part", "2026", "Vendor", "Incoterm"}, {"Fan", "9", "Zorbex Hallowell", "CIF"},
+	}
+	var csv strings.Builder
+	f := excelize.NewFile()
+	for i, r := range rows {
+		csv.WriteString(strings.Join(r, ",") + "\n")
+		if len(r) == 0 {
+			continue
+		}
+		cells := make([]any, len(r))
+		for j, c := range r {
+			cells[j] = c
+		}
+		cell, _ := excelize.CoordinatesToCellName(1, i+1)
+		_ = f.SetSheetRow("Sheet1", cell, &cells)
+	}
+	xb, _ := f.WriteToBuffer()
+	ocr := "=== FILE 1 PAGE 1 ===\nL1: Part | Supplier | Country\nL2: Motor | Acme Holdings | Vietnam\nL3: Subtotal\nL4: Fan | Quillfeather Brightwater | China\n"
+	for name, tc := range map[string]struct {
+		up   upload
+		prep extract.Preparer
+	}{
+		"csv":  {upload{"t.csv", "text/csv", []byte(csv.String())}, nil},
+		"xlsx": {upload{"t.xlsx", xlsxMIME, xb.Bytes()}, nil},
+		"ocr":  {upload{"a.png", "image/png", testPNG(t, 64, 48)}, &simulatedOCR{text: ocr}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			hs, raw, keys := sourceFilesHarness(t, tc.prep)
+			key := issueSourceKey(t, keys, "owner")
+			code, out := postSource(t, hs, key, []upload{tc.up})
+			if code != 201 {
+				t.Fatal(code, out)
+			}
+			client := mcpClient(t, hs, map[string]string{"X-API-Key": key})
+			e, draft := callTool(t, client, "extract_product_from_media", map[string]any{"source_id": out["source_id"]})
+			p, pred := callTool(t, client, "predict_origin", map[string]any{"source_id": out["source_id"], "date": "2026-11-28"})
+			if e.IsError || p.IsError {
+				t.Fatal(text(e), text(p))
+			}
+			var provider []string
+			for _, c := range raw.Calls() {
+				provider = append(provider, stringMustJSON(c))
+			}
+			channels := map[string]string{"extract text": text(e), "extract structured": stringMustJSON(draft), "predict text": text(p), "predict structured": stringMustJSON(pred)}
+			keep := []string{"Vietnam"}
+			if name != "ocr" {
+				keep = append(keep, "| 12 |", "| FOB", "| 9 |", "| CIF")
+			} else {
+				keep = append(keep, "| China", "Subtotal")
+			}
+			checkChannels(t, provider, channels, []string{"Quillfeather", "Brightwater", "Zorbex", "Hallowell", "Acme"}, keep)
+		})
 	}
 }

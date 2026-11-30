@@ -204,10 +204,10 @@ var (
 // ocrRoles reads the layout text media.OCR produces: "=== FILE n PAGE m ==="
 // page markers, "L<k>: " row prefixes and " | " between cells. A row whose
 // cells are all column labels and at least one is a party role is a header
-// for the rows below it; a page marker or any line outside the dialect ends
-// the table. Rows before a header, or under a header with no party role, get
-// no column role, and an unknown wrapper never becomes an exemption: it only
-// stops role inheritance.
+// for the rows below it. A page marker ends the table; a line outside the
+// dialect or a one-cell line does not. Rows before a header get no column
+// role, and an unknown wrapper never becomes an exemption: it only stops role
+// inheritance.
 func ocrRoles(t string) []nspan {
 	if !reOCRLine.MatchString(t) && !strings.Contains(t, "\nL") {
 		return nil
@@ -225,15 +225,12 @@ func ocrRoles(t string) []nspan {
 		}
 		prefix := reOCRLine.FindString(body)
 		if prefix == "" {
-			roles = nil
+			// Not a table line (a wrapped note, a blank line, text the
+			// preparer appended): not a trusted end of the table either.
 			continue
 		}
 		content := body[len(prefix):]
 		cells := tableCells(content, '|')
-		if len(cells) < 2 {
-			roles = nil
-			continue
-		}
 		header, allLabels := map[int]Class{}, true
 		for i, c := range cells {
 			label := content[c.s:c.e]
@@ -244,11 +241,11 @@ func ocrRoles(t string) []nspan {
 				allLabels = false
 			}
 		}
-		// Same transition as spreadsheet blocks: a row that names a party
-		// role and reads as labels ADDS its party columns to the protected
-		// ones; no row removes a column. Only a page boundary or a line
-		// outside the table dialect does.
-		candidate := len(header) > 0 && allLabels
+		// Same transition as spreadsheet blocks: a party label cell alone
+		// ADDS its column to the protected ones, whatever the neighbouring
+		// cells hold; no row removes a column. Only a page or file wrapper
+		// does, never a single-cell line (a subtotal, a wrapped note).
+		candidate := len(header) > 0
 		if candidate {
 			if roles == nil {
 				roles = map[int]Class{}
@@ -264,7 +261,10 @@ func ocrRoles(t string) []nspan {
 			}
 			raw := content[field.s:field.e]
 			if candidate {
-				if _, party := partyRole(raw); party || columnLabel(raw) {
+				// The defining party label is never a value; ordinary label
+				// words are exempt only in a row that reads as labels
+				// throughout (a proven header).
+				if _, party := partyRole(raw); party || allLabels && columnLabel(raw) {
 					continue
 				}
 			}

@@ -332,6 +332,25 @@ func TestSheetPartyColumnsAreNeverReleasedOrMissedAcrossAmbiguousTableRows(t *te
 			{"Part", "Supplier", "Country"}, {"Motor", "Acme", "Vietnam"}, {},
 			{"SKU", "Lead time days", "Incoterm", "Vendor"}, {"Fan", "12", "FOB", "Quillfeather Brightwater"}},
 			leaks: []string{"Quillfeather", "Brightwater"}, keeps: []string{"| 12 |", "| FOB |", "Vietnam"}},
+		// Fix round 3 (F1): neighbouring headings that are not "header-like"
+		// (a period, four words, a bare number) are no evidence against the
+		// explicit Vendor column.
+		{name: "neighbour heading with a period", rows: [][]string{
+			{"Part", "Supplier", "Country"}, {"Motor", "Acme", "Vietnam"}, {},
+			{"No.", "Lead time days", "Vendor", "Incoterm"}, {"1", "12", "Quillfeather Brightwater", "FOB"}},
+			leaks: []string{"Quillfeather", "Brightwater"}, keeps: []string{"| 12 |", "| FOB", "Vietnam"}},
+		{name: "neighbour heading of four words", rows: [][]string{
+			{"Part", "Supplier", "Country"}, {"Motor", "Acme", "Vietnam"}, {},
+			{"Part", "Lead time in days", "Vendor", "Incoterm"}, {"Fan", "12", "Quillfeather Brightwater", "FOB"}},
+			leaks: []string{"Quillfeather", "Brightwater"}, keeps: []string{"| 12 |", "| FOB", "Vietnam"}},
+		{name: "neighbour heading without a letter", rows: [][]string{
+			{"Part", "Supplier", "Country"}, {"Motor", "Acme", "Vietnam"}, {},
+			{"Part", "2026", "Vendor", "Incoterm"}, {"Fan", "12", "Quillfeather Brightwater", "FOB"}},
+			leaks: []string{"Quillfeather", "Brightwater"}, keeps: []string{"| 12 |", "| FOB", "Vietnam"}},
+		{name: "party cell among long and numeric headings", rows: [][]string{
+			{"Part", "Supplier", "Country"}, {"Motor", "Acme", "Vietnam"}, {},
+			{"Rev. 3 (draft; see appendix B for the revised tariff schedule)", "2026", "Supplier name", "No."}, {"Fan", "12", "Quillfeather Brightwater", "FOB"}},
+			leaks: []string{"Quillfeather", "Brightwater"}, keeps: []string{"| 12 |", "| FOB", "Vietnam"}},
 		{name: "first table has unknown labels", rows: [][]string{
 			{"Item no", "Lead time days", "Vendor", "Incoterm"}, {"Fan", "12", "Quillfeather Brightwater", "FOB"}},
 			leaks: []string{"Quillfeather", "Brightwater"}, keeps: []string{"| 12 |", "| FOB"}},
