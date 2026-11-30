@@ -489,7 +489,7 @@ export const copy = {
   settings: {
     title: "Account settings",
     lead: "Manage the keys your integrations use with the UndeLabs API and MCP endpoint.",
-    signIn: "Sign in to manage your API keys. The demos stay open without signing in.",
+    signIn: "Sign in to manage your API keys. The examples stay open without signing in.",
     apiKeys: {
       menu: "Settings",
       heading: "Your API keys",

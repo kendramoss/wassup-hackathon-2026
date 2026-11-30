@@ -536,20 +536,23 @@
 @media (prefers-reduced-motion: reduce) { .biz-shell.anim .biz-ch1-acts > button { animation: none; } }
 
 /* Chapter 6 (canvas 6L): one check -> the ready request -> your broker */
-.biz-handoff { display: flex; flex-direction: column; align-items: center; gap: 6px; align-self: center; }
-.biz-hand-node { display: flex; flex-direction: column; gap: 2px; padding: 10px 14px; border-radius: 10px; background: var(--sheet); box-shadow: inset 0 0 0 1px var(--line); font-size: 12px; color: var(--dim); }
-.biz-hand-node b { font-size: 13px; font-weight: 500; color: var(--ink); }
+.biz-handoff { display: flex; flex-direction: column; align-items: center; gap: 10px; align-self: center; }
+.biz-hand-node { display: flex; flex-direction: column; gap: 4px; padding: 14px 20px; border-radius: 12px; background: var(--sheet); box-shadow: inset 0 0 0 1px var(--line); font-size: 16px; color: var(--dim); }
+.biz-hand-node b { font-size: 19px; font-weight: 500; color: var(--ink); }
 .biz-hand-node.strong b { color: var(--ok); }
-.biz-hand-row { display: flex; align-items: center; gap: 20px; }
-.biz-hand-then { font-size: 12px; color: var(--dim); }
-.biz-request { width: 340px; box-sizing: border-box; padding: 22px 24px; border-radius: 10px; background: #ffffff; box-shadow: 0 6px 24px rgba(19, 33, 58, 0.1), inset 0 0 0 1px var(--line); }
-.biz-request-kicker { font-size: 11px; color: var(--dim); }
-.biz-request h3 { margin: 12px 0 0; font-size: 16px; line-height: 1.3; font-weight: 500; }
-.biz-request dl { margin: 14px 0 0; display: grid; grid-template-columns: 92px 1fr; gap: 8px 12px; font-size: 12px; line-height: 17px; }
+.biz-hand-row { display: flex; align-items: center; gap: 28px; }
+.biz-hand-then { font-size: 16px; color: var(--dim); }
+.biz-request { width: 480px; box-sizing: border-box; padding: 30px 34px; border-radius: 14px; background: #ffffff; box-shadow: 0 6px 24px rgba(19, 33, 58, 0.1), inset 0 0 0 1px var(--line); }
+.biz-request-kicker { font-size: 14px; color: var(--dim); }
+.biz-request h3 { margin: 14px 0 0; font-size: 24px; line-height: 1.3; font-weight: 500; }
+.biz-request dl { margin: 18px 0 0; display: grid; grid-template-columns: 130px 1fr; gap: 10px 16px; font-size: 16px; line-height: 23px; }
 .biz-request dt { color: var(--dim); }
 .biz-request dd { margin: 0; }
-.biz-request-sign { margin: 16px 0 14px; padding-top: 12px; border-top: 1px dashed var(--line); font-size: 11px; color: var(--dim); }
+.biz-request-sign { margin: 20px 0 18px; padding-top: 14px; border-top: 1px dashed var(--line); font-size: 14px; color: var(--dim); }
 .biz-request-sign span { color: var(--ink); }
+/* Chapter 6 handoff: bigger, so it reads on stage (1 Dec). */
+.biz-handoff .biz-hand-arrow { width: 20px; height: 40px; }
+.biz-request .biz-stamp-th { font-size: 16px; }
 .biz-ch .biz-actions { right: 140px; }
 /* Chapter 3: the heat gun grows into the room it has (more when the side
    panel is closed), never taller than the screen allows */

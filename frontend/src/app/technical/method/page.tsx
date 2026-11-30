@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "./method-inspector.css";
 import { AppBar } from "@/components/op/chrome";
+import "@/components/op/biz-skin.css";
 import { MethodPage } from "@/components/op/screens/method-page";
 
 export const metadata: Metadata = {
@@ -12,7 +13,9 @@ export default function Page() {
   return (
     <>
       <AppBar active="method" />
-      <MethodPage />
+      <div className="biz-skin">
+        <MethodPage />
+      </div>
     </>
   );
 }
