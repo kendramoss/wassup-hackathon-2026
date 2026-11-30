@@ -41,6 +41,44 @@ func tablePartyRole(label string) (Class, bool) {
 	case "liaison":
 		return ClassPerson, true
 	}
+	return mergedPartyHeader(label)
+}
+
+// mergedPartyHeader reads a table header that a layout (typically OCR) has
+// merged from neighbouring party columns: two to four words, every word a
+// party word, an ordinary column word or an origin word, with BOTH a company
+// word and a person word ("Supplier Contact Country"). The merged column is
+// protected whole as a company, which also covers values with digits; the
+// origin words inside the merged cell are protected with it (a documented
+// loss). It is a table-header policy only: partyRole, the compound rule and
+// every narrative cue keep rejecting such a label.
+func mergedPartyHeader(label string) (Class, bool) {
+	key := strings.ToLower(strings.Trim(label, " \t\r\n\"'"))
+	words := strings.FieldsFunc(key, func(r rune) bool { return r == ' ' || r == '_' || r == '-' || r == '/' || r == '\t' })
+	if len(words) < 2 || len(words) > 4 {
+		return "", false
+	}
+	company, person := false, false
+	for _, w := range words {
+		if c, ok := partyRole(w); ok {
+			if c == ClassCompany {
+				company = true
+			} else {
+				person = true
+			}
+			continue
+		}
+		switch w {
+		case "country", "origin", "coo", "made", "in", "source":
+			continue
+		}
+		if !compoundFiller[w] {
+			return "", false
+		}
+	}
+	if company && person {
+		return ClassCompany, true
+	}
 	return "", false
 }
 
@@ -243,15 +281,15 @@ var ErrUnsupportedContinuation = fmt.Errorf("%w: a continued table page cannot b
 // role, and an unknown wrapper never becomes an exemption: it only stops role
 // inheritance.
 //
-// One exception, protection only: the party columns of the page that
-// immediately precedes in the SAME file (same file number, next page number,
-// at least one table row on it) are carried to a page whose first table row
-// is not a header (no party label, not all ordinary column labels). The carry
-// needs the same cell count and no number where a party name belongs; any
-// other first row is a continuation that cannot be aligned, so the text is
-// refused (ErrUnsupportedContinuation). A different file, a page gap, a page
-// without table rows or a new header drops the carry. A carried column only
-// ever adds spans; it never exempts a cell.
+// One exception, protection only: the party columns of the latest page of the
+// SAME file that had them are carried, through pages with no table row and
+// missing page numbers, to the next page whose first table row is not a
+// header (no party label, not all ordinary column labels). EVERY row of that
+// page up to its next header must keep the cell count and hold no country and
+// no letterless value in a carried party column; otherwise the text is refused
+// (ErrUnsupportedContinuation). A different file, a page number that does not
+// advance or a new header drops the carry. A carried column only ever adds
+// spans; it never exempts a cell.
 func ocrRoles(t string) ([]nspan, error) {
 	if !reOCRLine.MatchString(t) && !strings.Contains(t, "\nL") {
 		return nil, nil
@@ -259,8 +297,8 @@ func ocrRoles(t string) ([]nspan, error) {
 	var out []nspan
 	var roles, carry map[int]Class
 	width, carryWidth := 0, 0
-	file, page, pageRows := -1, -1, 0
-	pending := false
+	file, page := -1, -1
+	pending, carried, first := false, false, false
 	pos := 0
 	for _, line := range strings.SplitAfter(t, "\n") {
 		start := pos
@@ -269,11 +307,18 @@ func ocrRoles(t string) ([]nspan, error) {
 		if m := reOCRWrapper.FindStringSubmatch(body); m != nil {
 			f, _ := strconv.Atoi(m[1])
 			p, _ := strconv.Atoi(m[2])
-			carry, pending = nil, false
-			if roles != nil && pageRows > 0 && f == file && p == page+1 {
-				carry, carryWidth, pending = roles, width, true
+			var next map[int]Class
+			nextWidth := 0
+			if f == file && p > page {
+				switch {
+				case roles != nil:
+					next, nextWidth = roles, width
+				case pending && carry != nil:
+					next, nextWidth = carry, carryWidth
+				}
 			}
-			roles, file, page, pageRows = nil, f, p, 0
+			carry, carryWidth, pending, carried = next, nextWidth, next != nil, false
+			roles, file, page = nil, f, p
 			continue
 		}
 		prefix := reOCRLine.FindString(body)
@@ -295,16 +340,23 @@ func ocrRoles(t string) ([]nspan, error) {
 			}
 		}
 		if len(cells) >= 2 {
-			pageRows++
+			isHeader := len(header) > 0 || knownColumnHeader(content, cells)
 			if pending {
-				pending = false
-				if len(header) == 0 && !knownColumnHeader(content, cells) {
-					if !alignedContinuation(content, cells, carry, carryWidth) {
-						return nil, ErrUnsupportedContinuation
-					}
-					roles, width = carry, carryWidth
+				pending, first = false, true
+				if isHeader {
+					carry = nil
+				} else {
+					roles, width, carried = carry, carryWidth, true
 				}
-				carry = nil
+			}
+			if carried {
+				switch {
+				case isHeader:
+					carried = false
+				case !alignedContinuation(content, cells, carry, carryWidth, first):
+					return nil, ErrUnsupportedContinuation
+				}
+				first = false
 			}
 		}
 		// Same transition as spreadsheet blocks: a party label cell alone
@@ -344,19 +396,36 @@ func ocrRoles(t string) ([]nspan, error) {
 	return out, nil
 }
 
-// alignedContinuation reports whether the first table row of a continuation
-// page has the cell count of the carried table and no digits-only value where
-// a carried party column should hold a name.
-func alignedContinuation(content string, cells []atomSpan, carry map[int]Class, width int) bool {
+// alignedContinuation reports whether one row of a continuation page is
+// consistent with the carried table: the same cell count, and in every carried
+// party column no known country and no value without a letter. The first row
+// of the page is also refused when every cell is one bare word, which is how
+// an unknown new header reads. Letters and a name shape prove nothing: a
+// same-width layout whose party column moved to another position with a
+// non-country name is NOT detected (a stated support boundary).
+func alignedContinuation(content string, cells []atomSpan, carry map[int]Class, width int, first bool) bool {
 	if len(cells) != width {
 		return false
 	}
-	for col := range carry {
-		if col >= len(cells) {
-			return false
+	bare := true
+	for _, c := range cells {
+		v := strings.TrimSpace(content[c.s:c.e])
+		if v == "(blank)" || v == "[unclear]" || v == "" {
+			continue
 		}
+		if strings.ContainsAny(v, " \t") || digitCount(v) != 0 || !hasLetter(v) {
+			bare = false
+		}
+	}
+	if first && bare {
+		return false
+	}
+	for col := range carry {
 		v := strings.TrimSpace(content[cells[col].s:cells[col].e])
-		if v != "" && v != "(blank)" && v != "[unclear]" && !hasLetter(v) {
+		if v == "" || v == "(blank)" || v == "[unclear]" {
+			continue
+		}
+		if _, isCountry := domain.KnownCountry(v); isCountry || !hasLetter(v) {
 			return false
 		}
 	}

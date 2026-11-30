@@ -210,3 +210,45 @@ func realPDFSourceOrRefusal(t *testing.T, pdf []byte) (provider []string, channe
 	channels = map[string]string{"extract text": text(extracted), "extract structured": stringMustJSON(draft), "predict text": text(predicted), "predict structured": stringMustJSON(out)}
 	return provider, channels, probe.Text, false
 }
+
+// The frozen v1.1 headerless "readable" file: real OCR merges Supplier, Contact
+// and Country into one printed column on both pages. Either the whole merged
+// column is protected or the upload is refused before any provider call.
+func TestRealFrozenReadableHeaderlessPDFIsProtectedOrRefusedBeforeTheWire(t *testing.T) {
+	pdf := leakFixture(t, "document-input-v1.1", "continuation-headerless-readable.pdf")
+	provider, channels, ocrText, refused := realPDFSourceOrRefusal(t, pdf)
+	canaries := []string{"Bellweather", "Ostrander", "Oakhurst", "Lindgren", "Cordelia", "Featherstone", "Montague", "Pennywhistle", "Bellweather Ostrander", "Oakhurst Lindgren"}
+	if refused {
+		if len(provider) != 0 {
+			t.Errorf("a refused upload reached the provider %d times", len(provider))
+		}
+		t.Logf("refused before the wire; OCR text %q", ocrText)
+		return
+	}
+	if l := fragmentLeaks(channels, provider, canaries...); len(l) > 0 {
+		t.Errorf("served with leaks (OCR text %q): %v", ocrText, l)
+	}
+	t.Logf("served; OCR text %q", ocrText)
+}
+
+func TestMergedMixedPartyHeaderCSVUploadNeverReachesProviderOrMCP(t *testing.T) {
+	csv := "Axle costs\nPart,Process,Supplier Contact Country\nRear Axle,Casting,Bellweather Ostrander Oakhurst Lindgren Norway\nBrake Disc,Machining,Bellweather Ostrander Oakhurst Lindgren Greece\n"
+	hs, raw, keys := sourceFilesHarness(t, nil)
+	key := issueSourceKey(t, keys, "owner")
+	code, up := postSource(t, hs, key, []upload{{"merged.csv", "text/csv", []byte(csv)}})
+	if code != 201 {
+		t.Fatalf("upload %d %v", code, up)
+	}
+	client := mcpClient(t, hs, map[string]string{"X-API-Key": key})
+	sourceID, _ := up["source_id"].(string)
+	extracted, draft := callTool(t, client, "extract_product_from_media", map[string]any{"source_id": sourceID})
+	predicted, out := callTool(t, client, "predict_origin", map[string]any{"source_id": sourceID, "date": "2026-11-28"})
+	var provider []string
+	for _, c := range raw.Calls() {
+		provider = append(provider, stringMustJSON(c))
+	}
+	channels := map[string]string{"extract text": text(extracted), "extract structured": stringMustJSON(draft), "predict text": text(predicted), "predict structured": stringMustJSON(out)}
+	if l := fragmentLeaks(channels, provider, "Bellweather", "Ostrander", "Oakhurst", "Lindgren"); len(l) > 0 {
+		t.Errorf("leaks: %v", l)
+	}
+}
