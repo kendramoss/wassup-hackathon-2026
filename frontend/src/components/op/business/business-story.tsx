@@ -21,6 +21,93 @@ export function BusinessStory() {
   const story = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(0);
 
+  // Each chapter is one screen tall. When a short or zoomed-in window gives
+  // a chapter less room than its content needs, shrink the content to fit
+  // instead of cutting it off or needing an extra scroll.
+  useEffect(() => {
+    const el = story.current;
+    if (!el) return;
+    const fit = () => {
+      const wide = window.matchMedia("(min-width: 1024px)").matches;
+      // The chapter 1 heat gun sets the size of every chapter's right side:
+      // the whole right column wide and the screen height less 243px tall.
+      // Fixed-size pictures (chapters 4 to 7) scale up or down to fill that
+      // same box, so no chapter looks smaller than the first.
+      const box = el.querySelector<HTMLElement>("#ch1 .biz-visual")?.getBoundingClientRect();
+      for (const ch of el.querySelectorAll<HTMLElement>(":scope > .biz-ch")) {
+        const kids = [...ch.children].filter((c): c is HTMLElement => c instanceof HTMLElement && !c.matches(".biz-ch1-acts, .biz-actions"));
+        kids.forEach((c) => { c.style.zoom = ""; c.style.width = ""; c.style.justifySelf = ""; });
+        if (!wide) continue;
+        const pic = ch.id !== "ch1" ? ch.querySelector<HTMLElement>(":scope > .biz-visual:not(figure)") : null;
+        if (pic && box && box.width > 0) {
+          // Measure what is drawn, not the box around it (some boxes are the
+          // full column wide with the drawing centred inside).
+          let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
+          for (const d of pic.querySelectorAll<HTMLElement>("*")) {
+            const q = d.getBoundingClientRect();
+            if (q.width < 2 || q.height < 2) continue;
+            l = Math.min(l, q.left); t = Math.min(t, q.top); r = Math.max(r, q.right); b = Math.max(b, q.bottom);
+          }
+          const w = r - l, own = pic.getBoundingClientRect().width;
+          // Never more than 1.3x, so the text in it stays near the page's own size.
+          const k = Math.min(1.3, box.width / w, box.height / (b - t));
+          if (Number.isFinite(k) && Math.abs(k - 1) > 0.01) {
+            // Shrink the box to the drawing first, so the scaled box still
+            // fits the column, then centre it there.
+            if (w < own - 1) { pic.style.width = `${Math.ceil(w)}px`; pic.style.justifySelf = "center"; }
+            pic.style.zoom = String(k);
+          }
+        }
+        const cs = getComputedStyle(ch);
+        const room = ch.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+        // Some parts already have a CSS zoom for narrow windows; scale on top of it.
+        const base = kids.map((c) => parseFloat(c.style.zoom || getComputedStyle(c).zoom) || 1);
+        let k = 1;
+        for (let n = 0; n < 3; n++) {
+          const bb = kids.map((c) => c.getBoundingClientRect());
+          const need = Math.max(...bb.map((b) => b.bottom)) - Math.min(...bb.map((b) => b.top));
+          if (need <= room + 1) break;
+          k *= room / need;
+          kids.forEach((c, j) => { c.style.zoom = String(base[j] * k); });
+        }
+      }
+    };
+    fit();
+    document.fonts?.ready.then(fit);
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // Page Down, Page Up, Space, Home and End move exactly one chapter (or to
+  // the first or last), so a chapter always lands centred on screen. The
+  // browser's own step is a bit less than a screen, which the snap then
+  // pulls back to the same chapter.
+  useEffect(() => {
+    const el = story.current;
+    if (!el) return;
+    // A quick second press counts from where the first one is going.
+    let goal = -1, goalAt = 0;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t?.closest("input, textarea, select, [contenteditable=\"true\"]")) return;
+      if (e.key === " " && t?.closest("button, a, [role=button]")) return;
+      if (getComputedStyle(el).overflowY !== "auto") return;
+      const chs = [...el.querySelectorAll<HTMLElement>(":scope > .biz-ch")];
+      const now = goal >= 0 && performance.now() - goalAt < 700 ? goal : chs.reduce((b, c, i) => (Math.abs(c.offsetTop - el.scrollTop) < Math.abs(chs[b].offsetTop - el.scrollTop) ? i : b), 0);
+      const step = e.key === "PageDown" || (e.key === " " && !e.shiftKey) ? 1 : e.key === "PageUp" || (e.key === " " && e.shiftKey) ? -1 : 0;
+      const to = e.key === "Home" ? 0 : e.key === "End" ? chs.length - 1 : step ? Math.min(chs.length - 1, Math.max(0, now + step)) : -1;
+      if (to < 0) return;
+      e.preventDefault();
+      goal = to;
+      goalAt = performance.now();
+      el.scrollTo({ top: chs[to].offsetTop });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   // When the panel opens or closes, the right-side visuals land in new
   // places that are not just the chapter's own slide (a centred card moves
   // half as far). Glide each one from where it was, on the panel's curve.
@@ -118,7 +205,7 @@ export function BusinessStory() {
               </div>
             </Text>
             <figure className="biz-visual" style={{ margin: 0 }}>
-              <BusinessGun3D after={false} alive />
+              <BusinessGun3D after={false} apart sway />
             </figure>
             <div className="biz-ch1-acts">
               <Link href={tour} className="biz-btn outline">Open example</Link>
@@ -135,17 +222,17 @@ export function BusinessStory() {
             </Text>
             <div className="biz-split">
               <section aria-label="Made in China">
-                <h3><span className="biz-tag cn">CN</span>Made in China · 4 parts</h3>
+                <h3><span className="biz-tag cn" role="img" aria-label="China">CN</span>Made in China · 4 parts</h3>
                 <div className="biz-split-grid">
                   {parts3d.filter((p) => p.cn).map((p) => <PartTile key={p.k} {...p} />)}
                 </div>
               </section>
               <section aria-label="Made in Thailand">
-                <h3><span className="biz-tag th">TH</span>Made in Thailand · 1 part</h3>
+                <h3><span className="biz-tag th" role="img" aria-label="Thailand">TH</span>Made in Thailand · 1 part</h3>
                 <div className="biz-split-grid one">
                   {parts3d.filter((p) => !p.cn).map((p) => <PartTile key={p.k} {...p} />)}
                 </div>
-                <p className="biz-step"><span className="biz-tag th">TH</span>Put together in Thailand</p>
+                <p className="biz-step"><span className="biz-tag th" role="img" aria-label="Thailand">TH</span>Put together in Thailand</p>
               </section>
             </div>
           </Chapter>
@@ -164,51 +251,7 @@ export function BusinessStory() {
             <AfterGun />
           </Chapter>
 
-          <Chapter i={3}>
-            <Text n={4} title="Import tax drops from ≈41.7% to ≈16.7%" sub="25 points less tax on each heat gun sold in the U.S.">
-              <p className="biz-fine">Example amounts. Enter your own. A customs broker confirms the tax rate</p>
-            </Text>
-            <div className="biz-visual biz-taxcard-wrap">
-              <section className="biz-taxcard" aria-label="Import tax on one heat gun, today and after the change">
-                <header>
-                  <span>Import tax on the heat gun</span>
-                  <span className="mono">for every $100 sold</span>
-                </header>
-                <div className="biz-taxgrid">
-                  <span />
-                  <span className="h">Today</span>
-                  <span className="h">After the change</span>
-                  <span className="k">Made in</span>
-                  <span>China</span>
-                  <span>Thailand</span>
-                  <span className="k">Import tax</span>
-                  <span className="mono">≈41.7%</span>
-                  <span className="mono after">≈16.7%</span>
-                  <span className="k">Tax you pay</span>
-                  <span className="mono big was">$41.70</span>
-                  <span className="mono big after">$16.70</span>
-                </div>
-                <footer>
-                  <span>You pay <b>$25 less</b> tax on every $100</span>
-                  <span className="biz-stamp-th">LIKELY MADE IN THAILAND</span>
-                </footer>
-              </section>
-              <p className="biz-year-h">Over a year, with example amounts</p>
-              <div className="biz-year">
-                {[
-                  ["Tax you save", 500, "$500k", ""],
-                  ["Extra cost of making it in Thailand", 180, "−$180k", "cost"],
-                  ["You keep", 320, "$320k", "keep"],
-                ].map(([label, v, text, cls]) => (
-                  <div key={label as string} className={`biz-year-row ${cls}`}>
-                    <span>{label}</span>
-                    <span className="bar" style={{ width: `${((v as number) / 500) * 100}%` }} />
-                    <span className="mono">{text}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </Chapter>
+          <Savings />
 
           <Chapter i={4}>
             <Text n={5} title="The real maker did this, and it worked" sub="2022: counted as made in China. Then the maker moved most of these parts. 2026: counted as made in Thailand.">
@@ -254,7 +297,7 @@ export function BusinessStory() {
                   <dt>Supported by</dt><dd className="mono">N345938</dd>
                 </dl>
                 <p className="biz-request-sign">Importer name and signature: <span>[your client]</span></p>
-                <span className="biz-stamp-th">LIKELY MADE IN THAILAND</span>
+                <span className="biz-stamp-th">MADE IN THAILAND</span>
               </article>
               <svg className="biz-hand-arrow" width="14" height="28" viewBox="0 0 14 28" aria-hidden="true" fill="none" stroke="var(--ok)" strokeWidth="1.5"><path d="M7 0v22M2 17l5 6 5-6" /></svg>
               <div className="biz-hand-row">
@@ -277,17 +320,6 @@ export function BusinessStory() {
             <StartCard />
           </Chapter>
         </main>
-        {active < chapters.length - 1 && (
-          <button
-            type="button"
-            className="biz-btn accent biz-next-sticky"
-            aria-label={`Next: ${chapters[active + 1].toLowerCase()}`}
-            onClick={() => document.getElementById(`ch${active + 2}`)?.scrollIntoView({ block: "start" })}
-          >
-            Next
-            <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M3 8h10M9 4l4 4-4 4" /></svg>
-          </button>
-        )}
         <nav aria-label="Chapter position" className="biz-dots">
           {chapters.map((t, i) => (
             <a key={t} href={`#ch${i + 1}`} aria-label={`${i + 1}. ${t}`} aria-current={active === i ? "step" : undefined} />
@@ -339,17 +371,84 @@ const parts3d = [
 
 // Chapter 3: the gun after the change, with a switch to see it with its
 // China parts again, so the difference is plain.
+// Chapter 4: the savings. It switches by itself between made in China and
+// made in Thailand every few seconds (or on a click, which stops the
+// switching); the % in the headline for that country is highlighted.
+function Savings() {
+  const [th, setTh] = useState(false);
+  const [auto, setAuto] = useState(true);
+  useEffect(() => {
+    if (!auto || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const t = setInterval(() => setTh((v) => !v), 3000);
+    return () => clearInterval(t);
+  }, [auto]);
+  const pick = (v: boolean) => { setAuto(false); setTh(v); };
+  return (
+    <Chapter i={3}>
+            <Text n={4} title={<>Import tax drops from <span className={`biz-pct cn${th ? "" : " on"}`}>≈41.7%</span> to <span className={`biz-pct th${th ? " on" : ""}`}>≈16.7%</span></>} sub="25 points less tax on each heat gun sold in the U.S.">
+              <p className="biz-fine">Example amounts. Enter your own. A customs broker confirms the tax rate</p>
+            </Text>
+            <div className="biz-visual biz-taxcard-wrap">
+              <div className="biz-madein" aria-live="polite">
+                <div className="biz-madein-switch" role="group" aria-label="Where it is made">
+                  <button type="button" aria-pressed={!th} className="cn" onClick={() => pick(false)}>Made in China</button>
+                  <button type="button" aria-pressed={th} className="th" onClick={() => pick(true)}>Made in Thailand</button>
+                </div>
+              </div>
+              <section className={`biz-taxcard ${th ? "show-th" : "show-cn"}`} aria-label="Import tax on one heat gun, today and after the change">
+                <header>
+                  <span>Import tax on the heat gun</span>
+                  <span className="mono">for every $100 sold</span>
+                </header>
+                <div className="biz-taxgrid">
+                  <span />
+                  <span className="h">Today</span>
+                  <span className="h">After the change</span>
+                  <span className="k">Made in</span>
+                  <span>China</span>
+                  <span>Thailand</span>
+                  <span className="k">Import tax</span>
+                  <span className="mono">≈41.7%</span>
+                  <span className="mono after">≈16.7%</span>
+                  <span className="k">Tax you pay</span>
+                  <span className="mono big was">$41.70</span>
+                  <span className="mono big after">$16.70</span>
+                </div>
+                <footer>
+                  <span>You pay <b>$25 less</b> tax on every $100</span>
+                  <span className={`biz-stamp-th${th ? "" : " cn"}`}>{th ? "MADE IN THAILAND" : "MADE IN CHINA"}</span>
+                </footer>
+              </section>
+              <p className="biz-year-h">Over a year, with example amounts</p>
+              <div className="biz-year">
+                {[
+                  ["Tax you save", 500, "$500k", ""],
+                  ["Extra cost of making it in Thailand", 180, "−$180k", "cost"],
+                  ["You keep", 320, "$320k", "keep"],
+                ].map(([label, v, text, cls]) => (
+                  <div key={label as string} className={`biz-year-row ${cls}`}>
+                    <span>{label}</span>
+                    <span className="bar" style={{ width: `${((v as number) / 500) * 100}%` }} />
+                    <span className="mono">{text}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+    </Chapter>
+  );
+}
+
 function AfterGun() {
   const [after, setAfter] = useState(true);
   const flip = () => setAfter((a) => !a);
   return (
     <figure className="biz-after">
-      <BusinessGun3D after={after} compact onToggle={flip} />
+      <BusinessGun3D after={after} compact sway onToggle={flip} />
       <button type="button" className="sr-only" onClick={flip}>{after ? "Show it with its China parts" : "Show it after the change"}</button>
       <figcaption aria-live="polite">
-        <span className={`biz-stamp-th${after ? "" : " cn"}`}>{after ? "LIKELY MADE IN THAILAND" : "MADE IN CHINA"}</span>
+        <span className={`biz-stamp-th${after ? "" : " cn"}`}>{after ? "MADE IN THAILAND" : "MADE IN CHINA"}</span>
         <span className="biz-after-tax">import tax <span className={`mono${after ? "" : " cn"}`}>{after ? "≈16.7%" : "≈41.7%"}</span></span>
-        {after && <span className="biz-after-note"><span className="biz-tag th">TH</span>Housing was already in Thailand</span>}
+        {after && <span className="biz-after-note"><span className="biz-tag th" role="img" aria-label="Thailand">TH</span>Housing was already in Thailand</span>}
       </figcaption>
     </figure>
   );
@@ -359,10 +458,38 @@ function AfterGun() {
 // It starts the real check at /business/check with what was entered.
 const markets = ["United States", "Canada", "Mexico"];
 
+// Types an example product name letter by letter, deletes it, then types the
+// next, as the field's example text.
+const examples = ["Heat gun, 12.5 A", "LED desk lamp", "Electric kettle, 1.7 L", "Bluetooth speaker"];
+
+function useTyping(words: string[]) {
+  const [text, setText] = useState(words[0]);
+  useEffect(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    let w = 0, i = words[0].length, del = true, t: ReturnType<typeof setTimeout>;
+    const step = () => {
+      if (del) {
+        i -= 1;
+        if (i <= 0) { del = false; w = (w + 1) % words.length; i = 0; }
+      } else {
+        i += 1;
+      }
+      setText(words[w].slice(0, Math.max(0, i)));
+      const done = !del && i >= words[w].length;
+      if (done) del = true;
+      t = setTimeout(step, done ? 1600 : del ? 40 : 80);
+    };
+    t = setTimeout(step, 1600);
+    return () => clearTimeout(t);
+  }, [words]);
+  return text;
+}
+
 function StartCard() {
   const router = useRouter();
   const [product, setProduct] = useState("");
   const [market, setMarket] = useState(markets[0]);
+  const typed = useTyping(examples);
   // Hand what was entered to the real check through its saved draft.
   const go = () => {
     const code = { "United States": "us", Canada: "ca", Mexico: "mx" }[market] ?? "us";
@@ -381,7 +508,7 @@ function StartCard() {
       <h3>Your product</h3>
       <label className="biz-start-field">
         <span>Product</span>
-        <input value={product} onChange={(e) => setProduct(e.target.value)} placeholder="e.g. Heat gun, 12.5 A" />
+        <input value={product} onChange={(e) => setProduct(e.target.value)} placeholder={`e.g. ${typed}`} />
       </label>
       <fieldset className="biz-start-field">
         <legend>Country you import into</legend>
@@ -408,14 +535,14 @@ function MoveRow({ k, name }: { k: string; name: string }) {
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={`/biz/parts/${k}.png`} alt="" />
         <span>{name}</span>
-        <span className="biz-tag cn">CN</span>
+        <span className="biz-tag cn" role="img" aria-label="China">CN</span>
       </div>
       <svg className="biz-move-arrow" width="40" height="14" viewBox="0 0 40 14" aria-hidden="true" fill="none" stroke="var(--ok)" strokeWidth="1.6"><path d="M2 7h34M30 2l6 5-6 5" /></svg>
       <div className="biz-move-row">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={`/biz/parts/${k}-th.png`} alt="" />
         <span>{name}<span className="sr-only">: moves from China to Thailand</span></span>
-        <span className="biz-tag th">TH</span>
+        <span className="biz-tag th" role="img" aria-label="Thailand">TH</span>
       </div>
     </>
   );
@@ -424,11 +551,11 @@ function MoveRow({ k, name }: { k: string; name: string }) {
 function PartTile({ k, name, cn }: { k: string; name: string; cn: boolean }) {
   return (
     <figure className={`biz-part3d ${cn ? "cn" : "th"}`}>
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={`/biz/parts/${k}.png`} alt="" />
+      {/* The part itself in 3D, turning all the way round. */}
+      <div className="biz-part3d-stage"><BusinessGun3D after={false} solo={k} showLabels={false} /></div>
       <figcaption>
         {name}
-        <span className={`biz-tag ${cn ? "cn" : "th"}`}>{cn ? "CN" : "TH"}</span>
+        <span className={`biz-tag ${cn ? "cn" : "th"}`} role="img" aria-label={cn ? "China" : "Thailand"}>{cn ? "CN" : "TH"}</span>
       </figcaption>
     </figure>
   );
@@ -443,8 +570,16 @@ const decisions = [
 
 function Decisions() {
   const [front, setFront] = useState("2026");
+  // Switch the card in front every few seconds; pause while the pointer or
+  // focus is on the cards.
+  const [hold, setHold] = useState(false);
+  useEffect(() => {
+    if (hold || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const t = setInterval(() => setFront((f) => (f === "2026" ? "2022" : "2026")), 4000);
+    return () => clearInterval(t);
+  }, [hold]);
   return (
-    <div className="biz-visual biz-decisions">
+    <div className="biz-visual biz-decisions" onPointerEnter={() => setHold(true)} onPointerLeave={() => setHold(false)} onFocus={() => setHold(true)} onBlur={() => setHold(false)}>
       {decisions.map((d) => {
         const isFront = d.year === front;
         return (
@@ -464,7 +599,7 @@ function Decisions() {
           </button>
         );
       })}
-      <p className="biz-dec-hint">Click the card behind to compare</p>
+      <p className="biz-dec-hint">The cards switch by themselves. Click one to bring it to the front</p>
     </div>
   );
 }
