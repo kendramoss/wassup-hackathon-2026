@@ -31,6 +31,8 @@
 /* Page */
 .dev-main { box-sizing: border-box; width: 100%; max-width: 1440px; margin: 0 auto; padding: 40px 64px 80px; display: flex; flex-direction: column; gap: 24px; }
 .dev-head { display: flex; flex-direction: column; gap: 10px; max-width: 760px; }
+/* A page whose description runs the full width of its content. */
+.dev-head.wide { max-width: none; }
 .dev-eyebrow { margin: 0; font-size: 14px; color: var(--dim); }
 .dev h1 { margin: 0; font-size: clamp(32px, 3.4vw, 44px); line-height: 1.06; font-weight: 500; letter-spacing: -0.03em; }
 .dev-sub { margin: 0; font-size: 17px; line-height: 26px; color: var(--body); }
