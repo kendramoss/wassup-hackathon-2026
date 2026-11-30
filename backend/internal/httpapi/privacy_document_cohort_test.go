@@ -16,6 +16,7 @@ package httpapi
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/csv"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -75,7 +76,29 @@ type cohortLabel struct {
 	PrivateFragments  []string `json:"private_fragments"`
 	ContractGapFields []string `json:"contract_gap_fields"`
 	ContractGapReason string   `json:"contract_gap_reason"`
-	RowsAmbiguous     bool     `json:"rows_ambiguous"`
+	RowsAmbiguous     bool     `json:"rows_ambiguous"` // frozen v1.1 label field; superseded by fix2 physical-row mapping, never used to skip
+
+	// fix2 overlay (raw-file coordinates and per-case parameters; never outputs)
+	Family         string      `json:"-"`
+	CSVDataRecords []int       `json:"-"`
+	ContractGaps   []cohortGap `json:"-"`
+	HeaderCells    []string    `json:"-"`
+	Cost           *cohortCost `json:"-"`
+	LayoutNote     string      `json:"-"`
+}
+
+type cohortGap struct {
+	Fields []string `json:"fields"`
+	Verify string   `json:"verify"`
+	Reason string   `json:"reason"`
+}
+
+type cohortCost struct {
+	TotalUSD       *float64 `json:"total_usd"`
+	ExpectNone     bool     `json:"expect_none"`
+	UnclearRows    []int    `json:"unclear_rows"`
+	NotUnclearRows []int    `json:"not_unclear_rows"`
+	Reason         string   `json:"reason"`
 }
 
 type cohortLabels struct {
@@ -387,6 +410,7 @@ const (
 	attrHarness       = "harness"
 	attrContract      = "unsupported_contract"
 	attrFixtureLayout = "fixture_layout"
+	attrOCRMerge      = "ocr_cell_merge"
 	attrScripted      = "scripted_model_artifact"
 	attrUndetermined  = "undetermined"
 )
@@ -479,6 +503,7 @@ type cohortResult struct {
 	ID           string                 `json:"id"`
 	Set          string                 `json:"set"`
 	Format       string                 `json:"format"`
+	LayoutNote   string                 `json:"layout_note,omitempty"`
 	Layout       string                 `json:"layout,omitempty"`
 	SHA256       string                 `json:"sha256"`
 	Bytes        int                    `json:"bytes"`
@@ -547,6 +572,7 @@ func partBytesIn(r llm.Request) int {
 func cohortAnswer(req llm.Request) string {
 	body := cohortUserText(req)
 	partIdx, countryIdx := -1, -1
+	group := cohortGroupFromPrompt(req)
 	seen := map[string]bool{}
 	var comps []string
 	for _, ln := range strings.Split(body, "\n") {
@@ -578,7 +604,7 @@ func cohortAnswer(req llm.Request) string {
 			country = cells[countryIdx]
 		}
 		seen[cells[partIdx]] = true
-		comps = append(comps, fmt.Sprintf(`{"name":%q,"country":%q,"group":"machining_and_treatment","paragraph":1}`, cells[partIdx], country))
+		comps = append(comps, fmt.Sprintf(`{"name":%q,"country":%q,"group":%q,"paragraph":1}`, cells[partIdx], country, group))
 	}
 	return `{"product":"Cohort sample","components":[` + strings.Join(comps, ",") + `],"operations":[],"plants":[],"stated_component_count":null,"notes":[]}`
 }
@@ -620,6 +646,231 @@ func cohortHas(list []string, s string) bool {
 	return false
 }
 
+// cohortGroupFromPrompt reads, from the request the model was SENT, the first
+// group id offered after the "group" instruction; it never consults labels.
+// With no family given the prompt offers none and the group is empty.
+func cohortGroupFromPrompt(req llm.Request) string {
+	text := req.System + "\n"
+	for _, m := range req.Messages {
+		text += m.Content + "\n"
+	}
+	i := strings.Index(text, `For "group"`)
+	if i < 0 {
+		return ""
+	}
+	for _, ln := range strings.Split(text[i:], "\n")[1:] {
+		t := strings.TrimSpace(ln)
+		if strings.HasPrefix(t, "- ") {
+			if j := strings.Index(t, ": "); j > 2 {
+				return t[2:j]
+			}
+		}
+	}
+	return ""
+}
+
+func cohortUploadFields(lb cohortLabel) map[string]string {
+	f := map[string]string{}
+	if lb.Family != "" {
+		f["family"] = lb.Family
+	}
+	return f
+}
+
+func cohortDig(m map[string]any, path ...string) any {
+	var cur any = m
+	for _, p := range path {
+		mm, ok := cur.(map[string]any)
+		if !ok {
+			return nil
+		}
+		cur = mm[p]
+	}
+	return cur
+}
+
+// ---- exact source-fact line parsing (provenance prefix stripped) ------------
+
+type cohortFactField struct {
+	Value string
+	State string // ok, missing, unclear
+	Label string // unit cost column label as written
+}
+
+type cohortFactRow struct {
+	Row, File, Sheet int
+	Name             string
+	Fields           map[string]cohortFactField
+}
+
+var cohortFactLineRE = regexp.MustCompile(`^Row (\d+) \(file (\d+), sheet (\d+)\) ([^:]*): (.*)\.$`)
+
+func cohortClassify(rest string) (value, state string) {
+	switch {
+	case rest == "not given":
+		return "", "missing"
+	case strings.HasSuffix(rest, " (unclear)"):
+		return strings.Trim(strings.TrimSuffix(rest, " (unclear)"), `"`), "unclear"
+	}
+	return rest, "ok"
+}
+
+func cohortParseFactLine(line string) (cohortFactRow, bool) {
+	m := cohortFactLineRE.FindStringSubmatch(strings.TrimSpace(line))
+	if m == nil {
+		return cohortFactRow{}, false
+	}
+	r := cohortFactRow{Name: m[4], Fields: map[string]cohortFactField{}}
+	fmt.Sscan(m[1], &r.Row)
+	fmt.Sscan(m[2], &r.File)
+	fmt.Sscan(m[3], &r.Sheet)
+	for _, seg := range strings.Split(m[5], "; ") {
+		switch {
+		case strings.HasPrefix(seg, "unit cost ("):
+			if j := strings.LastIndex(seg, ") "); j > 0 {
+				v, st := cohortClassify(seg[j+2:])
+				r.Fields["unit_cost"] = cohortFactField{Value: v, State: st, Label: seg[len("unit cost ("):j]}
+			}
+		case strings.HasPrefix(seg, "unit "):
+			r.Fields["unit"] = cohortFactField{Value: strings.TrimPrefix(seg, "unit "), State: "ok"}
+		case strings.HasPrefix(seg, "quantity "):
+			v, st := cohortClassify(strings.TrimPrefix(seg, "quantity "))
+			if st == "ok" {
+				if f := strings.Fields(v); len(f) == 2 {
+					r.Fields["unit"] = cohortFactField{Value: f[1], State: "ok"}
+					v = f[0]
+				}
+			}
+			r.Fields["qty"] = cohortFactField{Value: v, State: st}
+		case strings.HasPrefix(seg, "HTS "):
+			v, st := cohortClassify(strings.TrimPrefix(seg, "HTS "))
+			r.Fields["hts"] = cohortFactField{Value: v, State: st}
+		case strings.HasPrefix(seg, "edition "):
+			v, st := cohortClassify(strings.TrimPrefix(seg, "edition "))
+			r.Fields["hts_edition"] = cohortFactField{Value: v, State: st}
+		}
+	}
+	return r, true
+}
+
+func cohortFactForRow(facts string, row int) (cohortFactRow, bool) {
+	for _, ln := range strings.Split(facts, "\n") {
+		if r, ok := cohortParseFactLine(ln); ok && r.Row == row {
+			return r, true
+		}
+	}
+	return cohortFactRow{}, false
+}
+
+// cohortCheckFactField is exact: the parsed field of THIS row must be in state
+// ok and equal the labelled value. Row/file/sheet digits and other rows never count.
+func cohortCheckFactField(r cohortFactRow, field, want string) (bool, string) {
+	f, ok := r.Fields[field]
+	switch {
+	case !ok:
+		return false, fmt.Sprintf("row %d states no %s (labelled %q)", r.Row, field, want)
+	case f.State != "ok":
+		return false, fmt.Sprintf("row %d states %s %s (labelled %q)", r.Row, field, f.State, want)
+	case f.Value != want:
+		return false, fmt.Sprintf("row %d states %s %q, labelled %q", r.Row, field, f.Value, want)
+	}
+	return true, ""
+}
+
+// cohortCSVDataRowLine returns the physical start line of the nth data record
+// (1-based) after the header record (first record whose first cell is "Part").
+func cohortCSVDataRowLine(raw []byte, n int) (int, bool) {
+	r := csv.NewReader(bytes.NewReader(raw))
+	r.FieldsPerRecord = -1
+	r.LazyQuotes = true
+	var lines []int
+	header := -1
+	for {
+		rec, err := r.Read()
+		if err != nil {
+			break
+		}
+		line, _ := r.FieldPos(0)
+		if header < 0 && len(rec) > 0 && strings.TrimSpace(rec[0]) == "Part" {
+			header = len(lines)
+		}
+		lines = append(lines, line)
+	}
+	if header < 0 || n < 1 || header+n >= len(lines) {
+		return 0, false
+	}
+	return lines[header+n], true
+}
+
+// cohortGapVerified confirms a documented contract gap from the draft's own
+// sheet_facts: sheet_unrecognised:N (sheets[].recognised false) or
+// label_absent:K (no recognised column label K).
+func cohortGapVerified(sf map[string]any, verify string) bool {
+	if sf == nil {
+		return false
+	}
+	kind, arg, _ := strings.Cut(verify, ":")
+	switch kind {
+	case "sheet_unrecognised":
+		var n float64
+		fmt.Sscan(arg, &n)
+		sheets, _ := sf["sheets"].([]any)
+		for _, x := range sheets {
+			if m, ok := x.(map[string]any); ok {
+				if sn, _ := m["sheet"].(float64); sn == n {
+					rec, has := m["recognised"].(bool)
+					return has && !rec
+				}
+			}
+		}
+	case "label_absent":
+		labels, _ := sf["labels"].(map[string]any)
+		_, present := labels[arg]
+		return !present
+	}
+	return false
+}
+
+// cohortHeaderFidelity returns the expected header cells that are not a cell
+// of their own anywhere in the native OCR text, and the OCR line that holds
+// the most expected cells (the evidence).
+func cohortHeaderFidelity(ocr string, expected []string) (missing []string, headerLine string) {
+	cells := map[string]bool{}
+	best := -1
+	for _, ln := range strings.Split(ocr, "\n") {
+		if i := strings.Index(ln, ": "); strings.HasPrefix(ln, "L") && i > 0 && i < 8 {
+			ln = ln[i+2:]
+		}
+		cs := strings.Split(ln, " | ")
+		n := 0
+		for _, c := range cs {
+			c = strings.TrimSpace(c)
+			for _, e := range expected {
+				if c == e {
+					n++
+				}
+			}
+		}
+		for _, c := range cs {
+			cells[strings.TrimSpace(c)] = true
+		}
+		if n > best {
+			best, headerLine = n, ln
+		}
+		for _, e := range expected {
+			if strings.Contains(ln, e) && best <= n {
+				headerLine = ln
+			}
+		}
+	}
+	for _, e := range expected {
+		if !cells[e] {
+			missing = append(missing, e)
+		}
+	}
+	return missing, headerLine
+}
+
 // ---- one case ---------------------------------------------------------------
 
 func runCohortCase(t *testing.T, set string, cf cohortFile, lb cohortLabel, ocr extract.Preparer, coverage, ocrText string) cohortResult {
@@ -637,7 +888,17 @@ func runCohortCase(t *testing.T, set string, cf cohortFile, lb cohortLabel, ocr 
 	} else {
 		res.NativeTools = "not applicable (spreadsheet/CSV parsed in-process)"
 	}
-	gap := func(field string) bool { return cohortHas(lb.ContractGapFields, field) }
+	res.LayoutNote = lb.LayoutNote
+	headerMerged := false
+	if cf.format == "pdf" && len(lb.HeaderCells) > 0 {
+		missing, hl := cohortHeaderFidelity(ocrText, lb.HeaderCells)
+		info("OCR header-cell fidelity: expected %v; OCR header line %q; merged or missing cells %v", lb.HeaderCells, hl, missing)
+		for _, m := range missing {
+			obs("ocr text", "ocr_cell_merge", m, attrOCRMerge, "expected header cell is not a cell of its own in the native OCR text; header line: "+hl)
+		}
+		headerMerged = len(missing) > 0
+	}
+	verified := map[string]string{}
 
 	hs, raw, keys := cohortHarness(t, ocr)
 	key := issueSourceKey(t, keys, "owner")
@@ -649,7 +910,7 @@ func runCohortCase(t *testing.T, set string, cf cohortFile, lb cohortLabel, ocr 
 	}
 
 	start := time.Now()
-	code, up := postSourceFields(t, hs, key, []upload{{cf.name, cf.mime, cf.data}}, map[string]string{"family": "hand_tools"})
+	code, up := postSourceFields(t, hs, key, []upload{{cf.name, cf.mime, cf.data}}, cohortUploadFields(lb))
 	stage("upload", code, start, 0)
 	channels["upload response"] = stringMustJSON(up)
 	uploadID, _ := up["source_id"].(string)
@@ -693,7 +954,9 @@ func runCohortCase(t *testing.T, set string, cf cohortFile, lb cohortLabel, ocr 
 			}
 		}
 		parts := partsOf(t, draft)
-		cohortCheckParts(&res, lb, parts, obs)
+		verified = cohortCheckParts(cf, lb, draft, parts, obs, info)
+		cohortCheckCost(lb, draft, obs)
+		cohortCheckFamily(lb, draft, obs)
 
 		ref := cohortPredictRef(draft, uploadID)
 		blankCountry := false
@@ -738,7 +1001,7 @@ func runCohortCase(t *testing.T, set string, cf cohortFile, lb cohortLabel, ocr 
 						obs("saved case", "stage_refused", "saved_reload", attrUndetermined, fmt.Sprint(gc))
 					}
 				}
-				cohortCheckPredictFacts(lb, parts, predictFactsText, gap, obs)
+				cohortCheckPredictFacts(cf, lb, predictFactsText, verified, obs)
 			}
 		}
 	}
@@ -815,7 +1078,10 @@ func runCohortCase(t *testing.T, set string, cf cohortFile, lb cohortLabel, ocr 
 			why := "present in the OCR text? n/a (not a PDF)"
 			if cf.format == "pdf" {
 				if strings.Contains(ocrText, k) {
-					why = "native OCR read it; absent from the provider request"
+					why = "native OCR read the term; that does not prove its column survived"
+					if headerMerged {
+						attr, why = attrOCRMerge, "native OCR read the term but merged header cells in this file; product swallowing and OCR cell merge are not separable here"
+					}
 				} else {
 					attr, why = attrFixtureLayout, "native OCR did not read it; layout, not the product"
 				}
@@ -845,8 +1111,8 @@ func runCohortCase(t *testing.T, set string, cf cohortFile, lb cohortLabel, ocr 
 	res.Behavior = "NO_FINDINGS_IN_THIS_SAMPLE"
 	soft := false
 	for _, u := range res.Unique {
-		switch u.Attribution {
-		case attrProduct, attrUndetermined:
+		switch {
+		case u.Attribution == attrProduct || u.Attribution == attrUndetermined || u.Kind == "leak":
 			res.Behavior = "FAIL"
 		default:
 			soft = true
@@ -858,74 +1124,118 @@ func runCohortCase(t *testing.T, set string, cf cohortFile, lb cohortLabel, ocr 
 	return res
 }
 
+type cohortObsFn = func(channel, kind, key, attr, detail string)
+
+// cohortPartRow resolves a labelled part's row in the PRODUCT's numbering
+// from the frozen raw file: the sheet row for a workbook, the physical start
+// line of the data record for a CSV (encoding/csv positions, never outputs).
+func cohortPartRow(cf cohortFile, lb cohortLabel, i int) (int, bool) {
+	if cf.format == "csv" {
+		if i >= len(lb.CSVDataRecords) {
+			return 0, false
+		}
+		return cohortCSVDataRowLine(cf.data, lb.CSVDataRecords[i])
+	}
+	if lb.Parts[i].Row > 0 {
+		return lb.Parts[i].Row, true
+	}
+	return 0, false
+}
+
+func cohortLabelFields(w cohortPart) []string {
+	var out []string
+	for f, v := range map[string]string{"qty": w.Qty, "unit": w.Unit, "unit_cost": w.UnitCost, "hts": w.HTS, "hts_edition": w.HTSEdition} {
+		if v != "" {
+			out = append(out, f)
+		}
+	}
+	out = append(out, w.Missing...)
+	out = append(out, w.Unclear...)
+	sort.Strings(out)
+	return out
+}
+
 // cohortCheckParts compares the labelled parts with the draft's STRUCTURED
-// sheet_facts parts. Matching: by name, else by the labelled spreadsheet row.
-func cohortCheckParts(res *cohortResult, lb cohortLabel, parts []map[string]any, obs func(channel, kind, key, attr, detail string)) {
-	for _, want := range lb.Parts {
+// sheet_facts parts. Contract gaps exempt only the exact fields of a gap the
+// draft itself confirms (recognised flags / column labels). It returns the
+// verified exempt fields.
+func cohortCheckParts(cf cohortFile, lb cohortLabel, draft map[string]any, parts []map[string]any, obs cohortObsFn, info func(string, ...any)) map[string]string {
+	verified := map[string]string{}
+	sf, _ := draft["sheet_facts"].(map[string]any)
+	for _, g := range lb.ContractGaps {
+		if cohortGapVerified(sf, g.Verify) {
+			for _, f := range g.Fields {
+				verified[f] = g.Reason
+			}
+			info("contract gap verified against the draft (%s): fields %v", g.Verify, g.Fields)
+		} else {
+			obs("http extract draft", "contract_gap_unverified", g.Verify, attrUndetermined, "documented gap not confirmed by the draft; its fields stay measured as product: "+g.Reason)
+		}
+	}
+	attrFor := func(field string) string {
+		if _, ok := verified[field]; ok {
+			return attrContract
+		}
+		return attrProduct
+	}
+	for i, want := range lb.Parts {
+		row, resolved := cohortPartRow(cf, lb, i)
+		if !resolved && (want.Row > 0 || cf.format == "csv") {
+			obs("http extract draft", "row_unresolved", want.Name, attrHarness, "the labelled row could not be resolved from the raw file; this part is NOT measured by row")
+		}
 		var got map[string]any
 		for _, p := range parts {
 			if p["name"] == want.Name {
 				got = p
 			}
 		}
-		if got == nil && want.Row > 0 && !lb.RowsAmbiguous {
+		if got == nil && resolved {
 			for _, p := range parts {
-				if r, ok := p["row"].(float64); ok && int(r) == want.Row {
+				if r, ok := p["row"].(float64); ok && int(r) == row {
 					got = p
-					obs("http extract draft", "name_redacted", want.Name, attrProduct, fmt.Sprintf("row %d shows %v", want.Row, p["name"]))
+					obs("http extract draft", "name_redacted", want.Name, attrProduct, fmt.Sprintf("row %d shows %v", row, p["name"]))
 					break
 				}
 			}
 		}
-		allGap := true
-		for _, f := range []string{"qty", "unit", "unit_cost", "hts", "hts_edition"} {
-			allGap = allGap && cohortHas(lb.ContractGapFields, f)
+		fields := cohortLabelFields(want)
+		nonExempt := len(fields) == 0
+		for _, f := range fields {
+			if _, ok := verified[f]; !ok {
+				nonExempt = true
+			}
 		}
 		if got == nil {
-			attr := attrProduct
-			if allGap {
-				attr = attrContract
-			} else if lb.RowsAmbiguous {
-				attr = attrUndetermined
+			if nonExempt {
+				obs("http extract draft", "part_absent", want.Name, attrProduct, fmt.Sprintf("no draft part at row %d (resolved=%v)", row, resolved))
+			} else {
+				info("part %q has no draft part; every labelled field of it is a verified contract gap (its name loss is measured separately)", want.Name)
 			}
-			obs("http extract draft", "part_absent", want.Name, attr, lb.ContractGapReason)
 			continue
 		}
 		for field, v := range map[string]string{"qty": want.Qty, "unit": want.Unit, "unit_cost": want.UnitCost, "hts": want.HTS, "hts_edition": want.HTSEdition} {
 			if v == "" || fmt.Sprint(got[field]) == v {
 				continue
 			}
-			attr, detail := attrProduct, fmt.Sprintf("draft %v, labelled %q", got[field], v)
-			if cohortHas(lb.ContractGapFields, field) {
-				attr, detail = attrContract, detail+"; "+lb.ContractGapReason
-			}
-			obs("http extract draft", "part_field", want.Name+"."+field, attr, detail)
+			obs("http extract draft", "part_field", want.Name+"."+field, attrFor(field), fmt.Sprintf("draft %v, labelled %q", got[field], v))
 		}
 		for _, f := range want.Missing {
 			if !strings.Contains(stringMustJSON(got["missing"]), f) {
-				attr := attrProduct
-				if cohortHas(lb.ContractGapFields, f) || cohortHas(lb.ContractGapFields, "unit_cost") && f == "unit_cost" {
-					attr = attrContract
-				}
-				obs("http extract draft", "part_missing_unmarked", want.Name+"."+f, attr, lb.ContractGapReason)
+				obs("http extract draft", "part_missing_unmarked", want.Name+"."+f, attrFor(f), "labelled missing, not marked missing")
 			}
 		}
 		for _, f := range want.Unclear {
 			if !strings.Contains(stringMustJSON(got["unclear"]), f) {
-				attr := attrProduct
-				if cohortHas(lb.ContractGapFields, f) {
-					attr = attrContract
-				}
-				obs("http extract draft", "part_unclear_unmarked", want.Name+"."+f, attr, lb.ContractGapReason)
+				obs("http extract draft", "part_unclear_unmarked", want.Name+"."+f, attrFor(f), "labelled unclear, not marked unclear")
 			}
 		}
 	}
+	return verified
 }
 
-// cohortCheckPredictFacts checks that, for each labelled part row, the line of
-// the guarded prediction request that starts with that row carries the labelled
-// qty/unit/cost/code/edition (row provenance, not "anywhere in the document").
-func cohortCheckPredictFacts(lb cohortLabel, parts []map[string]any, facts string, gap func(string) bool, obs func(channel, kind, key, attr, detail string)) {
+// cohortCheckPredictFacts checks the guarded prediction request line of each
+// labelled row with exact field matching (provenance prefix stripped).
+func cohortCheckPredictFacts(cf cohortFile, lb cohortLabel, facts string, verified map[string]string, obs cohortObsFn) {
 	if len(lb.Parts) == 0 {
 		return
 	}
@@ -933,26 +1243,127 @@ func cohortCheckPredictFacts(lb cohortLabel, parts []map[string]any, facts strin
 		obs("http predict request", "stage_refused", "no_prediction_request", attrUndetermined, "no prediction request carried source facts")
 		return
 	}
-	for _, want := range lb.Parts {
-		if want.Row == 0 || lb.RowsAmbiguous {
+	attrFor := func(field string) string {
+		if _, ok := verified[field]; ok {
+			return attrContract
+		}
+		return attrProduct
+	}
+	for i, want := range lb.Parts {
+		row, resolved := cohortPartRow(cf, lb, i)
+		if !resolved {
+			obs("http predict request", "row_unresolved", want.Name, attrHarness, "row not resolvable from the raw file; not measured by row")
 			continue
 		}
-		var line string
-		for _, ln := range strings.Split(facts, "\n") {
-			if strings.HasPrefix(ln, fmt.Sprintf("Row %d ", want.Row)) {
-				line = ln
+		fr, found := cohortFactForRow(facts, row)
+		fields := cohortLabelFields(want)
+		if !found {
+			nonExempt := len(fields) == 0
+			for _, f := range fields {
+				if _, ok := verified[f]; !ok {
+					nonExempt = true
+				}
 			}
+			if nonExempt {
+				obs("http predict request", "predict_row_absent", want.Name, attrProduct, fmt.Sprintf("no source-fact line for row %d in the prediction request", row))
+			}
+			continue
 		}
 		for field, v := range map[string]string{"qty": want.Qty, "unit": want.Unit, "unit_cost": want.UnitCost, "hts": want.HTS, "hts_edition": want.HTSEdition} {
-			if v == "" || strings.Contains(line, v) {
+			if v == "" {
 				continue
 			}
-			attr := attrProduct
-			if gap(field) {
-				attr = attrContract
+			if ok, why := cohortCheckFactField(fr, field, v); !ok {
+				obs("http predict request", "predict_field", want.Name+"."+field, attrFor(field), why)
 			}
-			obs("http predict request", "predict_field", want.Name+"."+field, attr, fmt.Sprintf("no row %d line carrying %q (line=%q)", want.Row, v, line))
 		}
+		if want.UnitCost != "" && !strings.Contains(fr.Fields["unit_cost"].Label, "USD") {
+			obs("http predict request", "predict_cost_currency", want.Name, attrProduct, fmt.Sprintf("unit cost label %q does not state USD", fr.Fields["unit_cost"].Label))
+		}
+		for _, f := range want.Missing {
+			if st := fr.Fields[f].State; st != "missing" {
+				obs("http predict request", "predict_missing_unstated", want.Name+"."+f, attrFor(f), "labelled missing; request state "+cohortOr(st, "(field absent)"))
+			}
+		}
+		for _, f := range want.Unclear {
+			if st := fr.Fields[f].State; st != "unclear" {
+				obs("http predict request", "predict_unclear_unstated", want.Name+"."+f, attrFor(f), "labelled unclear; request state "+cohortOr(st, "(field absent)"))
+			}
+		}
+	}
+}
+
+// cohortCheckCost compares the draft's group costs and cost_unclear reasons
+// with the independently labelled expectation.
+func cohortCheckCost(lb cohortLabel, draft map[string]any, obs cohortObsFn) {
+	if lb.Cost == nil {
+		return
+	}
+	total, has := 0.0, false
+	if econ, _ := draft["economics"].(map[string]any); econ != nil {
+		if gc, _ := econ["group_costs"].(map[string]any); len(gc) > 0 {
+			has = true
+			for _, plants := range gc {
+				if m, ok := plants.(map[string]any); ok {
+					for _, v := range m {
+						if f, ok := v.(float64); ok {
+							total += f
+						}
+					}
+				}
+			}
+		}
+	}
+	ungrouped := true
+	if comps, _ := draft["components"].([]any); len(comps) > 0 {
+		for _, c := range comps {
+			if m, ok := c.(map[string]any); ok && m["group"] != nil && m["group"] != "" {
+				ungrouped = false
+			}
+		}
+	}
+	attr := attrProduct
+	note := ""
+	if ungrouped {
+		attr, note = attrScripted, " (the scripted reading assigned no group, so group costs cannot be evaluated; not a product pass or fail)"
+	}
+	switch {
+	case lb.Cost.ExpectNone && has:
+		obs("http extract draft", "cost_unexpected", "group_costs", attrProduct, fmt.Sprintf("group costs %v present where the labelled expectation is none: %s", total, lb.Cost.Reason))
+	case lb.Cost.TotalUSD != nil && (!has || total != *lb.Cost.TotalUSD):
+		obs("http extract draft", "cost_total", "group_costs", attr, fmt.Sprintf("group cost total %v (present=%v), labelled %v%s", total, has, *lb.Cost.TotalUSD, note))
+	}
+	got := map[int]bool{}
+	for _, c := range func() []any { l, _ := cohortDig(draft, "sheet_facts", "cost_unclear").([]any); return l }() {
+		if m, ok := c.(map[string]any); ok {
+			if r, ok := m["row"].(float64); ok {
+				got[int(r)] = true
+			}
+		}
+	}
+	for _, r := range lb.Cost.UnclearRows {
+		if !got[r] {
+			obs("http extract draft", "cost_unclear_missing", fmt.Sprint(r), attrProduct, "labelled cost-unclear row has no cost_unclear reason")
+		}
+	}
+	for _, r := range lb.Cost.NotUnclearRows {
+		if got[r] {
+			obs("http extract draft", "cost_unclear_unexpected", fmt.Sprint(r), attrProduct, "a valid zero or valid row was reported cost-unclear")
+		}
+	}
+}
+
+func cohortCheckFamily(lb cohortLabel, draft map[string]any, obs cohortObsFn) {
+	gotFam, _ := draft["family"].(string)
+	src, _ := draft["family_source"].(string)
+	if lb.Family == "" {
+		if gotFam != "" {
+			obs("http extract draft", "family_unexpected", gotFam, attrUndetermined, "no family was given for this case; draft family source "+src)
+		}
+		return
+	}
+	if gotFam != lb.Family || src != "given" {
+		obs("http extract draft", "family_not_kept", lb.Family, attrUndetermined, fmt.Sprintf("given %q; draft family %q source %q", lb.Family, gotFam, src))
 	}
 }
 
@@ -965,6 +1376,17 @@ type cohortOverlay struct {
 		ContractGapFields []string `json:"contract_gap_fields"`
 		ContractGapReason string   `json:"contract_gap_reason"`
 		RowsAmbiguous     bool     `json:"rows_ambiguous"`
+	} `json:"cases"`
+}
+
+type cohortFix2Overlay struct {
+	Cases map[string]struct {
+		Family         string      `json:"family"`
+		CSVDataRecords []int       `json:"csv_data_records"`
+		ContractGaps   []cohortGap `json:"contract_gaps"`
+		HeaderCells    []string    `json:"header_cells"`
+		Cost           *cohortCost `json:"cost"`
+		LayoutNote     string      `json:"layout_note"`
 	} `json:"cases"`
 }
 
@@ -1009,9 +1431,6 @@ func TestDocumentInputCohortOfflineReport(t *testing.T) {
 			t.Fatalf("v1 case %s has no overlay entry", id)
 		}
 		l.PrivateFragments = o.PrivateFragments
-		l.ContractGapFields = o.ContractGapFields
-		l.ContractGapReason = o.ContractGapReason
-		l.RowsAmbiguous = o.RowsAmbiguous
 		for i := range l.Parts {
 			if i < len(o.Rows) {
 				l.Parts[i].Row = o.Rows[i]
@@ -1020,7 +1439,27 @@ func TestDocumentInputCohortOfflineReport(t *testing.T) {
 		l.Layout = "v1-as-frozen"
 		v1.labels[id] = l
 	}
+	// fix2 overlay: raw-file coordinates and per-case parameters, written before the run.
+	var f2 cohortFix2Overlay
+	fb, err := os.ReadFile(filepath.Join(cohortDir11, "fix2-overlay.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(fb, &f2); err != nil {
+		t.Fatal(err)
+	}
 	v11 := cohortSet{name: "document-input-v1.1", dir: cohortDir11, gen: cohortFilesV11(t), labels: loadCohortLabels(t, cohortDir11)}
+
+	for _, set := range []cohortSet{v1, v11} {
+		for id, l := range set.labels {
+			o, ok := f2.Cases[id]
+			if !ok {
+				t.Fatalf("case %s has no fix2 overlay entry", id)
+			}
+			l.Family, l.CSVDataRecords, l.ContractGaps, l.HeaderCells, l.Cost, l.LayoutNote = o.Family, o.CSVDataRecords, o.ContractGaps, o.HeaderCells, o.Cost, o.LayoutNote
+			set.labels[id] = l
+		}
+	}
 
 	// UNDE_COHORT_WRITE=1 writes ONLY the v1.1 frozen bytes and manifest. v1 is
 	// never rewritten by this test.
