@@ -44,28 +44,29 @@ type studyProgrammeCoordinator interface {
 	Incident(context.Context, studyReservation, int64, string) error
 }
 type studyWireAttempt struct {
-	EvidenceKind                    string `json:"evidence_kind,omitempty"`
-	AdmissionSHA256                 string `json:"admission_sha256,omitempty"`
-	ID                              string `json:"id"`
-	CellID                          string `json:"cell_id"`
-	ProgrammeReservationID          string `json:"programme_reservation_id,omitempty"`
-	Status                          string `json:"status"`
-	ErrorClass                      string `json:"error_class,omitempty"`
-	RequestBody                     string `json:"request_body"`
-	ResponseBody                    string `json:"response_body,omitempty"`
-	HTTPStatus                      int    `json:"http_status,omitempty"`
-	InputTokens                     int    `json:"input_tokens"`
-	OutputTokens                    int    `json:"output_tokens"`
-	ReservedNanos                   int64  `json:"reserved_nanos"`
-	ReservedInputTokens             int64  `json:"reserved_input_tokens"`
-	ReservedOutputAndThinkingTokens int64  `json:"reserved_output_and_thinking_tokens"`
-	RequestedOutputTokens           int    `json:"requested_output_tokens"`
-	CostNanos                       int64  `json:"cost_nanos"`
-	ReportedCostNanos               *int64 `json:"reported_cost_nanos,omitempty"`
-	EstimatedUsageNanos             int64  `json:"estimated_usage_nanos"`
-	ChargeBasis                     string `json:"charge_basis"`
-	LatencyMS                       int64  `json:"latency_ms"`
-	Sent                            bool   `json:"sent"`
+	EvidenceKind                    string            `json:"evidence_kind,omitempty"`
+	AdmissionSHA256                 string            `json:"admission_sha256,omitempty"`
+	ID                              string            `json:"id"`
+	CellID                          string            `json:"cell_id"`
+	ProgrammeReservationID          string            `json:"programme_reservation_id,omitempty"`
+	Status                          string            `json:"status"`
+	ErrorClass                      string            `json:"error_class,omitempty"`
+	RequestBody                     string            `json:"request_body"`
+	ResponseBody                    string            `json:"response_body,omitempty"`
+	HTTPStatus                      int               `json:"http_status,omitempty"`
+	InputTokens                     int               `json:"input_tokens"`
+	OutputTokens                    int               `json:"output_tokens"`
+	ReservedNanos                   int64             `json:"reserved_nanos"`
+	ReservedInputTokens             int64             `json:"reserved_input_tokens"`
+	ReservedOutputAndThinkingTokens int64             `json:"reserved_output_and_thinking_tokens"`
+	RequestedOutputTokens           int               `json:"requested_output_tokens"`
+	CostNanos                       int64             `json:"cost_nanos"`
+	ReportedCostNanos               *int64            `json:"reported_cost_nanos,omitempty"`
+	EstimatedUsageNanos             int64             `json:"estimated_usage_nanos"`
+	ChargeBasis                     string            `json:"charge_basis"`
+	LatencyMS                       int64             `json:"latency_ms"`
+	Sent                            bool              `json:"sent"`
+	Settlement                      *studyHelperTrace `json:"settlement_diagnostic,omitempty"`
 }
 type studyGatewayConfig struct {
 	BaseURL, Key, Model                              string
@@ -300,13 +301,24 @@ func (g *studyGateway) Generate(ctx context.Context, req llm.Request) (response 
 	incidentReason := ""
 	defer func() {
 		a.LatencyMS = time.Since(started).Milliseconds()
-		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), studyCleanupTotal)
 		defer cancel()
 		var settleErr error
 		if incidentReason != "" {
 			settleErr = g.cfg.Coordinator.Incident(cleanup, reservation, a.CostNanos, incidentReason)
 		} else {
 			settleErr = g.cfg.Coordinator.Settle(cleanup, reservation, a.CostNanos)
+		}
+		var failure *studyHelperFailure
+		if errors.As(settleErr, &failure) {
+			trace := failure.studyHelperTrace
+			a.Settlement = &trace
+		} else if tracer, ok := g.cfg.Coordinator.(interface {
+			settlementTrace(string) (studyHelperTrace, bool)
+		}); ok && settleErr == nil {
+			if trace, found := tracer.settlementTrace(reservation.ID); found {
+				a.Settlement = &trace
+			}
 		}
 		if settleErr != nil {
 			g.latch()
