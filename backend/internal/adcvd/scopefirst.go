@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/blob"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/llm"
 )
 
@@ -77,11 +78,13 @@ func (r Reading) Flag() bool {
 // orders of the part's country by product words, a name screen drops the
 // orders the part plainly is not, and a reader reads each remaining order's
 // whole written scope against the part. It keeps answers in memory for the
-// life of the process and never retries; an error is "no answer".
+// life of the process, and in a store when one is set (SetStore), and never
+// retries; an error is "no answer".
 type ScopeFirst struct {
 	model   llm.Model
 	modelID string
 	prompts scopeFirstPrompts
+	store   blob.Store
 
 	mu      sync.Mutex
 	screens map[string][]bool
@@ -97,6 +100,116 @@ func NewScopeFirst(m llm.Model, modelID string) (*ScopeFirst, error) {
 		return nil, fmt.Errorf("adcvd: scope-first prompts are not %s and %s", ScreenPromptVersion, ScopeReaderPromptVersion)
 	}
 	return s, nil
+}
+
+// SetStore keeps the screens and readings in st as well as in memory, so
+// they outlive the process (#1077). The store key is a hash of the prompt
+// version, the model and the question; no part text is in it. A store error
+// is a miss: the model is asked and the answer still kept in memory. Call it
+// before the check is used.
+func (s *ScopeFirst) SetStore(st blob.Store) { s.store = st }
+
+// scopeFirstStoreVersion changes when the stored form of an answer changes.
+const scopeFirstStoreVersion = "1"
+
+func (s *ScopeFirst) storeKey(kind, prompt, key string) string {
+	h := sha256.Sum256([]byte(scopeFirstStoreVersion + "\x00" + prompt + "\x00" + s.modelID + "\x00" + key))
+	return "adcvd-" + kind + "-" + hex.EncodeToString(h[:])
+}
+
+func (s *ScopeFirst) screenStoreKey(key string) string {
+	return s.storeKey("screen", ScreenPromptVersion, key)
+}
+
+func (s *ScopeFirst) readKey(key string) string {
+	return s.storeKey("read", ScopeReaderPromptVersion, key)
+}
+
+func (s *ScopeFirst) load(ctx context.Context, key string, v any) bool {
+	if s.store == nil {
+		return false
+	}
+	b, ok, err := s.store.Get(ctx, key)
+	return err == nil && ok && json.Unmarshal(b, v) == nil
+}
+
+func (s *ScopeFirst) save(ctx context.Context, key string, v any) {
+	if s.store == nil {
+		return
+	}
+	if b, err := json.Marshal(v); err == nil {
+		_ = s.store.Put(ctx, key, b) // best effort: memory still holds it
+	}
+}
+
+// storedReading is the stored form of a Reading.
+type storedReading struct {
+	Verdict Verdict `json:"verdict"`
+	Lean    string  `json:"lean,omitempty"`
+	Quote   string  `json:"quote,omitempty"`
+	Reason  string  `json:"reason,omitempty"`
+}
+
+// screened returns a kept screen for the pool, from memory or the store,
+// with no model call.
+func (s *ScopeFirst) screened(ctx context.Context, desc string, pool []PoolEntry) ([]bool, bool) {
+	key := screenKey(desc, pool)
+	s.mu.Lock()
+	v, ok := s.screens[key]
+	s.mu.Unlock()
+	if ok {
+		return v, true
+	}
+	var st []bool
+	if !s.load(ctx, s.screenStoreKey(key), &st) || len(st) != len(pool) {
+		return nil, false
+	}
+	s.keepScreen(key, st)
+	return st, true
+}
+
+func (s *ScopeFirst) keepScreen(key string, v []bool) {
+	s.mu.Lock()
+	if len(s.screens) >= scopeFirstCacheMax {
+		s.screens = map[string][]bool{}
+	}
+	s.screens[key] = v
+	s.mu.Unlock()
+}
+
+// read returns a kept reading, from memory or the store, with no model call.
+func (s *ScopeFirst) read(ctx context.Context, desc string, c Candidate) (Reading, bool) {
+	key := PairKey(Order{Product: c.Product, Country: c.Country, ScopeText: c.Scope}, desc)
+	s.mu.Lock()
+	v, ok := s.reads[key]
+	s.mu.Unlock()
+	if ok {
+		return v, true
+	}
+	var st storedReading
+	if !s.load(ctx, s.readKey(key), &st) {
+		return Reading{}, false
+	}
+	switch st.Verdict {
+	case VerdictIn, VerdictOut, VerdictUnclear:
+	default:
+		return Reading{}, false
+	}
+	if st.Lean != "" && st.Lean != "in" && st.Lean != "out" {
+		return Reading{}, false
+	}
+	v = Reading{Verdict: st.Verdict, Lean: st.Lean, Quote: st.Quote, Reason: st.Reason}
+	s.keepRead(key, v)
+	return v, true
+}
+
+func (s *ScopeFirst) keepRead(key string, v Reading) {
+	s.mu.Lock()
+	if len(s.reads) >= scopeFirstCacheMax {
+		s.reads = map[string]Reading{}
+	}
+	s.reads[key] = v
+	s.mu.Unlock()
 }
 
 // Model is the model the check asks.
@@ -143,13 +256,10 @@ func screenList(pool []PoolEntry) string {
 // Screen returns, for each order of the pool, whether the name screen lets
 // it through to the reader. Every order the screen does not list is dropped.
 func (s *ScopeFirst) Screen(ctx context.Context, desc string, pool []PoolEntry) ([]bool, error) {
-	key := screenKey(desc, pool)
-	s.mu.Lock()
-	v, ok := s.screens[key]
-	s.mu.Unlock()
-	if ok {
+	if v, ok := s.screened(ctx, desc, pool); ok {
 		return v, nil
 	}
+	key := screenKey(desc, pool)
 	user := strings.NewReplacer("{country}", pool[0].Country, "{description}", desc, "{facts}", "", "{orders}", screenList(pool)).Replace(s.prompts.Screen.User)
 	resp, err := s.ask(ctx, s.prompts.Screen.System, user)
 	if err != nil {
@@ -179,24 +289,17 @@ func (s *ScopeFirst) Screen(ctx context.Context, desc string, pool []PoolEntry) 
 			out[i-1] = true
 		}
 	}
-	s.mu.Lock()
-	if len(s.screens) >= scopeFirstCacheMax {
-		s.screens = map[string][]bool{}
-	}
-	s.screens[key] = out
-	s.mu.Unlock()
+	s.keepScreen(key, out)
+	s.save(ctx, s.screenStoreKey(key), out)
 	return out, nil
 }
 
 // Read has the reader read one order group's written scope against the part.
 func (s *ScopeFirst) Read(ctx context.Context, desc string, c Candidate) (Reading, error) {
-	key := PairKey(Order{Product: c.Product, Country: c.Country, ScopeText: c.Scope}, desc)
-	s.mu.Lock()
-	v, ok := s.reads[key]
-	s.mu.Unlock()
-	if ok {
+	if v, ok := s.read(ctx, desc, c); ok {
 		return v, nil
 	}
+	key := PairKey(Order{Product: c.Product, Country: c.Country, ScopeText: c.Scope}, desc)
 	user := strings.NewReplacer("{product}", c.Product, "{country}", c.Country, "{scope}", scopeFirstPart(c.Scope, scopeFirstScopeLen), "{description}", desc).Replace(s.prompts.Reader.User)
 	resp, err := s.ask(ctx, s.prompts.Reader.System, user)
 	if err != nil {
@@ -211,7 +314,7 @@ func (s *ScopeFirst) Read(ctx context.Context, desc string, c Candidate) (Readin
 	if err := resp.DecodeJSON(&a); err != nil {
 		return Reading{}, err
 	}
-	v = Reading{Quote: clip(a.Quote, 400), Reason: clip(a.Reason, 400)}
+	v := Reading{Quote: clip(a.Quote, 400), Reason: clip(a.Reason, 400)}
 	switch Verdict(strings.ToLower(strings.TrimSpace(a.Verdict))) {
 	case VerdictIn:
 		v.Verdict = VerdictIn
@@ -223,12 +326,8 @@ func (s *ScopeFirst) Read(ctx context.Context, desc string, c Candidate) (Readin
 	if l := strings.ToLower(strings.TrimSpace(a.Lean)); l == "in" || l == "out" {
 		v.Lean = l
 	}
-	s.mu.Lock()
-	if len(s.reads) >= scopeFirstCacheMax {
-		s.reads = map[string]Reading{}
-	}
-	s.reads[key] = v
-	s.mu.Unlock()
+	s.keepRead(key, v)
+	s.save(ctx, s.readKey(key), storedReading(v))
 	return v, nil
 }
 
@@ -314,12 +413,16 @@ func (t *Table) scopeFirstPart(ctx context.Context, p Part, sf *ScopeFirst, budg
 		r.Status, r.Reason = StatusNotChecked, why
 		return r
 	}
-	if !budget.take() {
-		return notRead("The request asked for more model reads than one request allows; check this part in a request of its own.")
-	}
-	keep, err := sf.Screen(ctx, desc, pool)
-	if err != nil {
-		return notRead("The scope reader did not answer; try again.")
+	// A kept answer costs no model call, so it is served past the cap.
+	keep, ok := sf.screened(ctx, desc, pool)
+	if !ok {
+		if !budget.take() {
+			return notRead("The request asked for more model reads than one request allows; check this part in a request of its own.")
+		}
+		var err error
+		if keep, err = sf.Screen(ctx, desc, pool); err != nil {
+			return notRead("The scope reader did not answer; try again.")
+		}
 	}
 	type job struct {
 		i  int
@@ -335,6 +438,10 @@ func (t *Table) scopeFirstPart(ctx context.Context, p Part, sf *ScopeFirst, budg
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, scopeFirstReaders)
 	for _, j := range jobs {
+		if rd, ok := sf.read(ctx, desc, pool[j.i].Candidate); ok {
+			j.rd, j.ok = rd, true
+			continue
+		}
 		if !budget.take() {
 			continue
 		}
