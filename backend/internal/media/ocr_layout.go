@@ -369,9 +369,9 @@ func layout(rows []row) (string, []string, int) {
 
 // readPage runs OCR (with one orientation retry) and returns the page's
 // stats, its layout text and, when unreadable, a fixed reason.
-func (o *OCR) readPage(ctx context.Context, dir string, pg page) (PageStats, string, string, []string, error) {
+func (o *OCR) readPage(ctx context.Context, dir string, pg page) (PageStats, string, string, []string, []row, error) {
 	if pg.err != nil {
-		return PageStats{RenderMS: pg.renderMS}, "", "the page could not be rendered", nil, nil
+		return PageStats{RenderMS: pg.renderMS}, "", "the page could not be rendered", nil, nil, nil
 	}
 	start := time.Now()
 	st := PageStats{RenderMS: pg.renderMS}
@@ -379,9 +379,9 @@ func (o *OCR) readPage(ctx context.Context, dir string, pg page) (PageStats, str
 	if err != nil {
 		st.OCRMS = time.Since(start).Milliseconds()
 		if errors.Is(err, errUnavailable) {
-			return st, "", "", nil, refuse(CodeUnavailable)
+			return st, "", "", nil, nil, refuse(CodeUnavailable)
 		}
-		return st, "", "the page could not be read in time", nil, nil
+		return st, "", "the page could not be read in time", nil, nil, nil
 	}
 	rot := 0
 	// Small print is where Tesseract is confidently wrong. Enlarge once and
@@ -410,11 +410,12 @@ func (o *OCR) readPage(ctx context.Context, dir string, pg page) (PageStats, str
 	st.OCRMS = time.Since(start).Milliseconds()
 	st.Words, st.Unclear, st.MeanConfidence, st.Readable, st.Rotated, st.TextHeight = bestSt.Words, bestSt.Unclear, bestSt.MeanConfidence, bestSt.Readable, rot, bestSt.TextHeight
 	if !st.Readable {
-		return st, "", "the page text could not be read with enough confidence", nil, nil
+		return st, "", "the page text could not be read with enough confidence", nil, nil, nil
 	}
-	text, unclear, rows := layout(buildRows(bestWords))
+	prov := buildRows(bestWords)
+	text, unclear, rows := layout(prov)
 	st.Rows = rows
-	return st, text, "", unclear, nil
+	return st, text, "", unclear, prov, nil
 }
 
 func (o *OCR) attempt(ctx context.Context, dir, path string, psm int) ([]byte, []word, PageStats, error) {

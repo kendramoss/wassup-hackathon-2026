@@ -1,0 +1,354 @@
+package media
+
+import (
+	"fmt"
+	"sort"
+)
+
+// Table provenance keeps what layout() flattens: which words, at which
+// boxes, sat in which printed line and candidate column band. It is a
+// server-internal value. Nothing reads it yet, it has no JSON form and its
+// formatting methods print counts only, so it cannot reach an error, a log
+// line or a response by accident.
+//
+// A column band is only reported as anchored when its left edge is the left
+// edge of a header cell AND data rows repeat that left edge (positive
+// evidence) AND no data word crosses it. Anything less is reported as
+// Unanchored or Fused with a fixed reason; cells are then not split at all.
+
+const (
+	maxProvRows   = 200   // retained lines per table
+	maxProvTables = 64    // tables per Prepare call
+	maxProvWords  = 20000 // retained word boxes per Prepare call
+	minTableCells = 3     // header row: cells separated by a wide gap
+)
+
+// Fixed, value-free reasons.
+const (
+	reasonFused        = "fused_band"
+	reasonInsufficient = "insufficient_rows"
+	reasonGeometry     = "unanchored_geometry"
+	reasonContinuation = "unanchored_continuation"
+	reasonTooManyBands = "too_many_bands"
+	reasonTruncated    = "truncated"
+)
+
+// WordBox is one original OCR word.
+type WordBox struct {
+	X0, Y0, X1, Y1 int
+	Conf           float64
+	Text           string
+	Unclear        bool
+}
+
+// Band is one candidate column. AX is the validated anchor (a header cell's
+// left edge); Anchor is false for candidates that were not validated.
+type Band struct {
+	X0, X1      int
+	AX          int
+	Anchor      bool
+	HeaderWords []string
+}
+
+// TCell is the words of one printed line that fall in one band.
+type TCell struct {
+	Band, Line int // Line is the 1-based printed line number used by Prepared.Text
+	X0, X1     int
+	Text       string // unclear words read "[unclear]", as in Prepared.Text
+	Unclear    bool
+	Boxes      []WordBox
+}
+
+// TableProv is the provenance of one table on one page of one file.
+type TableProv struct {
+	File, Page int
+	Bands      []Band
+	Lines      [][]TCell // empty unless the bands are anchored
+	Fused      []int     // bands whose anchor a word crosses, or whose multi-word header has no anchor
+	Unanchored bool
+	Continued  bool // bands inherited from an earlier page of the same file
+	Tol        int  // alignment tolerance in pixels used for this table
+	Reason     []string
+}
+
+func (b Band) String() string   { return fmt.Sprintf("band[%d,%d anchor=%v]", b.X0, b.X1, b.Anchor) }
+func (b Band) GoString() string { return b.String() }
+func (c TCell) String() string {
+	return fmt.Sprintf("cell[band=%d line=%d words=%d]", c.Band, c.Line, len(c.Boxes))
+}
+func (c TCell) GoString() string   { return c.String() }
+func (w WordBox) String() string   { return "word[redacted]" }
+func (w WordBox) GoString() string { return w.String() }
+func (t TableProv) String() string {
+	return fmt.Sprintf("table[file=%d page=%d bands=%d lines=%d unanchored=%v reason=%v]", t.File, t.Page, len(t.Bands), len(t.Lines), t.Unanchored, t.Reason)
+}
+func (t TableProv) GoString() string { return t.String() }
+
+// provBudget bounds everything one Prepare call may retain.
+type provBudget struct{ bytes, words, tables int }
+
+func newProvBudget(bytes int) *provBudget {
+	return &provBudget{bytes: bytes, words: maxProvWords, tables: maxProvTables}
+}
+
+// tablesOf returns the table of one page: none when no row looks like a
+// table, otherwise exactly one TableProv. prior is the last anchored table
+// of the SAME file; geometry is never inherited from another file.
+func tablesOf(rows []row, file, page int, prior *TableProv, b *provBudget) []TableProv {
+	ncell := make([]int, len(rows))
+	var hs []int
+	for i, r := range rows {
+		ncell[i] = len(splitCells(r))
+		for _, w := range r.words {
+			hs = append(hs, w.h)
+		}
+	}
+	med := median(hs)
+	tol := max(1, int(0.5*med))
+	gapMin := int(0.75 * med)
+	mkTP := func() TableProv { return TableProv{File: file, Page: page, Tol: tol} }
+
+	if b.tables <= 0 {
+		t := mkTP()
+		t.Unanchored, t.Reason = true, []string{reasonTruncated}
+		return []TableProv{t}
+	}
+
+	// Continuation: the page repeats the geometry of an earlier anchored
+	// page of the same file, shown by its own rows.
+	var tableRows []int
+	for i := range rows {
+		if ncell[i] >= 2 {
+			tableRows = append(tableRows, i)
+		}
+	}
+	contTried := false
+	if prior != nil && prior.File == file && !prior.Unanchored && len(prior.Bands) > 0 && len(tableRows) > 0 {
+		contTried = true
+		anchors := make([]int, len(prior.Bands))
+		for i, bd := range prior.Bands {
+			anchors[i] = bd.AX
+		}
+		ev := validate(rows, tableRows, anchors, tol, gapMin)
+		if len(ev.crossing) == 0 && ev.ok(len(tableRows)) {
+			t := mkTP()
+			t.Continued = true
+			t.Bands = append([]Band(nil), prior.Bands...)
+			for i := range t.Bands {
+				t.Bands[i].HeaderWords = nil
+			}
+			fill(&t, rows, tableRows, anchors, b)
+			b.tables--
+			return []TableProv{t}
+		}
+	}
+
+	// A page that fails to repeat earlier geometry is not re-read as a new
+	// table: its first row cannot be told from a header without trusting its
+	// text, so it stays explicitly unanchored.
+	if contTried {
+		t := mkTP()
+		t.Unanchored, t.Reason = true, []string{reasonContinuation}
+		b.tables--
+		return []TableProv{t}
+	}
+
+	hdr := -1
+	for i := range rows {
+		if ncell[i] >= minTableCells {
+			hdr = i
+			break
+		}
+	}
+	if hdr < 0 {
+		return nil
+	}
+	hcells := splitCells(rows[hdr])
+	t := mkTP()
+	if len(hcells) > maxColumns {
+		t.Unanchored, t.Reason = true, []string{reasonTooManyBands}
+		b.tables--
+		return []TableProv{t}
+	}
+	anchors := make([]int, len(hcells))
+	hwords := headerWords(rows[hdr], hcells)
+	for i, c := range hcells {
+		anchors[i] = c.x0
+	}
+	var data []int
+	for i := hdr + 1; i < len(rows) && ncell[i] >= 2; i++ {
+		data = append(data, i)
+	}
+	t.Bands = candidateBands(rows, hdr, data, anchors, tol)
+	for i := range t.Bands {
+		t.Bands[i].HeaderWords = hwords[i]
+	}
+	ev := validate(rows, data, anchors, tol, gapMin)
+	switch {
+	case len(ev.crossing) > 0:
+		t.Unanchored, t.Fused, t.Reason = true, ev.crossing, []string{reasonFused}
+	case len(data) < 2:
+		t.Unanchored, t.Reason = true, []string{reasonInsufficient}
+	case !ev.ok(len(data)):
+		t.Unanchored, t.Reason = true, []string{reasonGeometry}
+		for k, h := range hwords {
+			if len(h) > 1 && ev.hits[k] < need(len(data)) {
+				t.Fused = append(t.Fused, k)
+			}
+		}
+		if len(t.Fused) > 0 {
+			t.Reason = append(t.Reason, reasonFused)
+		}
+	default:
+		for i := range t.Bands {
+			t.Bands[i].Anchor = true
+		}
+		fill(&t, rows, append([]int{hdr}, data...), anchors, b)
+	}
+	b.tables--
+	return []TableProv{t}
+}
+
+func need(n int) int { return max(2, (n+1)/2) }
+
+type evidence struct {
+	hits     []int // data rows that show a word starting at each anchor
+	crossing []int // anchors a data word crosses
+}
+
+func (e evidence) ok(n int) bool {
+	if n < 2 {
+		return false
+	}
+	for _, h := range e.hits {
+		if h < need(n) {
+			return false
+		}
+	}
+	return true
+}
+
+// validate scans each listed row once. For every anchor it counts rows with a
+// word starting within tol of it (gap-preceded unless it is the first word)
+// and records any word that straddles it. Linear in words x anchors (<=16).
+func validate(rows []row, idx []int, anchors []int, tol, gapMin int) evidence {
+	ev := evidence{hits: make([]int, len(anchors))}
+	crossed := make([]bool, len(anchors))
+	for _, ri := range idx {
+		ws := rows[ri].words
+		hit := make([]bool, len(anchors))
+		for wi, w := range ws {
+			for k, a := range anchors {
+				if abs(w.left-a) <= tol && (wi == 0 || w.left-(ws[wi-1].left+ws[wi-1].w) >= gapMin) {
+					hit[k] = true
+				}
+				if k > 0 && w.left < a-tol && w.left+w.w > a+tol {
+					crossed[k] = true
+				}
+			}
+		}
+		for k, h := range hit {
+			if h {
+				ev.hits[k]++
+			}
+		}
+	}
+	for k, c := range crossed {
+		if c {
+			ev.crossing = append(ev.crossing, k)
+		}
+	}
+	return ev
+}
+
+func headerWords(r row, cells []cellText) [][]string {
+	out := make([][]string, len(cells))
+	for _, w := range r.words {
+		k := 0
+		for i, c := range cells {
+			if w.left >= c.x0 {
+				k = i
+			}
+		}
+		out[k] = append(out[k], w.text)
+	}
+	return out
+}
+
+func candidateBands(rows []row, hdr int, data, anchors []int, tol int) []Band {
+	right := 0
+	for _, ri := range append([]int{hdr}, data...) {
+		for _, w := range rows[ri].words {
+			right = max(right, w.left+w.w)
+		}
+	}
+	out := make([]Band, len(anchors))
+	for k, a := range anchors {
+		out[k] = Band{X0: a - tol, AX: a}
+		if k+1 < len(anchors) {
+			out[k].X1 = anchors[k+1] - tol
+		} else {
+			out[k].X1 = max(right, a)
+		}
+	}
+	return out
+}
+
+// bandIndex places a word by its left edge; text left of the first anchor
+// stays in band 0.
+func bandIndex(anchors []int, tol, left int) int {
+	k := sort.Search(len(anchors), func(i int) bool { return anchors[i]-tol > left })
+	return max(k-1, 0)
+}
+
+// fill cuts the listed rows into cells inside the anchored bands, within the
+// budget. Cells are cut only by validated anchors, never by a text guess.
+func fill(t *TableProv, rows []row, idx []int, anchors []int, b *provBudget) {
+	for i := range t.Bands {
+		t.Bands[i].Anchor = true
+	}
+	for _, ri := range idx {
+		if len(t.Lines) >= maxProvRows {
+			t.Reason = append(t.Reason, reasonTruncated)
+			return
+		}
+		per := make([]*TCell, len(anchors))
+		var order []int
+		cost, nw := 0, 0
+		for _, w := range rows[ri].words {
+			cost += len(w.text)
+			nw++
+		}
+		if cost > b.bytes || nw > b.words {
+			t.Reason = append(t.Reason, reasonTruncated)
+			return
+		}
+		for _, w := range rows[ri].words {
+			k := bandIndex(anchors, t.Tol, w.left)
+			c := per[k]
+			if c == nil {
+				c = &TCell{Band: k, Line: ri + 1, X0: w.left, X1: w.left + w.w}
+				per[k] = c
+				order = append(order, k)
+			}
+			txt := w.text
+			if w.unclear {
+				txt, c.Unclear = "[unclear]", true
+			}
+			if c.Text != "" {
+				c.Text += " "
+			}
+			c.Text += txt
+			c.X0, c.X1 = min(c.X0, w.left), max(c.X1, w.left+w.w)
+			c.Boxes = append(c.Boxes, WordBox{X0: w.left, Y0: w.top, X1: w.left + w.w, Y1: w.top + w.h, Conf: w.conf, Text: w.text, Unclear: w.unclear})
+		}
+		sort.Ints(order)
+		line := make([]TCell, 0, len(order))
+		for _, k := range order {
+			line = append(line, *per[k])
+		}
+		t.Lines = append(t.Lines, line)
+		b.bytes -= cost
+		b.words -= nw
+	}
+}

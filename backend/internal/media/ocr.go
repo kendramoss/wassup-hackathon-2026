@@ -103,6 +103,9 @@ type Prepared struct {
 	Engine     Engine
 	RenderMS   int64
 	OCRMS      int64
+	// Tables is server-internal geometry provenance kept before Text
+	// flattens it. Nothing reads it yet; it is never serialised.
+	Tables []TableProv `json:"-"`
 }
 
 // Engine records the tools that produced the text.
@@ -279,13 +282,15 @@ func (o *OCR) Prepare(ctx context.Context, files []Input) (Prepared, error) {
 	out := Prepared{Engine: o.engine}
 	var text strings.Builder
 	readable := 0
+	budget := newProvBudget(o.cfg.MaxTextBytes)
 	for fi, f := range files {
+		var prior *TableProv
 		pages, err := o.pages(ctx, dir, f)
 		if err != nil {
 			return Prepared{}, err
 		}
 		for pi, pg := range pages {
-			st, body, why, unclear, ferr := o.readPage(ctx, dir, pg)
+			st, body, why, unclear, prow, ferr := o.readPage(ctx, dir, pg)
 			if ferr != nil {
 				return Prepared{}, ferr
 			}
@@ -303,6 +308,13 @@ func (o *OCR) Prepare(ctx context.Context, files []Input) (Prepared, error) {
 			readable++
 			for _, u := range unclear {
 				out.Unreadable = append(out.Unreadable, Unreadable{File: fi + 1, Page: pi + 1, What: u})
+			}
+			for _, tp := range tablesOf(prow, fi+1, pi+1, prior, budget) {
+				out.Tables = append(out.Tables, tp)
+				if !tp.Unanchored {
+					c := tp
+					prior = &c
+				}
 			}
 			fmt.Fprintf(&text, "=== FILE %d PAGE %d ===\n%s\n", fi+1, pi+1, body)
 			if text.Len() > o.cfg.MaxTextBytes {
