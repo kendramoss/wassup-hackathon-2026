@@ -6,7 +6,7 @@ import { copy } from "@/lib/copy";
 import { rates } from "../catalog";
 import { CodeBlock, Legend, json, marksFor } from "../dev-ui";
 import { fieldInfo, restExample } from "../examples";
-import { endpointId, restEndpoints, restGroups, type Endpoint } from "../rest";
+import { endpointId, restEndpoints, restGroups, shortPath, type Endpoint } from "../rest";
 
 const repo = copy.landing.repo;
 const ids = new Map(restEndpoints.map((e) => [endpointId(e), e]));
@@ -61,9 +61,9 @@ export function RestPicker() {
                 {items.map((e) => {
                   const id = endpointId(e);
                   return (
-                    <button key={id} type="button" className="dev-li" style={{ justifyContent: "flex-start", fontSize: 12 }} aria-pressed={id === endpointId(endpoint)} aria-controls="endpoint-detail" onClick={() => pick(id)}>
-                      <span className={`dev-pill ${e.method}`} style={{ width: 54 }}>{e.method}</span>
-                      <span className="p">{e.path}</span>
+                    <button key={id} type="button" className="dev-li dev-ep" aria-pressed={id === endpointId(endpoint)} aria-controls="endpoint-detail" onClick={() => pick(id)}>
+                      <span className="t">{shortPath(e.path)}</span>
+                      <span className="f">{e.method} {e.path}</span>
                     </button>
                   );
                 })}
@@ -90,10 +90,11 @@ function EndpointDetail({ endpoint: e }: { endpoint: Endpoint }) {
     <section id="endpoint-detail" className="dev-card dev-det" aria-labelledby="endpoint-name">
       <div className="dev-det-head">
         <div>
-          <h2 id="endpoint-name" style={{ margin: 0, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-            <span className={`dev-pill ${e.method}`} style={{ minHeight: 26, fontSize: 13 }}>{e.method}</span>
-            <span className="name m">{e.path}</span>
-          </h2>
+          <h2 id="endpoint-name" className="name m" style={{ margin: 0 }}>{shortPath(e.path)}</h2>
+          <p className="dev-ep-f">
+            <span className={`dev-pill ${e.method}`}>{e.method}</span>
+            <span className="m">{e.path}</span>
+          </p>
           <p>{e.summary}</p>
         </div>
         <div className="dev-det-tags">
