@@ -56,7 +56,7 @@ func (a *api) demoReadOnly(r *http.Request, c store.Case) bool { return c.Pinned
 // refuseDemoEdit writes 403 for an edit to a pinned demo case.
 func (a *api) refuseDemoEdit(w http.ResponseWriter, r *http.Request, c store.Case) bool {
 	if a.demoReadOnly(r, c) {
-		writeError(w, http.StatusForbidden, "forbidden", "this is a pinned demo case; start a new case to change it", nil)
+		writeError(w, http.StatusForbidden, "forbidden", "this is an example; start a new check to change it", nil)
 		return true
 	}
 	return false
