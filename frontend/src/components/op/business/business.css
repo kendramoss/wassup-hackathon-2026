@@ -706,3 +706,12 @@
 .biz-gun3d:not(.compact) .biz-gun3d-label { display: grid; grid-template-columns: auto auto; justify-content: start; align-items: center; column-gap: 6px; }
 .biz-gun3d:not(.compact) .biz-gun3d-label b { grid-column: 1 / -1; }
 .biz-gun3d:not(.compact) .biz-gun3d-label .biz-tag { margin: 0; vertical-align: 0; }
+/* Chapter 6 handoff, wide screens: one check -> request -> broker left to
+   right, so the drawing is wide rather than tall and scales up larger (1 Dec). */
+@media (min-width: 1024px) {
+  .biz-handoff { flex-direction: row; gap: 16px; }
+  .biz-handoff .biz-hand-arrow { transform: rotate(-90deg); }
+  .biz-handoff .biz-hand-node { max-width: 210px; }
+  .biz-handoff > .biz-hand-node span { white-space: nowrap; }
+  .biz-handoff .biz-hand-row { flex-direction: column; align-items: flex-start; gap: 10px; }
+}
