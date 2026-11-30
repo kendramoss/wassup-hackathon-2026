@@ -140,10 +140,55 @@ paths:
             schema: { type: object }
       responses:
         "200":
-          description: Sanitized draft and its source reference
+          description: Sanitized draft and its source reference. A given family (form field, or the sheet's own family column) selects the template the rows are grouped by; an unknown family is refused at upload. Spreadsheet facts are read by code from labelled columns only.
           content:
             application/json:
-              schema: { type: object, additionalProperties: true }
+              schema:
+                type: object
+                required: [product, components, operations, warnings]
+                properties:
+                  source_id: { type: string }
+                  expires_at: { type: string, format: date-time }
+                  product: { $ref: "#/components/schemas/Product" }
+                  plants: { type: array, items: { type: object, properties: { id: { type: string }, name: { type: string }, country: { type: string }, capabilities: { type: array, items: { type: string } }, name_guessed: { type: boolean } } } }
+                  components: { type: array, items: { $ref: "#/components/schemas/DraftRow" } }
+                  operations: { type: array, items: { $ref: "#/components/schemas/DraftRow" } }
+                  warnings: { type: array, items: { type: string } }
+                  questions: { type: array, items: { type: object, properties: { plant_id: { type: string }, ask: { type: string }, options: { type: array, items: { type: string } } } } }
+                  paragraphs: { type: integer }
+                  files: { type: array, items: { $ref: "#/components/schemas/MediaFile" } }
+                  unreadable: { type: array, items: { type: object, properties: { file: { type: integer }, page: { type: integer }, what: { type: string } } } }
+                  simulated: { type: boolean }
+                  trace: { type: object }
+                  family: { type: string, description: "The template the draft was grouped by, when there is one" }
+                  family_source: { type: string, enum: [given, file] }
+                  name_source: { type: string, enum: [file, ai], description: "Absent when the user's own name was kept" }
+                  economics: { description: "Only when the file states an annual import value (annual units times unit price)", allOf: [{ $ref: "#/components/schemas/Economics" }] }
+                  economics_sources: { type: object, additionalProperties: { type: string, enum: [file] }, description: "Which fields came from the file: hts, annual_import_value_usd" }
+                  sheet_facts:
+                    type: object
+                    description: "Labelled spreadsheet columns as written: never inferred from unlabelled numbers. Reference only; the prediction reads parts, countries, operations, HTS and economics."
+                    properties:
+                      sheets: { type: array, items: { type: object, properties: { file: { type: integer }, sheet: { type: integer }, recognised: { type: boolean } } } }
+                      parts:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            file: { type: integer }
+                            sheet: { type: integer }
+                            row: { type: integer, description: "Original sheet row" }
+                            name: { type: string }
+                            qty: { type: string }
+                            unit: { type: string }
+                            unit_cost: { type: string }
+                            hts: { type: string }
+                            hts_edition: { type: string }
+                            missing: { type: array, items: { type: string }, description: "Labelled columns whose cell is empty" }
+                            unclear: { type: array, items: { type: string }, description: "Cells that are not a plain number or code" }
+                      labels: { type: object, additionalProperties: { type: string } }
+                      hts: { type: string }
+                      truncated: { type: boolean }
         "403": { $ref: "#/components/responses/Error" }
         "422": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }

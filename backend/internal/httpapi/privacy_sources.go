@@ -12,9 +12,11 @@ import (
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential/enforce"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential/workflow"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/domain"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/extract"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/jurisdiction"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/media"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/planner"
 )
 
 func sourceMediaFacts(prepared media.Prepared) string {
@@ -85,7 +87,16 @@ func (a *api) uploadSource(w http.ResponseWriter, r *http.Request) {
 			a.fail(w, r, err)
 			return
 		}
+		if family != "" {
+			if _, known := a.d.Templates[family]; !known {
+				a.fail(w, r, fmt.Errorf("%w: family %q has no template; known: %s", domain.ErrInvalid, family, a.families()))
+				return
+			}
+		}
 		value = map[string]any{"facts": sourceMediaFacts(prepared), "name": name, "family": family, "unreadable": prepared.Unreadable}
+		if sf := extract.ReadSheetFacts(r.Context(), files); sf != nil {
+			value["sheet_facts"] = sf
+		}
 	} else {
 		if err := decode(w, r, &value); err != nil {
 			a.fail(w, r, err)
@@ -120,11 +131,54 @@ func (a *api) extractSource(w http.ResponseWriter, r *http.Request) {
 	}
 	facts, _ := in["facts"].(string)
 	name, _ := in["name"].(string)
-	draft, err := a.d.Extractor.Extract(r.Context(), facts, name, nil)
+	name = strings.TrimSpace(name)
+	var sf *extract.SheetFacts
+	if raw, ok := in["sheet_facts"]; ok {
+		b, _ := json.Marshal(raw)
+		sf = &extract.SheetFacts{}
+		if json.Unmarshal(b, sf) != nil {
+			sf = nil
+		}
+	}
+	family, _ := in["family"].(string)
+	family = strings.TrimSpace(family)
+	familySource := ""
+	if family != "" {
+		familySource = "given"
+	} else if sf != nil && sf.Family != "" {
+		key := strings.ToLower(strings.TrimSpace(sf.Family))
+		for id, t := range a.d.Templates {
+			if strings.ToLower(id) == key || strings.ToLower(t.Name) == key {
+				family, familySource = id, "file"
+			}
+		}
+	}
+	var tm *planner.Template
+	if family != "" {
+		t, known := a.d.Templates[family]
+		if !known {
+			a.fail(w, r, fmt.Errorf("%w: family %q has no template; known: %s", domain.ErrInvalid, family, a.families()))
+			return
+		}
+		tm = &t
+	}
+	nameSource := ""
+	if name == "" && sf != nil && strings.TrimSpace(sf.Product) != "" {
+		name, nameSource = strings.TrimSpace(sf.Product), "file"
+	}
+	draft, err := a.d.Extractor.Extract(r.Context(), facts, name, tm)
 	if err != nil {
 		a.fail(w, r, err)
 		return
 	}
+	if name == "" && draft.Product.Name != "" {
+		nameSource = "ai"
+	}
+	draft.NameSource = nameSource
+	if tm != nil {
+		draft.Family, draft.FamilySource = family, familySource
+	}
+	sf.Apply(&draft)
 	if metadata, ok := in["source_unreadable"]; ok {
 		raw, _ := json.Marshal(metadata)
 		var missing []extract.Unreadable
@@ -185,6 +239,9 @@ func (a *api) sourceBody(r *http.Request, body any, ctx context.Context, p confi
 	if strings.HasSuffix(r.URL.Path, "/extract") {
 		if missing, ok := stored["unreadable"]; ok {
 			out["source_unreadable"] = missing
+		}
+		if sf, ok := stored["sheet_facts"]; ok {
+			out["sheet_facts"] = sf
 		}
 	}
 	if r.URL.Path == "/v1/cases/predict" {

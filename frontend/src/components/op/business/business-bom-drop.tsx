@@ -79,7 +79,17 @@ export function BomDrop({
     setProblem(null);
     try {
       const draft = await draftFromFiles(picked, { name: name.trim(), signal: ctl.signal });
-      const r: ImportResponse = { product: draft.product, family: draft.product.family ?? "", warnings: draft.warnings ?? [], source_id: draft.source_id, expires_at: draft.expires_at, name_source: "file", family_source: "ai" };
+      const r: ImportResponse = {
+        product: draft.product,
+        family: draft.family ?? draft.product.family ?? "",
+        warnings: draft.warnings ?? [],
+        source_id: draft.source_id,
+        expires_at: draft.expires_at,
+        economics: draft.economics,
+        economics_sources: draft.economics_sources,
+        name_source: draft.name_source,
+        family_source: draft.family_source,
+      };
       if (isLatest()) onImported(r, picked[0].name);
     } catch (e) {
       if (!isLatest()) return;

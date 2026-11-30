@@ -100,6 +100,8 @@ export type AskResponse = Json<"/v1/cases/{id}/ask", "post">;
 export type WatchRunResponse = Json<"/v1/watch/run", "post">;
 export type ExtractResponse = Json<"/v1/products/extract", "post">;
 export type ExtractMediaResponse = Json<"/v1/products/extract-media", "post">;
+// The draft of an uploaded source (POST /v1/sources/{source}/extract).
+export type SourceDraft = Json<"/v1/sources/{source}/extract", "post">;
 export type BatchResponse = Json<"/v1/cases/batch", "post">;
 export type HistoryEvent = NonNullable<CaseResponse["history"]>[number];
 export type PlanEstimate = S["PlanEstimate"];
@@ -443,7 +445,7 @@ export const api = {
   uploadSourceFiles: (form: FormData, signal?: AbortSignal) => call<S["UploadedSource"]>("/sources", { method: "POST", body: form, signal }),
   // The draft of a prepared source: no file leaves the application again.
   // The route reads a JSON object, so the body is an empty one.
-  extractSource: (source: string, signal?: AbortSignal) => post<ExtractMediaResponse>(`/sources/${enc(source)}/extract`, {}, signal),
+  extractSource: (source: string, signal?: AbortSignal) => post<SourceDraft>(`/sources/${enc(source)}/extract`, {}, signal),
   answers: (id: string, answers: { question: string; answer: string }[]) =>
     post<CaseResponse>(`/cases/${enc(id)}/answers`, { answers }),
   // Cost and time of a plan search before it runs; no model call (D87).

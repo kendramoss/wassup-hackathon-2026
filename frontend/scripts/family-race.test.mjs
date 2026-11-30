@@ -157,7 +157,7 @@ function mountApp({ strict = false } = {}) {
   };
   app.text = () => textOf(parent.tree);
   app.childTree = () => app.child?.tree;
-  app.spinner = () => findAll(app.childTree(), (e) => e.props?.label === "Importing…").length > 0;
+  app.spinner = () => findAll(app.childTree(), (e) => typeof e.type === "function" && e.type.name === "Spinner").length > 0;
   app.errorBox = () => findAll(app.childTree(), (e) => "error" in (e.props ?? {}) && typeof e.type === "function" && e.type.name === "ErrorBox")[0]?.props.error ?? null;
   app.dropLabel = () => textOf(findAll(app.childTree(), (e) => e.type === "span" && /\.(csv|pdf|xlsx)$/.test(textOf(e)))[0]);
   const pickWith = (file) => {
@@ -217,7 +217,7 @@ const deferred = () => {
 };
 const reply = (tag) => ({
   product: { name: tag, family: `family_${tag}`, components: [{ name: `${tag}-part`, group: "g", plant: "p1", made_in: "VN" }], plants: [{ id: "p1", name: "P1", country: "VN" }], operations: [] },
-  name_source: "file_name",
+  name_source: "file",
   family: `family_${tag}`,
   family_source: "file",
   warnings: [],
@@ -497,4 +497,41 @@ test("a check that finishes after the page unmounted does nothing", () =>
     checks.get("hair dryer").resolve(match("motorised_tools_small_appliances"));
     await app.flush();
     checks.get("hair dryer").reject?.(new Error("late"));
+  }));
+
+// ---- I2: a family chosen before the upload is the user's ----------------
+test("a listed family picked before the upload goes with it and beats a draft that names another", () =>
+  fscenario(async (app, b) => {
+    await pick(app, "led_lights");
+    app.select(csv("f.csv"));
+    await settle(app);
+    assert.equal(b.requests[0].form.get("family"), "led_lights", "the explicit choice is sent for the backend to honour");
+    b.ok("src:f.csv", "X"); // a misbehaving draft naming family_X from the file
+    await settle(app);
+    assert.equal(comboValue(app), "led_lights");
+    assert.doesNotMatch(app.text(), /Product family/, "no note for a family the file did not choose");
+    assert.equal((await app.submit()).family, "led_lights");
+  }));
+
+test("an explicit None before the upload is sent as nothing and is not replaced by the file", () =>
+  fscenario(async (app, b) => {
+    await pick(app, "");
+    app.select(csv("f.csv"));
+    await settle(app);
+    assert.equal(b.requests[0].form.has("family"), false);
+    b.ok("src:f.csv", "X");
+    await settle(app);
+    assert.equal(comboValue(app), "");
+  }));
+
+test("the untouched default family is not sent as a choice; the file's own family applies with its note", () =>
+  fscenario(async (app, b) => {
+    app.select(csv("f.csv"));
+    await settle(app);
+    assert.equal(b.requests[0].form.has("family"), false, "the default is not an explicit selection");
+    b.ok("src:f.csv", "X");
+    await settle(app);
+    assert.equal(comboValue(app), "family_X");
+    assert.match(app.text(), /Product family .*from your file/);
+    assert.equal((await app.submit()).family, "family_X");
   }));

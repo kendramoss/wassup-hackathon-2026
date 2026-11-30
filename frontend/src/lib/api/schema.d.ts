@@ -5353,14 +5353,85 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Sanitized draft and its source reference */
+            /** @description Sanitized draft and its source reference. A given family (form field, or the sheet's own family column) selects the template the rows are grouped by; an unknown family is refused at upload. Spreadsheet facts are read by code from labelled columns only. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
-                        [key: string]: unknown;
+                        source_id?: string;
+                        /** Format: date-time */
+                        expires_at?: string;
+                        product: components["schemas"]["Product"];
+                        plants?: {
+                            id?: string;
+                            name?: string;
+                            country?: string;
+                            capabilities?: string[];
+                            name_guessed?: boolean;
+                        }[];
+                        components: components["schemas"]["DraftRow"][];
+                        operations: components["schemas"]["DraftRow"][];
+                        warnings: string[];
+                        questions?: {
+                            plant_id?: string;
+                            ask?: string;
+                            options?: string[];
+                        }[];
+                        paragraphs?: number;
+                        files?: components["schemas"]["MediaFile"][];
+                        unreadable?: {
+                            file?: number;
+                            page?: number;
+                            what?: string;
+                        }[];
+                        simulated?: boolean;
+                        trace?: Record<string, never>;
+                        /** @description The template the draft was grouped by, when there is one */
+                        family?: string;
+                        /** @enum {string} */
+                        family_source?: "given" | "file";
+                        /**
+                         * @description Absent when the user's own name was kept
+                         * @enum {string}
+                         */
+                        name_source?: "file" | "ai";
+                        /** @description Only when the file states an annual import value (annual units times unit price) */
+                        economics?: components["schemas"]["Economics"];
+                        /** @description Which fields came from the file: hts, annual_import_value_usd */
+                        economics_sources?: {
+                            [key: string]: "file";
+                        };
+                        /** @description Labelled spreadsheet columns as written: never inferred from unlabelled numbers. Reference only; the prediction reads parts, countries, operations, HTS and economics. */
+                        sheet_facts?: {
+                            sheets?: {
+                                file?: number;
+                                sheet?: number;
+                                recognised?: boolean;
+                            }[];
+                            parts?: {
+                                file?: number;
+                                sheet?: number;
+                                /** @description Original sheet row */
+                                row?: number;
+                                name?: string;
+                                qty?: string;
+                                unit?: string;
+                                unit_cost?: string;
+                                hts?: string;
+                                hts_edition?: string;
+                                /** @description Labelled columns whose cell is empty */
+                                missing?: string[];
+                                /** @description Cells that are not a plain number or code */
+                                unclear?: string[];
+                            }[];
+                            labels?: {
+                                [key: string]: string;
+                            };
+                            hts?: string;
+                            truncated?: boolean;
+                        };
                     };
                 };
             };

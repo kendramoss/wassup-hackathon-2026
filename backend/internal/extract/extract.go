@@ -86,6 +86,14 @@ type Draft struct {
 	// Simulated is true when the draft came from the local fake model: it
 	// did not read the files and the rows are a fixed example.
 	Simulated bool `json:"simulated,omitempty"`
+	// Set by a source draft: where the name and family came from, the money
+	// and tariff code the file states, and the part facts it states.
+	Family           string             `json:"family,omitempty"`
+	FamilySource     string             `json:"family_source,omitempty"` // given | file
+	NameSource       string             `json:"name_source,omitempty"`   // file | ai (absent: the user's own)
+	Economics        *planner.Economics `json:"economics,omitempty"`
+	EconomicsSources map[string]string  `json:"economics_sources,omitempty"`
+	SheetFacts       *SheetFacts        `json:"sheet_facts,omitempty"`
 }
 
 // Unreadable is a place in the media the model could not read.

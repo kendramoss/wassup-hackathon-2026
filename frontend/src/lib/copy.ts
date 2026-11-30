@@ -96,7 +96,7 @@ export const copy = {
     bomSamplePhotoNote: "a synthetic, tilted rendering of the same table, to try photo import",
     bomTemplate: "Download CSV template",
     bomColumnsTitle: "Column format",
-    bomColumnsNote: "Headers ignore case and accept the aliases shown. A PDF needs a table with a header row.",
+    bomColumnsNote: "Headers ignore case. A spreadsheet is read as it is shown and drafted into parts you check. Columns named qty, unit, unit cost, annual units, unit price, HTS and HTS edition are kept as written, and HTS and imports a year fill in the money inputs. A PDF or photo is read as text.",
     bomColumns: [
       { field: "name", required: true, format: "Text. Also: component, part, item, description", example: "Motor-fan assembly" },
       { field: "country", required: true, format: "Country where it is made. Also: made in, origin, COO", example: "China" },

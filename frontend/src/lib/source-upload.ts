@@ -3,10 +3,10 @@
 // There is no other path from a picked file: a failure of either step is the
 // caller's error, never a retry through the older importers or the media
 // route. The file names stay in the browser (the server reads bytes only).
-import { api, type ExtractMediaResponse } from "./api/client";
+import { api, type SourceDraft } from "./api/client";
 import { sourceReference } from "./privacy-source";
 
-export async function draftFromFiles(files: File[], opts: { name?: string; family?: string; signal?: AbortSignal } = {}): Promise<ExtractMediaResponse> {
+export async function draftFromFiles(files: File[], opts: { name?: string; /* only a family the user chose or cloned, never the untouched default */ family?: string; signal?: AbortSignal } = {}): Promise<SourceDraft> {
   const form = new FormData();
   files.forEach((f, i) => form.append("file", f, `upload-${i + 1}`));
   if (opts.name) form.append("name", opts.name);

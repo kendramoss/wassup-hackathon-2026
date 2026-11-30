@@ -4,11 +4,12 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import {
+  ApiError,
   api,
   streamPredict,
   type Component,
   type Economics,
-  type ExtractMediaResponse,
+  type SourceDraft,
   type Operation,
   type Plant,
   type PredictRequest,
@@ -30,7 +31,9 @@ import type { MarketCode } from "@/lib/market";
 import { Combobox, countryOptions, type ComboOption } from "../combobox";
 import { HtsField } from "../hts-field";
 import { PartSuggestionRow, PartsHtsBar, suggestionFor, withSuggested, type PartsSuggestions } from "../parts-hts";
-import { PrefillNote, type Filled } from "../money-prefill";
+import { PrefillNote, mergeDutyPrefill, prefillMoney, type Filled } from "../money-prefill";
+import { SheetFactsPanel } from "../sheet-facts";
+import { SignInRequired } from "../sign-in";
 import { groupName } from "../plan-bits";
 import { draftFromFiles } from "@/lib/source-upload";
 import { isImage, isSpreadsheet, mediaBanner, routeFor, scaledSize, tooLarge } from "@/lib/media-upload";
@@ -305,6 +308,11 @@ export function ProductStep() {
   const autoEcon = useRef(false);
   const [importFailed, setImportFailed] = useState(false);
   const [name, setName] = useState("");
+  // The name as it is now, for a draft that lands after the user typed.
+  const nameRef = useRef("");
+  useEffect(() => {
+    nameRef.current = name;
+  }, [name]);
   const [date, setDate] = useState(today);
   // The market (D680): sent only once the user picks one, so an untouched
   // picker lets the server read the market from the text.
@@ -352,7 +360,11 @@ export function ProductStep() {
   // Only a family the user picked goes with an upload; otherwise the file
   // or the AI check chooses it (18 Oct).
   const [familyTouched, setFamilyTouched] = useState(false);
+  // A family the user picked, cloned or had applied: not the default, and not a typed one whose check is still out.
+  const explicitFamily = familyTouched && famCheck?.state !== "busy";
   const [autoFilled, setAutoFilled] = useState<string[] | null>(null);
+  // The labelled spreadsheet facts of the current draft, for reference only.
+  const [sheetFacts, setSheetFacts] = useState<SourceDraft["sheet_facts"] | null>(null);
   const [extra, setExtra] = useState<Carried>({});
   const [sourceRef, setSourceRef] = useState<string | undefined>();
   const [sourceUntil, setSourceUntil] = useState<string | undefined>();
@@ -799,6 +811,8 @@ export function ProductStep() {
             </div>
           )}
 
+          {sheetFacts && tab === "parts" && <SheetFactsPanel facts={sheetFacts} />}
+
           <div className="mt-5" role="tabpanel" id="step1-panel" aria-labelledby={`step1-tab-${tab}`}>
             {tab === "parts" && (
               <PartsEditor
@@ -853,40 +867,71 @@ export function ProductStep() {
             {tab === "bom" && (
               <BomImport
                 name={nameIsAuto ? "" : name}
-                draftFamily={family}
+                family={!japan && explicitFamily ? family : ""}
                 onDrafted={(r) => {
                   captureSource(r);
                   // Contract (#346, #351): BomImport only calls this for the latest
-                  // upload. The family it read applies only if no family choice was
-                  // made since the file was picked; it also ends any check running.
-                  if (r.product.family && familyReq.current === familyAtPick.current) {
+                  // upload. A family chosen or cloned before the pick went with the
+                  // upload and wins; one chosen since the pick wins too. Only a family
+                  // the file itself names is applied, and it ends any check running.
+                  const familyFree = familyReq.current === familyAtPick.current;
+                  const said: string[] = [];
+                  if (!japan && r.family && r.family_source === "file" && familyFree && !explicitFamily) {
                     familyReq.current++;
                     familyAtPick.current = familyReq.current;
-                    setFamily(r.product.family);
+                    setFamily(r.family);
                     setFamCheck(null);
                     autoFamily.current = true;
+                    said.push(`Product family ${familyName(r.family)}, from your file.`);
                   }
-                  // An image or scan was read into a draft (nothing saved, nothing
-                  // predicted). It opens in Parts and plants with a note to check it.
                   setProduct(r.product);
                   const read = r.product.name;
-                  if (read) {
-                    // As for a BOM: a name the user typed stays; an empty or
-                    // filled-in name takes the one read from the document.
-                    const userTyped = !autoName.current && name.trim() !== "";
-                    const prevAuto = autoName.current;
-                    setName((n) => (!n.trim() || n === prevAuto ? read : n));
-                    if (!userTyped) {
-                      autoName.current = read;
-                      setNameIsAuto(true);
-                    }
+                  // The name as it is now: one typed while the file was read stays.
+                  const current = nameRef.current;
+                  const userTyped = current.trim() !== "" && current !== autoName.current;
+                  if (read && !userTyped) {
+                    setName(read);
+                    autoName.current = read;
+                    setNameIsAuto(true);
+                    if (r.name_source) said.push(`Product name “${read}”, ${r.name_source === "ai" ? "read by AI from your files" : "from your file"}.`);
                   }
+                  setAutoFilled(said.length ? said : null);
                   // A file name is no product name and would land in the ruling
                   // letter (#85): with none read or typed, ask for one.
-                  if (!read && !name.trim() && !autoName.current) {
+                  if (!read && !userTyped) {
                     setAskName(true);
                     setTimeout(() => document.querySelector<HTMLElement>("[data-field=name]")?.focus(), 0);
                   }
+                  // Money and code from the file, then duty from the code (#235).
+                  // The money as it is now (reset when the file was picked).
+                  const base = econRef.current;
+                  const fromFile = r.economics ? { ...(base ?? {}), ...r.economics } : base;
+                  if (r.product.hts) {
+                    const code = r.product.hts;
+                    setHts((h) => (h.trim() ? h : code));
+                    autoHts.current = true;
+                  }
+                  if (r.economics) {
+                    setEconomics(fromFile);
+                    autoEcon.current = true;
+                  }
+                  setFilled(null);
+                  setSheetFacts(r.sheet_facts ?? null);
+                  const mine = ++lookup.current;
+                  if (!japan) void prefillMoney({ ...r.product, name: r.product.name || "Product" }, fromFile, r.economics_sources).then(({ economics: e, filled: f }) => {
+                    if (lookup.current !== mine) return; // a newer file, or the page is gone
+                    if (e && e !== fromFile) {
+                      // Rates land on the money as it is now, blank countries only.
+                      setEconomics(mergeDutyPrefill(econRef.current ?? { illustrative: true }, fromFile, e));
+                      autoEcon.current = true;
+                    }
+                    setFilled(f);
+                    if (f.htsSuggested && f.hts) {
+                      const code = f.hts;
+                      setHts((h) => h || code);
+                      autoHts.current = true;
+                    }
+                  });
                   setExtra((x) => ({ ...x, facts: undefined, baseline: undefined }));
                   // The banner itself says a draft is simulated; do not repeat it.
                   setDrafted((r.warnings ?? []).filter((w) => !(r.simulated && w.startsWith("Simulated draft:"))));
@@ -917,6 +962,7 @@ export function ProductStep() {
                   setProduct(emptyProduct);
                   setAutoFilled(null);
                   setFilled(null);
+                  setSheetFacts(null);
                   setImportFailed(false);
                   setDrafted(null);
                   setDraftMedia(null);
@@ -993,7 +1039,7 @@ export function ProductStep() {
                   </li>
                 ))}
               </ul>
-              {autoFilled && tab === "bom" && (
+              {autoFilled && (tab === "bom" || tab === "parts") && (
                 <div role="status" className="mt-3 border border-ok bg-ok-wash px-4 py-3 text-[12.5px] leading-relaxed">
                   <p className="font-medium text-ink">Filled in from your BOM · check above and change anything</p>
                   <ul className="mt-1 text-body">
@@ -1003,7 +1049,7 @@ export function ProductStep() {
                   </ul>
                 </div>
               )}
-              {filled && tab === "bom" && <PrefillNote f={filled} onEdit={() => setMoneyOpen(true)} className="mt-3" />}
+              {filled && (tab === "bom" || tab === "parts") && <PrefillNote f={filled} onEdit={() => setMoneyOpen(true)} className="mt-3" />}
               {tab !== "paste" && product.components.length > 0 && (
                 <p className="mt-3 text-[12px] text-dim">
                   {product.components.length} components · {product.operations?.length ?? 0} operations · {product.plants?.length ?? 0} plants · {groups.length} groups to move
@@ -1608,17 +1654,17 @@ async function shrink(f: File): Promise<File> {
 
 function BomImport({
   name,
-  draftFamily,
+  family,
   onDrafted,
   onPicked,
   onFailed,
 }: {
   name: string;
-  // The family an image or scan is read against (as for pasted text).
-  draftFamily: string;
+  // Only a family the user chose or cloned; the untouched default is "".
+  family: string;
   onPicked?: (nameGuess: string) => void;
   onFailed?: () => void;
-  onDrafted: (r: ExtractMediaResponse) => void;
+  onDrafted: (r: SourceDraft) => void;
 }) {
   const [files, setFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
@@ -1681,7 +1727,7 @@ function BomImport({
       if (big) throw new Error(big);
       // Files go to the authenticated source upload, then its draft: no
       // other importer is tried when either step fails.
-      const r = await draftFromFiles(ready, { name: productName, family: draftFamily, signal: ctl.signal });
+      const r = await draftFromFiles(ready, { name: productName, family, signal: ctl.signal });
       if (isLatest()) onDrafted(r);
     } catch (e) {
       if (!isLatest()) return;
@@ -1796,7 +1842,7 @@ function BomImport({
       </div>
       {previews.length > 0 && <MediaPreviews previews={previews} />}
       {busy && <Spinner label={copy.product.bomReading} />}
-      {error ? <ErrorBox error={error} /> : null}
+      {error ? isUnauthorised(error) ? <SignInRequired /> : <ErrorBox error={error} /> : null}
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 text-xs text-dim">
         <p>
           {copy.product.bomSamples}{" "}
@@ -1867,4 +1913,9 @@ function BomImport({
       </details>
     </div>
   );
+}
+
+// The source upload answers 401 "unauthorized" when nobody is signed in.
+function isUnauthorised(e: unknown): boolean {
+  return e instanceof ApiError && e.status === 401;
 }
