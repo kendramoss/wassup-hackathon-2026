@@ -39,7 +39,7 @@ var (
 	// adcvdCaseRetry is how long an answer with unread parts is served before
 	// the check runs again for them. Readings already made are kept by the
 	// scope reader, so each run only asks what is still missing.
-	adcvdCaseRetry = 2 * time.Minute
+	adcvdCaseRetry = 30 * time.Second
 )
 
 // adcvdCasePending is the reason given for a part whose check is still
@@ -112,9 +112,11 @@ func (a *api) adcvdCaseCheck(c store.Case) *adcvd.Result {
 
 // adcvdCaseScopeFirst is the case view's scope-first check: the first parts
 // that give a name and an origin. The check runs in the background, one case
-// at a time, and its answer is kept in memory. A read waits for it at most
-// adcvdCaseWait; past that it gets the last answer, or every part that needs
-// a model reading marked as still being checked, and the check goes on.
+// at a time, and its answer is kept in memory. Only the read that starts a
+// check waits for it, at most adcvdCaseWait, and not at all when the check
+// waits behind another case's. Otherwise a read gets the last answer, or
+// every part that needs a model reading marked as still being checked, and
+// the check goes on.
 func (a *api) adcvdCaseScopeFirst(c store.Case) *adcvd.Result {
 	var in adcvd.Input
 	for _, comp := range c.Product.Components {
@@ -135,6 +137,9 @@ func (a *api) adcvdCaseScopeFirst(c store.Case) *adcvd.Result {
 
 // caseScope is one case's check: running until done is closed, then res.
 type caseScope struct {
+	// started is closed when the check takes its turn; a read does not wait
+	// for a check still waiting behind another case's.
+	started  chan struct{}
 	done     chan struct{}
 	res      adcvd.Result
 	complete bool
@@ -173,6 +178,7 @@ func (cc *caseScopeCache) get(t *adcvd.Table, sf *adcvd.ScopeFirst, in adcvd.Inp
 	key := caseScopeKey(in)
 	cc.mu.Lock()
 	e := cc.m[key]
+	fresh := false
 	if e != nil {
 		select {
 		case <-e.done:
@@ -181,19 +187,34 @@ func (cc *caseScopeCache) get(t *adcvd.Table, sf *adcvd.ScopeFirst, in adcvd.Inp
 				return e.res
 			}
 			prev := e.res
-			e = cc.start(key, t, sf, in, &prev)
+			e, fresh = cc.start(key, t, sf, in, &prev), true
 		default:
 		}
 	} else {
-		e = cc.start(key, t, sf, in, nil)
+		e, fresh = cc.start(key, t, sf, in, nil), true
 	}
 	cc.mu.Unlock()
-	timer := time.NewTimer(adcvdCaseWait)
-	defer timer.Stop()
+	if !fresh {
+		select {
+		case <-e.done:
+			return e.res
+		default:
+		}
+		if e.last != nil {
+			return *e.last
+		}
+		return caseScopePending(t, sf, in)
+	}
 	select {
-	case <-e.done:
-		return e.res
-	case <-timer.C:
+	case <-e.started:
+		timer := time.NewTimer(adcvdCaseWait)
+		defer timer.Stop()
+		select {
+		case <-e.done:
+			return e.res
+		case <-timer.C:
+		}
+	default:
 	}
 	if e.last != nil {
 		return *e.last
@@ -212,18 +233,31 @@ func (cc *caseScopeCache) start(key string, t *adcvd.Table, sf *adcvd.ScopeFirst
 			}
 		}
 	}
-	e := &caseScope{done: make(chan struct{}), last: last}
+	e := &caseScope{started: make(chan struct{}), done: make(chan struct{}), last: last}
 	cc.m[key] = e
+	// Take a free turn now, so a read that starts the check can wait for it.
+	turn := false
+	select {
+	case cc.fills <- struct{}{}:
+		turn = true
+		close(e.started)
+	default:
+	}
 	go func() {
-		cc.fills <- struct{}{}
+		if !turn {
+			cc.fills <- struct{}{}
+			close(e.started)
+		}
 		defer func() { <-cc.fills }()
 		ctx, cancel := context.WithTimeout(context.Background(), adcvdCaseWithin)
 		defer cancel()
 		res := caseScopeRun(ctx, t, sf, in)
+		// A part left unread is checked again on a later read.
 		complete := true
-		for _, p := range res.Parts {
-			if p.Status == adcvd.StatusNotChecked {
+		for i := range res.Parts {
+			if res.Parts[i].Status == adcvd.StatusNotChecked {
 				complete = false
+				res.Parts[i].Reason = adcvdCasePending
 			}
 		}
 		cc.mu.Lock()

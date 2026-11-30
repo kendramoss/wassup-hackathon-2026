@@ -433,8 +433,8 @@ func TestADCVDCaseReadKeepsAPartialAnswer(t *testing.T) {
 	if code != http.StatusCreated {
 		t.Fatalf("predict = %d %v", code, got)
 	}
-	if st, why := caseADCVDStatus(t, got, 0); st != "not_checked" || why == adcvdCasePending {
-		t.Fatalf("part 0 = %s %q, want the reader's own not-checked reason", st, why)
+	if st, why := caseADCVDStatus(t, got, 0); st != "not_checked" || why != adcvdCasePending {
+		t.Fatalf("part 0 = %s %q, want still being checked", st, why)
 	}
 	id := got["id"].(string)
 	before := calls.Load()
@@ -475,4 +475,48 @@ func TestADCVDCaseReadsShareOneCheck(t *testing.T) {
 		t.Errorf("%d model calls started by 9 reads, want the one screen of a single check", n)
 	}
 	close(gate)
+}
+
+// A read of a case whose check waits behind another case's does not wait.
+func TestADCVDCaseReadDoesNotWaitForAQueuedCheck(t *testing.T) {
+	shortCaseScope(t, time.Second, time.Hour)
+	var calls atomic.Int64
+	gate := make(chan struct{})
+	defer close(gate)
+	hs := caseScopeHarness(t, &calls, gate, nil)
+	_, first := hs.do(t, "POST", "/v1/cases/predict", adcvdCaseBody())
+	if st, _ := caseADCVDStatus(t, first, 0); st != "not_checked" {
+		t.Fatalf("first case = %s, want still being checked", st)
+	}
+	other := strings.Replace(adcvdCaseBody(), "diamond blade", "diamond saw blade", 1)
+	start := time.Now()
+	code, second := hs.do(t, "POST", "/v1/cases/predict", other)
+	if code != http.StatusCreated {
+		t.Fatalf("predict = %d %v", code, second)
+	}
+	if d := time.Since(start); d > 700*time.Millisecond {
+		t.Errorf("read of a queued case took %s", d)
+	}
+	if st, why := caseADCVDStatus(t, second, 0); st != "not_checked" || why != adcvdCasePending {
+		t.Errorf("queued case = %s %q", st, why)
+	}
+}
+
+// Only the read that starts a check waits for it; later reads of the same
+// case while it runs answer at once.
+func TestADCVDCaseReadWaitsOnlyWhenItStartsTheCheck(t *testing.T) {
+	shortCaseScope(t, time.Second, time.Hour)
+	var calls atomic.Int64
+	gate := make(chan struct{})
+	defer close(gate)
+	hs := caseScopeHarness(t, &calls, gate, nil)
+	_, got := hs.do(t, "POST", "/v1/cases/predict", adcvdCaseBody())
+	start := time.Now()
+	_, out := hs.do(t, "GET", "/v1/cases/"+got["id"].(string), "")
+	if d := time.Since(start); d > 700*time.Millisecond {
+		t.Errorf("second read of a running check took %s", d)
+	}
+	if st, why := caseADCVDStatus(t, out, 0); st != "not_checked" || why != adcvdCasePending {
+		t.Errorf("part 0 = %s %q", st, why)
+	}
 }
