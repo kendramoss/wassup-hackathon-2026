@@ -13,22 +13,25 @@ export const copy = {
     "Calibrated values come in steps: the map gives one value to each band of stated confidence (every stated confidence under 0.90 becomes 0.60, and 0.98 or more becomes 0.99), so many cases share the same value.",
   name: "UndeLabs",
   tagline: "Predicts the country of origin U.S. Customs would likely assign, citing earlier CBP rulings, and finds production moves that earlier rulings support.",
-  nav: { cases: "Cases", accuracy: "How accurate is it?", accuracyShort: "Accuracy", method: "How it works", api: "Developers" },
+  nav: { cases: "Cases", accuracy: "Accuracy", accuracyShort: "Accuracy", method: "How it works", api: "Developers" },
 
   cases: {
-    signedOut: "Sign in to see and save your own cases. The demos above open without signing in.",
+    signedOut: "Sign in to see and save your own cases. The examples above open without signing in.",
     title: "Cases",
     // A demo's case date sits just before CBP's later ruling: a backtest.
     demoDate: (d: string) => `Rulings before ${d} only`,
     empty: "No cases yet. Cases you start show here, and only you see them.",
     newCase: "+ Check a product",
     recheckAll: "Re-check all",
-    demos: "Demos from real rulings",
-    demosNote: "Each has a real CBP ruling to compare with. They show how it works, not how often it is right.",
-    demosMisses: "Where it was wrong →",
-    moreDemos: "More demos, run live",
+    demos: "Examples",
+    // The Cases page header and the Examples line (P2-Cases mock).
+    intro: "Open an example built from a real past official decision.",
+    examplesNote: (n: number) => `${n} examples · each has a real U.S. Customs decision to compare with`,
+    demosNote: "These show how it works, not how often it is right.",
+    demosMisses: "See where it was wrong →",
+    moreDemos: "More examples, run live",
     moreDemosNote: "Opening one runs it now, so the result may differ from the recorded run.",
-    howPicked: "How the demos were picked",
+    howPicked: "How the examples were picked",
     // A demo's recorded development run (D191), on its card.
     recorded: {
       label: "Recorded test run",

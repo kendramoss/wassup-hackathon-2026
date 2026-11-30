@@ -106,12 +106,13 @@ function Bar({ active, sticky = false, pathname }: BarProps & { pathname: string
         <div data-case-crumb="" className="site-crumb" />
       </div>
       <nav aria-label="Main" className="site-nav">
-        <Link href="/cases" aria-current={cur("cases")}>{copy.nav.cases}</Link>
+        {/* How it works, Accuracy, Cases, then Developers (30 Nov). */}
+        <Link href="/technical/method" aria-current={cur("method")}>{copy.nav.method}</Link>
         <Link href="/technical/accuracy" aria-current={cur("accuracy")}>
           <span className="site-wide">{copy.nav.accuracy}</span>
           <span className="site-narrow">{copy.nav.accuracyShort}</span>
         </Link>
-        <Link href="/technical/method" aria-current={cur("method")}>{copy.nav.method}</Link>
+        <Link href="/cases" aria-current={cur("cases")}>{copy.nav.cases}</Link>
         <div className="site-dd" ref={wrap}>
           <button
             ref={button}

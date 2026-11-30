@@ -146,7 +146,8 @@ test("phones: in-page controls left under 44 px get 44 px below 640 px only", ()
   const accuracy = src("components/op/screens/accuracy-page.tsx");
   assert.match(accuracy, /<ButtonLink href="#misses" onClick=\{openFailures\} className="max-sm:min-h-11">/);
   assert.match(accuracy, /<ButtonLink href="\/technical\/method" variant="ghost" className="max-sm:min-h-11">/);
-  assert.match(src("components/op/screens/cases-home.tsx"), /<ButtonLink href="\/triage" variant="ghost" className="max-sm:min-h-11">/);
+  // Cases (P2-Cases mock): one 44 px rule for its buttons below 640 px.
+  assert.match(src("components/op/screens/cases.css"), /@media \(max-width: 639px\) \{[^@]*\.cs-btn, \.cs-filter button, \.cs-more \{ min-height: 44px; \}/);
   const triage = src("components/op/screens/triage-page.tsx");
   assert.equal((triage.match(/max-sm:min-h-11/g) || []).length, 4);
   const mi = src("app/technical/method/method-inspector.css");

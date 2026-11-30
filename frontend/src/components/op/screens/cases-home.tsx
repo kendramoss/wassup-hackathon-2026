@@ -14,20 +14,25 @@ import { currentOrigin } from "../case-shell";
 import { netText } from "../ops-view";
 import { backtestMatch, movePhrase, type ActualChangeExtras } from "../plan-bits";
 import { ErrorBox, Main } from "../chrome";
-import { Button, ButtonLink, Chip, Country, ScrollX, StatusChip, cx } from "../ui";
+import { Button, Chip, Country, ScrollX, StatusChip, cx } from "../ui";
 import { WorkspacePanel } from "../workspace-panel";
 import { CasesSkeleton } from "../skeletons";
 
 const caseHref = (c: Pick<CaseSummary, "id" | "step">) =>
   `/cases/${encodeURIComponent(c.id)}/${["product", "product", "origin", "plan", "draft"][stepIndex[c.step] ?? 2]}`;
 
-// Cases home (DESIGN.md, locked 16 Oct, option 2): pinned demos as cards,
-// then "Your cases" as a table with a ⋯ menu (Open, Rename, Delete).
+// Cases home, in the business look (P2-Cases mock): a header with the two
+// ways to start, the pinned examples as cards (flag and country, status,
+// the past official decision, the plan), then "Your cases".
+const FIRST = 8;
+type Filter = "all" | "plan" | "review";
 export function CasesHome() {
   const [cases, setCases] = useState<CaseSummary[] | null>(null);
   const [demos, setDemos] = useState<DemoList["demos"]>([]);
   const [error, setError] = useState<unknown>(null);
-  // Signed out on a site that requires sign-in (STRICT_AUTH): the demos
+  const [filter, setFilter] = useState<Filter>("all");
+  const [all, setAll] = useState(false);
+  // Signed out on a site that requires sign-in (STRICT_AUTH): the examples
   // still show and open; only "Your cases" asks to sign in (#888).
   const [signedOut, setSignedOut] = useState(false);
 
@@ -57,6 +62,7 @@ export function CasesHome() {
   // #412: trust the server's demo_id when present (older seeds only expose
   // the display name, so keep that as a fallback rather than hiding cards).
   const pinnedTitles = new Set(pinned.map((c) => c.display_name));
+  const demoOf = (c: CaseSummary) => (c.demo_id ? demos?.find((d) => d.id === c.demo_id) : undefined);
   const unseeded =
     pinned.length > 0
       ? (demos ?? []).filter(
@@ -67,109 +73,167 @@ export function CasesHome() {
             ),
         )
       : [];
+  const filtered = pinned.filter((c) =>
+    filter === "plan" ? Boolean(demoOf(c)?.has_plan) : filter === "review" ? c.triage_route !== "auto" : true,
+  );
+  const shown = all ? filtered : filtered.slice(0, FIRST);
+  const total = pinned.length + unseeded.length;
 
   return (
-    <Main>
-      <div className="flex flex-wrap items-end gap-3">
-        <div>
-          <h1 className="text-[28px] tracking-[-0.05em]">{copy.cases.title}</h1>
-          <p className="duo mt-1 text-dim">Open a demo, or start your own.</p>
-        </div>
-        <div className="ml-auto flex flex-wrap gap-2">
-          <ButtonLink href="/triage" variant="ghost" className="max-sm:min-h-11">
-            Triage a portfolio
-          </ButtonLink>
-        </div>
-      </div>
-
-      {error ? (
-        <div className="mt-6">
-          <ErrorBox error={error} onRetry={load} />
-        </div>
-      ) : null}
-      {cases === null && !error && <CasesSkeleton />}
-
-      {pinned.length > 0 && (
-        <section className="mt-8" aria-labelledby="demos-h">
-          <h2 id="demos-h" className="eyebrow mb-3">
-            {copy.cases.demos}
-          </h2>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {pinned.map((c) => (
-              <DemoCard key={c.id} c={c} demo={c.demo_id ? demos?.find((d) => d.id === c.demo_id) : undefined} />
-            ))}
+    <div className="cases">
+      <Main>
+        <div className="cs-head">
+          <div>
+            <h1>{copy.cases.title}</h1>
+            <p className="cs-sub">{copy.cases.intro}</p>
           </div>
-          <p className="read mt-3 max-w-[90ch] text-[12.5px] text-dim">
-            {copy.cases.demosNote}{" "}
-            <Link href="/technical/accuracy#misses" className="text-ok underline underline-offset-2">
-              {copy.cases.demosMisses}
+          <span className="cs-actions">
+            <Link href="/triage" className="cs-btn ghost">
+              Check many products at once
             </Link>
-          </p>
-          {/* Demos with no pinned case yet (a newer product family, judge
-              journey): offered to load and run, so they are not hidden
-              behind the seeded ones. */}
-          {unseeded.length > 0 && (
-            <div className="mt-6">
-              <h3 className="eyebrow mb-1">{copy.cases.moreDemos}</h3>
-              <p className="read max-w-[90ch] text-[12.5px] text-dim">{copy.cases.moreDemosNote}</p>
-              <details className="mb-3 text-[12.5px] text-dim">
-                <summary className="inline-flex min-h-11 cursor-pointer items-center text-ok sm:min-h-6">{copy.cases.howPicked}</summary>
-                <p className="read max-w-[90ch]">{copy.cases.recorded.selection}</p>
-                <Disagreement />
-              </details>
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                {unseeded.map((d) => (
-                  <LoadDemoCard key={d.id} d={d} />
+            <Link href="/cases/new" className="cs-btn ink">
+              Check a product
+            </Link>
+          </span>
+        </div>
+
+        {error ? (
+          <div className="mt-6">
+            <ErrorBox error={error} onRetry={load} />
+          </div>
+        ) : null}
+        {cases === null && !error && <CasesSkeleton />}
+
+        {pinned.length > 0 && (
+          <section className="cs-sec" aria-labelledby="demos-h">
+            <div className="cs-sec-h">
+              <h2 id="demos-h">{copy.cases.demos}</h2>
+              <span className="cs-fine">{copy.cases.examplesNote(total)}</span>
+              <span className="cs-filter" role="group" aria-label="Show">
+                {(
+                  [
+                    ["all", "All"],
+                    ["plan", "Has a plan"],
+                    ["review", "Needs review"],
+                  ] as const
+                ).map(([k, label]) => (
+                  <button key={k} type="button" aria-pressed={filter === k} onClick={() => setFilter(k)}>
+                    {label}
+                  </button>
                 ))}
-              </div>
+              </span>
             </div>
-          )}
-        </section>
-      )}
-
-      {cases && pinned.length === 0 && demos && demos.length > 0 && (
-        <section className="mt-8" aria-labelledby="load-h">
-          <h2 id="load-h" className="eyebrow mb-3">
-            {copy.cases.demos}
-          </h2>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {demos.map((d) => (
-              <LoadDemoCard key={d.id} d={d} />
-            ))}
-          </div>
-          <p className="read mt-3 max-w-[90ch] text-[12.5px] text-dim">
-            {copy.cases.demosNote}{" "}
-            <Link href="/technical/accuracy#misses" className="text-ok underline underline-offset-2">
-              {copy.cases.demosMisses}
-            </Link>
-          </p>
-        </section>
-      )}
-      {cases && (
-        <section className="mt-12" aria-labelledby="yours-h">
-          <h2 id="yours-h" className="eyebrow mb-3">
-            Your cases {yours.length ? `· ${yours.length}` : ""}
-          </h2>
-          {signedOut ? (
-            <div className="flex flex-wrap items-center gap-3 border border-dashed border-guide bg-sheet px-5 py-4">
-              <SignIn />
-              <p className="duo text-dim">{copy.cases.signedOut}</p>
+            <div className="cs-grid">
+              {shown.map((c) => (
+                <DemoCard key={c.id} c={c} demo={demoOf(c)} />
+              ))}
             </div>
-          ) : yours.length === 0 ? (
-            <p className="duo border border-dashed border-guide bg-sheet px-5 py-4 text-dim">
-              {copy.cases.empty}{" "}
-              <Link href="/cases/new" className="text-ok underline underline-offset-2">
-                {copy.cases.newCase}
-              </Link>
-              {pinned.length > 0 || (demos?.length ?? 0) > 0 ? ", or open a demo above." : null}
+            {filtered.length === 0 && <p className="cs-empty">No examples match.</p>}
+            {filtered.length > FIRST && (
+              <button type="button" className="cs-more" aria-expanded={all} onClick={() => setAll((v) => !v)}>
+                {all ? "Show fewer examples" : `Show all ${filtered.length} examples`}
+              </button>
+            )}
+            <p className="cs-fine">
+              {copy.cases.demosNote}{" "}
+              <Link href="/technical/accuracy#misses">{copy.cases.demosMisses}</Link>
             </p>
-          ) : (
-            <YourCases cases={yours} onChange={(next) => setCases([...pinned, ...next])} />
-          )}
-        </section>
-      )}
-      <WorkspacePanel />
-    </Main>
+            {/* Examples with no pinned case yet (a newer product family, judge
+                journey): offered to load and run, so they are not hidden
+                behind the seeded ones. */}
+            {unseeded.length > 0 && (
+              <div className="mt-4 flex flex-col gap-3">
+                <div className="cs-sec-h">
+                  <h3>{copy.cases.moreDemos}</h3>
+                </div>
+                <p className="cs-fine max-w-[90ch]">{copy.cases.moreDemosNote}</p>
+                <details className="text-[13px] text-dim">
+                  <summary className="inline-flex min-h-11 cursor-pointer items-center text-ok sm:min-h-6">{copy.cases.howPicked}</summary>
+                  <p className="read max-w-[90ch]">{copy.cases.recorded.selection}</p>
+                  <Disagreement />
+                </details>
+                <div className="cs-grid">
+                  {unseeded.map((d) => (
+                    <LoadDemoCard key={d.id} d={d} />
+                  ))}
+                </div>
+              </div>
+            )}
+          </section>
+        )}
+
+        {cases && pinned.length === 0 && demos && demos.length > 0 && (
+          <section className="cs-sec" aria-labelledby="load-h">
+            <div className="cs-sec-h">
+              <h2 id="load-h">{copy.cases.demos}</h2>
+              <span className="cs-fine">{copy.cases.examplesNote(demos.length)}</span>
+            </div>
+            <div className="cs-grid">
+              {demos.map((d) => (
+                <LoadDemoCard key={d.id} d={d} />
+              ))}
+            </div>
+            <p className="cs-fine">
+              {copy.cases.demosNote}{" "}
+              <Link href="/technical/accuracy#misses">{copy.cases.demosMisses}</Link>
+            </p>
+          </section>
+        )}
+        {cases && (
+          <section className="cs-sec" aria-labelledby="yours-h">
+            <div className="cs-sec-h">
+              <h2 id="yours-h">Your cases{yours.length ? ` · ${yours.length}` : ""}</h2>
+            </div>
+            {signedOut ? (
+              <div className="cs-card cs-signin">
+                <SignIn look="business" />
+                <p>{copy.cases.signedOut}</p>
+              </div>
+            ) : yours.length === 0 ? (
+              <div className="cs-card">
+                <p className="cs-empty">
+                  {copy.cases.empty}{" "}
+                  <Link href="/cases/new">Check a product</Link>
+                  {pinned.length > 0 || (demos?.length ?? 0) > 0 ? ", or open an example above." : null}
+                </p>
+              </div>
+            ) : (
+              <YourCases cases={yours} onChange={(next) => setCases([...pinned, ...next])} />
+            )}
+          </section>
+        )}
+        <WorkspacePanel />
+      </Main>
+    </div>
+  );
+}
+
+// "Heat gun, 2022 setup (Kobalt 12.5-amp)": the name, and the line under it.
+export function splitTitle(t: string | null | undefined): { name: string; what?: string } {
+  const s = (t ?? "").trim();
+  const i = s.indexOf(", ");
+  if (i < 0) return { name: s };
+  const what = s.slice(i + 2);
+  return { name: s.slice(0, i), what: what.charAt(0).toUpperCase() + what.slice(1) };
+}
+
+// The answer's status in plain words (P2-Cases mock).
+function RouteChip({ route }: { route: string | null | undefined }) {
+  if (route === "auto") return <span className="cs-chip ok">Answered on its own</span>;
+  if (route === "needs_review") return <span className="cs-chip warn">Needs a broker&apos;s review</span>;
+  if (route === "needs_info") return <span className="cs-chip warn">Needs more facts</span>;
+  return <span className="cs-chip grey">Draft</span>;
+}
+
+function PastDecision({ country, ruling }: { country: string; ruling?: string }) {
+  return (
+    <p className="cs-fine">
+      Past official decision:{" "}
+      <span className="m" style={{ color: "var(--ink)" }}>
+        {country}
+        {ruling ? ` · ${ruling}` : ""}
+      </span>
+    </p>
   );
 }
 
@@ -198,45 +262,34 @@ export function Disagreement() {
   );
 }
 
-// A demo not yet run here (no pinned case): the same card shape as DemoCard,
-// with what CBP held as the headline instead of a prediction.
+// An example not yet run here (no pinned case): the same card shape as
+// DemoCard, with the past official decision as the headline.
 export function LoadDemoCard({ d }: { d: NonNullable<DemoList["demos"]>[number] }) {
-  // cbp_held reads "China (N328954)" or "Thailand (N359371, scenario I)".
-  const held = d.cbp_held ?? "";
-  const cut = held.indexOf(" (");
-  const m = held ? [held, cut < 0 ? held : held.slice(0, cut), cut < 0 ? "" : held.slice(cut + 2).replace(/\)$/, "")] : null;
+  const held = heldOf(d.cbp_held);
+  const title = splitTitle(d.title);
   // Not one big link: the card holds its own link to the committed run, and
-  // a link inside a link is invalid HTML. The title link stretches over the
-  // card (after:inset-0) so the whole card still opens the demo; the run link
-  // sits above it (relative z-10).
+  // a link inside a link is invalid HTML. The title link covers the card
+  // (cs-cover) so the whole card still opens the example; the run link sits
+  // above it (relative z-10).
   return (
-    <article className="relative flex min-w-0 flex-col gap-2.5 rounded-[2px] border border-edge bg-sheet p-4 text-sm shadow-[4px_4px_0_var(--shadow)] hover:bg-white">
-      <span className="flex items-start justify-between gap-2">
-        <Link
-          href={`/cases/new?demo=${encodeURIComponent(d.id ?? "")}`}
-          className="font-medium leading-snug after:absolute after:inset-0 after:rounded-[2px] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-accent"
-        >
-          {d.title}
+    <article className="cs-card">
+      <div>
+        <Link href={`/cases/new?demo=${encodeURIComponent(d.id ?? "")}`} className="cs-title cs-cover">
+          {title.name}
         </Link>
-        <Chip className="shrink-0">Demo</Chip>
-      </span>
-      {m && (
-        <span className="flex flex-col gap-1">
-          <span className="eyebrow">CBP held</span>
-          <span className="text-[26px] leading-none tracking-[-0.05em]">
-            <Country name={m[1]} size={18} />
-          </span>
-          {m[2] && <span className="text-xs text-dim">{m[2]}</span>}
+        {title.what && <p className="cs-what">{title.what}</p>}
+      </div>
+      {held && (
+        <span className="cs-country">
+          <Country name={held.country} size={20} />
         </span>
       )}
-      {d.description && <span className="duo line-clamp-2 text-xs text-dim" title={d.description}>{d.description}</span>}
+      <span className="cs-chip grey whitespace-normal">{d.has_plan ? copy.cases.recorded.planRuns : copy.cases.recorded.unseeded}</span>
+      {held && <PastDecision country={held.country} ruling={held.ruling} />}
       {d.recorded && <RecordedRun r={d.recorded} />}
-      <span className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2 text-xs">
-        <span className="text-ok">Load demo →</span>
-        <Chip tone="ask" className="whitespace-normal">
-          {d.has_plan ? copy.cases.recorded.planRuns : copy.cases.recorded.unseeded}
-        </Chip>
-      </span>
+      <div className="cs-foot">
+        <span style={{ color: "var(--ok)" }}>Open example →</span>
+      </div>
     </article>
   );
 }
@@ -285,8 +338,9 @@ function RecordedRun({ r }: { r: NonNullable<NonNullable<DemoList["demos"]>[numb
   );
 }
 
-// The card's demo entry, when known, gives what CBP held for a demo whose
-// case has no current origin recorded (the dryer latches, judge panel round 3).
+// The card's demo entry, when known, gives the past official decision for a
+// demo whose case has no current origin recorded (the dryer latches, judge
+// panel round 3). It reads "China (N328954)" or "Thailand (N359371, scenario I)".
 const heldOf = (s?: string | null) => {
   const h = (s ?? "").trim();
   const cut = h.indexOf(" (");
@@ -320,59 +374,49 @@ export function DemoCard({ c, demo }: { c: CaseSummary; demo?: NonNullable<DemoL
   const match = backtestMatch(full?.plan?.backtest, { change, product: full?.product, move: best?.move });
   const compared = (full as (CaseResponse & { targets?: { ranked?: unknown[] } }) | null)?.targets?.ranked?.length ?? 0;
   const differs = Boolean(cur?.country && c.predicted_origin && cur.country.toLowerCase() !== c.predicted_origin.toLowerCase());
+  const title = splitTitle(c.display_name);
+  const net = best ? netText(best) : "";
   return (
-    <Link href={caseHref(c)} className="flex flex-col gap-2.5 rounded-[2px] border border-edge bg-sheet p-4 text-sm shadow-[4px_4px_0_var(--shadow)] hover:bg-white">
-      <span className="flex items-start justify-between gap-2">
-        <b className="font-medium leading-snug">{c.display_name}</b>
-        <Chip className="shrink-0">Demo</Chip>
-      </span>
+    <Link href={caseHref(c)} className="cs-card" title={originConfCaption(originConf(c))}>
+      <div>
+        <h3>{title.name}</h3>
+        {title.what && <p className="cs-what">{title.what}</p>}
+      </div>
       <AlertBadge n={c.ruling_alerts} />
-      <span className="text-[26px] leading-none tracking-[-0.05em]">
-        <Country name={c.predicted_origin} size={18} />
+      <span className="cs-country">
+        <Country name={c.predicted_origin} size={20} />
       </span>
-      <span className="flex flex-wrap items-center gap-2" title={originConfCaption(originConf(c))}>
-        <StatusChip route={c.triage_route} />
-      </span>
+      <RouteChip route={c.triage_route} />
       {cur?.country && (
-        <span className="text-xs text-dim">
-          CBP held <Country name={cur.country} />
-          {cur.ruling ? `, ${cur.ruling}` : ""}
-          {differs ? " · UndeLabs differs; plans start from CBP's answer" : ""}
-        </span>
+        <>
+          <PastDecision country={cur.country} ruling={cur.ruling} />
+          {differs && <p className="cs-fine">UndeLabs gives a different answer. Plans start from the official decision.</p>}
+        </>
       )}
-      {/* What the prediction read (D220): the same setup can give two answers
-          from CBP's text and from the parts list. */}
-      {full?.facts_source && (
-        <span className="text-xs text-dim">
-          {full.facts_source === "pasted" ? "Read from CBP's text; plans read the parts list." : "Read from the parts list, not CBP's text."}
-        </span>
-      )}
-      {c.date && <span className="text-xs text-dim">{copy.cases.demoDate(formatDate(c.date))}</span>}
-      <span className="duo mt-auto border-t border-line pt-2 text-xs">
+      <div className="cs-foot">
         {best ? (
           <>
-            <span className="text-ok">✓ Plan:</span> move {movePhrase(best)} to {full?.plan?.target} ·{" "}
+            <b>Plan</b> · Move {movePhrase(best)} to {full?.plan?.target} ·{" "}
             {full?.plan_economics_stale ? (
               copy.stale.title.toLowerCase()
             ) : (
               <>
-                {netText(best)}
-                {best.operations ? "" : "/yr"} {copy.plan.illustrativeShort}
+                {/^[−$]/.test(net) ? `about ${net}${best.operations ? "" : " a year"}` : net}
                 {best.operations ? " · modelled terms only" : ""}
               </>
             )}
-            {match.matches ? <> · matches CBP&apos;s real change</> : null}
+            {match.matches ? " · matches the real change" : ""} <span className="d">(example figures)</span>
           </>
         ) : full?.plan ? (
-          <span className="text-ask">No backed plan found</span>
+          <span className="d">No plan found</span>
         ) : compared > 0 ? (
-          <span className="text-ok">{compared} countries compared</span>
+          <span>{compared} countries compared</span>
         ) : full && !full.product ? (
-          <span className="text-dim">{copy.cases.recorded.originOnly}</span>
+          <span className="d">{copy.cases.recorded.originOnly}</span>
         ) : (
-          <span className="text-dim">No plan search yet</span>
+          <span className="d">No plan yet</span>
         )}
-      </span>
+      </div>
     </Link>
   );
 }
