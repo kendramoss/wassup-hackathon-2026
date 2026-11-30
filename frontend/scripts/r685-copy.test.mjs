@@ -68,7 +68,7 @@ test("the try-it flow and the examples opt in to phone tap targets", () => {
     assert.match(read(`../src/app/${p}/page.tsx`), /<div className="touch44 contents">/, p);
   }
   // Out-of-scope pages are untouched.
-  for (const p of ["cases", "technical/accuracy", "technical/method", "technical/developers"]) {
+  for (const p of ["cases", "technical/accuracy", "technical/method", "technical/developers/quickstart"]) {
     assert.ok(!read(`../src/app/${p}/page.tsx`).includes("touch44"), p);
   }
 });

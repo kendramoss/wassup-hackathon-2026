@@ -12,7 +12,7 @@ test("every code block shares one labelled, wrapping, focusable block", () => {
   assert.match(blocks[0], /aria-label=\{label\}/);
   const css = read("dev.css");
   assert.match(css, /\.dev-code pre \{[^}]*white-space: pre-wrap; overflow-wrap: anywhere;/);
-  for (const p of ["quickstart.tsx", "mcp/setup.tsx", "tools/picker.tsx", "rest/picker.tsx", "page.tsx"]) {
+  for (const p of ["quickstart.tsx", "mcp/setup.tsx", "tools/picker.tsx", "rest/picker.tsx", "quickstart/page.tsx"]) {
     assert.doesNotMatch(read(p), /<pre\b/, p);
   }
 });

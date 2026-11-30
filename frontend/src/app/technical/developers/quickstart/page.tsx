@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { copy } from "@/lib/copy";
-import { OldHashRedirect, QuickRequest } from "./quickstart";
-import { CodeBlock, Legend } from "./dev-ui";
+import { OldHashRedirect, QuickRequest } from "../quickstart";
+import { Crumb, CodeBlock, Legend } from "../dev-ui";
 
 export const metadata: Metadata = { title: "Developers: Quickstart" };
 
@@ -17,11 +17,9 @@ export default function Page() {
     <>
       <OldHashRedirect />
       <div className="dev-head">
-        <p className="dev-eyebrow">Quickstart</p>
-        <h1>Use UndeLabs from your own code</h1>
-        <p className="dev-sub">
-          This page shows you how to check a product from your own software or AI agent, in 3 steps: make an API key, send one request, then read the answer.
-        </p>
+        <Crumb page="Quickstart" />
+        <h1>UndeLabs in your own code</h1>
+        <p className="dev-sub">Create an API key, send one request and get the answer.</p>
       </div>
       <div className="dev-quick">
         <section className="dev-card" aria-labelledby="qs-key">

@@ -222,7 +222,7 @@ export function SettingsPanel() {
         )}
       </ul>
 
-      <Link href="/technical/developers" className="mt-4 inline-block min-h-10 text-sm text-ok underline underline-offset-2">
+      <Link href="/technical/developers/quickstart" className="mt-4 inline-block min-h-10 text-sm text-ok underline underline-offset-2">
         {copy.settings.apiKeys.developers}
       </Link>
     </Panel>

@@ -7,7 +7,7 @@ import { endpointId, restEndpoints, restGroups } from "../src/app/technical/deve
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 const dir = "../src/app/technical/developers/";
-const pages = ["page.tsx", "quickstart.tsx", "mcp/page.tsx", "mcp/setup.tsx", "tools/page.tsx", "tools/picker.tsx", "rest/page.tsx", "rest/picker.tsx", "dev-bar.tsx", "dev-ui.tsx"]
+const pages = ["quickstart/page.tsx", "quickstart.tsx", "mcp/page.tsx", "mcp/setup.tsx", "tools/page.tsx", "tools/picker.tsx", "rest/page.tsx", "rest/picker.tsx", "dev-bar.tsx", "dev-ui.tsx"]
   .map((p) => read(dir + p))
   .join("\n");
 const mcp = read("../../docs/MCP.md");

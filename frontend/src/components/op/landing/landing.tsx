@@ -418,7 +418,7 @@ export function Landing() {
           <a href={L.repo} target="_blank" rel="noreferrer">GitHub</a>
           <a href={`${L.repo}/blob/main/docs/ROADMAP.md`} target="_blank" rel="noreferrer">{L.roadmap}</a>
           <Link href="/technical/method">{copy.method.footer}</Link>
-          <Link href="/technical/developers">{copy.nav.api}</Link>
+          <Link href="/technical/developers/quickstart">{copy.nav.api}</Link>
           <Link href="/privacy">{copy.legal.footer.privacy}</Link>
           <Link href="/terms">{copy.legal.footer.terms}</Link>
         </nav>
