@@ -50,12 +50,12 @@ export function RulingAlertsBanner({ c, setCase, recorded }: { c: CaseResponse; 
         aria-label="Changed rulings"
         className={cx("duo flex flex-col gap-1.5 border p-3 text-[13px]", tone === "attention" ? "border-ask-line bg-ask-wash text-ask" : "border-line bg-sheet text-body")}
       >
-        <p className="eyebrow">{tone === "attention" ? "A ruling this case relies on has changed" : "CBP rulings changed since this case"}</p>
+        <p className="eyebrow">{tone === "attention" ? "A ruling this check relies on has changed" : "CBP rulings changed since this check"}</p>
         {finals.map((a) => (
           <p key={a.ruling} className="max-w-[90ch]">
             Ruling <CbpLink id={a.ruling} /> {roleWords(a.roles)} {changeWords(a, formatDate)}
             {a.bulletin ? ` (${a.bulletin})` : ""}.{" "}
-            {a.before_case ? "That is before this case's date: this answer was saved before UndeLabs stopped citing such rulings. " : ""}
+            {a.before_case ? "That is before this check's date: this answer was saved before UndeLabs stopped citing such rulings. " : ""}
             {a.relevance_note ? <span data-relevance={a.relevance}>{a.relevance_note} </span> : null}
             <b className="font-medium">{recheckWords(a)}</b>
           </p>
@@ -97,7 +97,7 @@ export function RulingAlertsBanner({ c, setCase, recorded }: { c: CaseResponse; 
                 <span id="recheck-recorded">(recorded example: nothing is run here)</span>
               </>
             ) : demo ? (
-              "This demo can't be re-checked; start a new case from the demo to run one."
+              "This example can't be re-checked; start a new check from it to run one."
             ) : (
               <button
                 type="button"

@@ -89,7 +89,7 @@ test("viewer case: Download and Print are disabled with the plain reason, previe
     assert.match(b.props.title, /Your role in this workspace is viewer/);
   }
   assert.match(app.all(), /Printing or downloading records the export, which needs editor access/);
-  assert.match(app.all(), /You can read this case but not change it/, "the shell says why");
+  assert.match(app.all(), /You can read this check but not change it/, "the shell says why");
   await app.button("Download Markdown").props.onClick();
   await app.button("Print the letter").props.onClick();
   assert.equal(app.recordings().length, 0, "even a forced click sends no recording call");
@@ -101,7 +101,7 @@ for (const [name, extra] of [["can_write true", { can_write: true }], ["can_writ
     app.refresh();
     await app.flush();
     for (const label of ["Download Markdown", "Print the letter"]) assert.notEqual(app.button(label).props.disabled, true, label);
-    assert.doesNotMatch(app.all(), /You can read this case but not change it/);
+    assert.doesNotMatch(app.all(), /You can read this check but not change it/);
   });
 }
 

@@ -12,7 +12,7 @@ import { isSigninRequired } from "@/lib/roles";
 // origin step, which opens on "needs more facts", is one click from there.
 export type DemoLinks = { demo: string; tour: string; compare: string };
 export function useDemoLinks(): DemoLinks {
-  const [links, setLinks] = useState<DemoLinks>({ demo: "/cases", tour: "/cases", compare: "/cases" });
+  const [links, setLinks] = useState<DemoLinks>({ demo: "/examples", tour: "/examples", compare: "/cases" });
   useEffect(() => {
     let live = true;
     (async () => {
@@ -35,7 +35,7 @@ export function useDemoLinks(): DemoLinks {
         setLinks({
           demo: heatCase ? `${heatCase}/origin` : fallback,
           tour: heatCase ? `${heatCase}/plan?tour=1` : fallback,
-          compare: cmp ? `/cases/${encodeURIComponent(cmp.id)}/compare` : "/cases",
+          compare: cmp ? `/cases/${encodeURIComponent(cmp.id)}/compare` : "/examples",
         });
       } catch {
         // keep /cases, where the demo cards are

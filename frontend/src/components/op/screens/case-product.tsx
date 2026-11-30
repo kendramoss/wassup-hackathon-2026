@@ -12,7 +12,7 @@ import { PartsByGroup } from "../parts-by-group";
 import { ButtonLink, Fold, Panel, Spinner } from "../ui";
 
 // Step 1 for an existing case: what the engine read. A case is not edited in
-// place; "Start a new case" copies nothing and keeps this one intact.
+// place; "Start a new check" copies nothing and keeps this one intact.
 export function CaseProduct() {
   return (
     <CaseShell tab="product">
@@ -37,7 +37,7 @@ export function CaseProduct() {
             </div>
             <p className="text-[13px] text-dim">
               <Link href={`/cases/new?from=${encodeURIComponent(id)}`} className="inline-flex items-center text-ok underline underline-offset-2">
-                {c.product?.plants?.length ? "Start a new case from this one" : "Add parts and plants on a new case"}
+                {c.product?.plants?.length ? "Start a new check from this one" : "Add parts and plants on a new check"}
               </Link>
             </p>
           </Main>
@@ -84,7 +84,7 @@ function Go({ to }: { to: string }) {
   useEffect(() => router.replace(to), [router, to]);
   return (
     <Main>
-      <Spinner label="Opening the case…" />
+      <Spinner label="Opening the check…" />
     </Main>
   );
 }

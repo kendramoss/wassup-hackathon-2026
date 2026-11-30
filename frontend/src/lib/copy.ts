@@ -13,14 +13,14 @@ export const copy = {
     "Calibrated values come in steps: the map gives one value to each band of stated confidence (every stated confidence under 0.90 becomes 0.60, and 0.98 or more becomes 0.99), so many cases share the same value.",
   name: "UndeLabs",
   tagline: "Predicts the country of origin U.S. Customs would likely assign, citing earlier CBP rulings, and finds production moves that earlier rulings support.",
-  nav: { cases: "Cases", accuracy: "Accuracy", accuracyShort: "Accuracy", method: "Method", api: "For developers" },
+  nav: { cases: "Examples", accuracy: "Accuracy", accuracyShort: "Accuracy", method: "Method", api: "For developers" },
 
   cases: {
-    signedOut: "Sign in to see and save your own cases. The examples above open without signing in.",
-    title: "Cases",
+    signedOut: "Sign in to see and save your own checks. The examples above open without signing in.",
+    title: "Examples",
     // A demo's case date sits just before CBP's later ruling: a backtest.
     demoDate: (d: string) => `Rulings before ${d} only`,
-    empty: "No cases yet. Cases you start show here, and only you see them.",
+    empty: "No checks yet. Checks you start show here, and only you see them.",
     newCase: "+ Check a product",
     recheckAll: "Re-check all",
     demos: "Examples",
@@ -71,7 +71,7 @@ export const copy = {
     tabs: { parts: "Parts and plants", paste: "Paste a description", bom: "Import BOM" },
     name: "Product name",
     family: "Product family",
-    date: "Case date",
+    date: "Check date",
     dateHelp: "Only rulings before this date are read.",
     facts: "What you would tell CBP",
     factsHelp: "Components, where each is made, and the processing in each country, as you would write to CBP.",
@@ -133,7 +133,7 @@ export const copy = {
     },
     keyFactors: "Key factor",
     rulings: "Earlier CBP rulings read",
-    ask: "Ask about this case",
+    ask: "Ask about this check",
     scenarios: "Try scenarios",
   },
 
@@ -183,7 +183,7 @@ export const copy = {
   // Revoked and modified rulings (D320, D400): said beside every ruling link.
   supersession: {
     by: (ruling: string, date: string) => `superseded by ${ruling}, ${date}`,
-    notSupport: "not counted as support for this case",
+    notSupport: "not counted as support for this check",
     proposed: (kind: "revoked" | "modified", ruling: string) => `CBP proposed to ${kind === "revoked" ? "revoke" : "modify"} it in ${ruling}`,
   },
   plan: {
@@ -277,21 +277,21 @@ export const copy = {
         {
           h: "What you enter",
           p: [
-            "The product description, bill of materials, dates and money figures you type or import into a case. UndeLabs stores each case so you can come back to it.",
+            "The product description, bill of materials, dates and money figures you type or import into a check. UndeLabs stores each check so you can come back to it.",
             "Don't enter information you aren't allowed to share with a service provider.",
           ],
         },
         {
           h: "If you sign in with Google",
           p: [
-            "Google sends UndeLabs an ID token with your email address and name. UndeLabs uses them to show who is signed in and to keep your cases in your workspace. It doesn't ask Google for anything else and never sees your Google password.",
+            "Google sends UndeLabs an ID token with your email address and name. UndeLabs uses them to show who is signed in and to keep your checks in your workspace. It doesn't ask Google for anything else and never sees your Google password.",
             "The token sits in an HttpOnly cookie (op_user) until it expires, usually within an hour, or until you sign out.",
           ],
         },
         {
           h: "Cookies",
           p: [
-            "op_visitor: a random ID that keeps your cases separate from other visitors' when you aren't signed in. HttpOnly, kept for one year.",
+            "op_visitor: a random ID that keeps your checks separate from other visitors' when you aren't signed in. HttpOnly, kept for one year.",
             "op_user: the Google ID token described above, only if you sign in.",
             "UndeLabs uses no analytics, advertising or tracking cookies.",
           ],
@@ -299,8 +299,8 @@ export const copy = {
         {
           h: "Where your data goes",
           p: [
-            "The UndeLabs deployment is intended to store cases in Google Cloud Firestore. To predict an origin or search for moves, UndeLabs sends the case's product facts to Gemini on Google Cloud Vertex AI. How Google handles that data is set by Google Cloud's terms for the service, which UndeLabs does not control.",
-            "In the current release, our server logs record the kind of request (the route pattern, such as GET /v1/cases/{id}), its status and how long it took, a request reference, and counts such as model tokens. They are designed not to record your product description, bill of materials, supplier or plant names, costs, questions, answers, case names, email addresses, tokens or API keys. When something fails, the log keeps the kind of failure (for example \"model unavailable\") and a status number, not the text of the error. Model prompts and answers are not written to the logs at any level.",
+            "The UndeLabs deployment is intended to store checks in Google Cloud Firestore. To predict an origin or search for moves, UndeLabs sends the check's product facts to Gemini on Google Cloud Vertex AI. How Google handles that data is set by Google Cloud's terms for the service, which UndeLabs does not control.",
+            "In the current release, our server logs record the kind of request (the route pattern, such as GET /v1/cases/{id}), its status and how long it took, a request reference, and counts such as model tokens. They are designed not to record your product description, bill of materials, supplier or plant names, costs, questions, answers, check names, email addresses, tokens or API keys. When something fails, the log keeps the kind of failure (for example \"model unavailable\") and a status number, not the text of the error. Model prompts and answers are not written to the logs at any level.",
             "The request reference shown in the X-Request-ID header is generated or derived by the server. If you send your own, it is replaced by a one-way hash, so something you put in that header does not appear in our logs. The hash is not anonymisation.",
             "UndeLabs doesn't sell your data or share it with anyone else.",
           ],
@@ -308,9 +308,9 @@ export const copy = {
         {
           h: "Keeping and deleting it",
           p: [
-            "Cases are kept until you delete them, from the Cases page, or until UndeLabs shuts down. Clearing your cookies hides an anonymous visitor's cases from that browser for good.",
+            "Checks are kept until you delete them, from the Examples page, or until UndeLabs shuts down. Clearing your cookies hides an anonymous visitor's checks from that browser for good.",
             "To have your data removed, or to ask what UndeLabs holds about you, email the address below.",
-            "Your case, its history and what you export are stored and shown to you and your workspace as you entered them, with the same accuracy as before. The history keeps the email of the member who made each change and shows it to the people who can see that case, until the case is deleted. History lines written from now on no longer repeat the text of a question or an old case name; lines written earlier are not rewritten. Case history is deleted with its case. Resetting a case clears its chat but not the earlier lines of its history. Cached predictions and precedent-check results are stored separately and are not removed by deleting the case. We do not control copies kept elsewhere, such as any backups or provider-side records.",
+            "Your check, its history and what you export are stored and shown to you and your workspace as you entered them, with the same accuracy as before. The history keeps the email of the member who made each change and shows it to the people who can see that check, until the check is deleted. History lines written from now on no longer repeat the text of a question or an old check name; lines written earlier are not rewritten. Check history is deleted with its check. Resetting a check clears its chat but not the earlier lines of its history. Cached predictions and precedent-check results are stored separately and are not removed by deleting the check. We do not control copies kept elsewhere, such as any backups or provider-side records.",
           ],
         },
       ],
@@ -329,7 +329,7 @@ export const copy = {
         {
           h: "Using UndeLabs",
           p: [
-            "Use UndeLabs for lawful purposes only. Don't try to get round its rate limits, read other people's cases or overload the service.",
+            "Use UndeLabs for lawful purposes only. Don't try to get round its rate limits, read other people's checks or overload the service.",
             "You keep the rights to what you enter. You give UndeLabs permission to store and process it to provide the service, as the privacy policy describes.",
           ],
         },
@@ -380,12 +380,12 @@ export const copy = {
     drag: "Drag to turn",
     schematic: "Schematic from CBP ruling facts, not a manufacturer's drawing",
     fig2: "fig.2 — how it works",
-    fig2Sub: "one case, four sheets · the heat gun",
+    fig2Sub: "one check, four sheets · the heat gun",
     fig2Now: ["Product: every part and where it is made.", "Origin: the country CBP would likely assign.", "Plan: the move that would change it.", "Draft: the ruling request for a broker."],
     // Phones show all four sheets at once, so no single sheet is "now". This
     // is also the caption in the server-rendered HTML, before motion runs.
     fig2NowStatic: "Product → origin → plan → draft, read in order.",
-    fig2Foot: "The line is the heat gun's facts moving through the case",
+    fig2Foot: "The line is the heat gun's facts moving through the check",
     // #516: the full "not blind" caveat lives on the figure's foot line; the
     // fixed-height Plan sheet carries only a short summary of the backtest.
     fig2BacktestNote: "Not a blind test: some moves were added after the change was public.",
@@ -479,9 +479,9 @@ export const copy = {
     signedInAs: "Signed in as",
     // 401 unauthenticated for a visitor with no sign-in (#283, strict mode).
     // A visitor id is not a sign-in, so this says to sign in, not to retry.
-    required: "Sign in to open your cases. The demos stay open without signing in.",
+    required: "Sign in to open your checks. The examples stay open without signing in.",
     requiredLead: "Sign-in required",
-    demosLink: "Open a demo case →",
+    demosLink: "Open an example →",
   },
 
   // Self-service API keys (#788). Settings never shows a secret after it is
@@ -493,7 +493,7 @@ export const copy = {
     apiKeys: {
       menu: "Settings",
       heading: "Your API keys",
-      intro: "Each key gets 200 requests per UTC day and its own rate-limit buckets. Cases a key creates stay with that key. Only you can see or revoke your keys.",
+      intro: "Each key gets 200 requests per UTC day and its own rate-limit buckets. Checks a key creates stay with that key. Only you can see or revoke your keys.",
       unavailable: "Self-service keys are not available on this deployment. Ask the team for an admin-issued key instead.",
       loadFailed: "Your keys could not be loaded. Nothing was changed.",
       retry: "Try again",
@@ -522,9 +522,9 @@ export const copy = {
     keyLink: "Sign in and create your own in Settings",
   },
   access: {
-    viewerRefused: "Your role in this workspace is viewer, so you can read this case but not change it. Ask a workspace admin for editor access.",
+    viewerRefused: "Your role in this workspace is viewer, so you can read this check but not change it. Ask a workspace admin for editor access.",
     recheck: "Check my access again",
-    readOnlyNote: "You can read this case but not change it: your role in this workspace is viewer. You can still preview a letter. Editor access is needed to change it.",
+    readOnlyNote: "You can read this check but not change it: your role in this workspace is viewer. You can still preview a letter. Editor access is needed to change it.",
   },
 
   // Broker-review framing (#278): one short note beside the result on the
@@ -551,7 +551,7 @@ export const copy = {
     originScope: "U.S. origin only. Not for trade-agreement claims, certificates of origin or non-U.S. rules.",
     outOfScope: "This looks like a case this tool does not decide. A licensed customs broker should review it.",
     part102: "Marking origin under the Part 102 rules. This is not USMCA qualification or regional value content.",
-    planScope: "Plans use the general origin test, except on Part 102 cases: there the Part 102 engine predicts each move and the 19 CFR 102.20 rule check orders the shown plans within each tier. Plans do not apply textile or pharmaceutical rules. Only products in a family with a plan template (28 families, listed in the family picker) are planned.",
+    planScope: "Plans use the general origin test, except on Part 102 checks: there the Part 102 engine predicts each move and the 19 CFR 102.20 rule check orders the shown plans within each tier. Plans do not apply textile or pharmaceutical rules. Only products in a family with a plan template (28 families, listed in the family picker) are planned.",
     draftNote: "A draft ruling request for a broker to complete and file. It asks CBP a question; it is not a determination.",
     part177Label: "Ruling request letter (19 CFR Part 177)",
     part177Help: "Part 177 is how to ask CBP for a ruling. It is not an origin rule.",
@@ -559,20 +559,20 @@ export const copy = {
     // Accuracy page, "What we don't claim" (listed unsupported in docs/scope-and-jurisdiction.md section 6).
     notCovered: "Outside scope: EU Binding Origin Information, USMCA regional value content and preferential claims, certificates of origin, duty drawback, and antidumping and countervailing duty. Section 232 duties are not included in cost figures.",
     // D680-D682: the market check reads the text, but misses about one in four.
-    noDetector: "Pick the market when you start a case. The text check misses some.",
+    noDetector: "Pick the market when you start a check. The text check misses some.",
   },
 
   // The market a case is for (D680).
   market: {
     label: "Market",
     unsupported: (name: string) => `Origin rules for ${name} aren't supported yet.`,
-    unsupportedNext: "No answer yet. Entering the U.S.? Start a U.S. case.",
-    startUS: "Start a U.S. case →",
+    unsupportedNext: "No answer yet. Entering the U.S.? Start a U.S. check.",
+    startUS: "Start a U.S. check →",
     // What each market offers today, beside the picker (#733). Japan's line
     // follows the API's supported flag; it promises no accuracy.
     summary: ["U.S.: live", "Canada: rules check", "EU, UK: rules check, listed goods", "South Korea, Australia: RCEP check", "Mexico: rules check", "Japan: trade preference"],
     // A case whose text names Northern Ireland (D767).
-    northernIreland: "Northern Ireland: EU or UK rules can apply. Pick the market for a new case.",
+    northernIreland: "Northern Ireland: EU or UK rules can apply. Pick the market for a new check.",
     // In the case tabs, where Plan and Draft would be, on a non-U.S. case (#678).
     followUpsUSOnly: "Plans and drafts: U.S. only for now",
   },
@@ -637,7 +637,7 @@ export const copy = {
     plantsLink: "Add plants",
     goodCode: (reason: string) => `not run: ${reason.trim().replace(/[.]$/, "") || "the product's code does not pick one rule"}.`,
     goodCodeLink: "Edit the product code",
-    informational: "This case is decided under substantial transformation; the Part 102 check is for comparison only.",
+    informational: "This product is decided under substantial transformation; the Part 102 check is for comparison only.",
     note: "Checked by code from the HTS codes given. It does not change the answer above or what is auto-accepted. Not a ruling.",
     parts: "Each part",
     domestic: "same country",
@@ -760,7 +760,7 @@ export const copy = {
     person: "Needs a person",
     yours: "Your answers",
     yoursMeta: (n: number, date: string) => `${n} · you supplied · ${date}`,
-    yoursNote: "Kept beside the case. The product is unchanged.",
+    yoursNote: "Kept beside the check. The product is unchanged.",
     clear: "Clear answers",
     stale: "Some answers no longer fit the parts list; they were not used.",
     staleAll: "Your answers were from before the parts list changed. Answer again.",
@@ -788,7 +788,7 @@ export const copy = {
     complete: "All answered.",
     yours: "Your answers",
     yoursMeta: (n: number, date: string) => `${n} · you supplied · ${date}`,
-    yoursNote: "Kept beside the case. The product and facts are unchanged.",
+    yoursNote: "Kept beside the check. The product and facts are unchanged.",
     clear: "Clear answers",
     stale: "Your answers were from before the parts list changed. Answer again.",
     dropped: "Some answers no longer fit this product; they were not used.",
@@ -820,7 +820,7 @@ export const copy = {
     review: "Needs review",
     supplied: "Uses your answers",
     answer: "Answer",
-    caseFacts: "Case facts",
+    caseFacts: "The facts you gave",
     caseFactsNote: "As stored. Your answers to a check are kept apart.",
     link: "All checks for this product",
   },
@@ -829,15 +829,15 @@ export const copy = {
   // and each row of the moves table. Display only.
   planRule: {
     explain:
-      "The 19 CFR 102.20 tariff-shift check of the product as it would be after this move, from the HTS codes on the parts list. It never changes the precedent check or which plans are shown. On a Part 102 case it orders the shown plans within each tier; otherwise it is display only. Not a ruling.",
+      "The 19 CFR 102.20 tariff-shift check of the product as it would be after this move, from the HTS codes on the parts list. It never changes the precedent check or which plans are shown. On a Part 102 check it orders the shown plans within each tier; otherwise it is display only. Not a ruling.",
     caption: (part102: boolean) =>
       part102
-        ? "Each move also shows the 19 CFR 102.20 rule check of the product after the move. This case is decided under Part 102, so within each tier the moves the rule supports come first and the moves it gives to another country come last, flagged. It does not change which plans are shown."
-        : "Each move also shows the 19 CFR 102.20 rule check, for comparison: this case is decided under substantial transformation. Display only: it does not change which plans are shown or their order.",
+        ? "Each move also shows the 19 CFR 102.20 rule check of the product after the move. This check is decided under Part 102, so within each tier the moves the rule supports come first and the moves it gives to another country come last, flagged. It does not change which plans are shown."
+        : "Each move also shows the 19 CFR 102.20 rule check, for comparison: this check is decided under substantial transformation. Display only: it does not change which plans are shown or their order.",
     // Country comparison (D500): the best move's check, and how it ranks.
     compareCaption: "Part 102: moves the 102.20 rule supports rank first",
     compareHow:
-      "On a Part 102 case each country's best move is also checked against the 19 CFR 102.20 tariff-shift rule: within a tier, a move the rule supports ranks above one it cannot decide, and one it gives to another country ranks last, flagged for a broker. On a substantial-transformation case the check is shown for comparison only.",
+      "On a Part 102 check each country's best move is also checked against the 19 CFR 102.20 tariff-shift rule: within a tier, a move the rule supports ranks above one it cannot decide, and one it gives to another country ranks last, flagged for a broker. On a substantial-transformation check the check is shown for comparison only.",
   },
 
   // /examples/rule-check: a recorded, read-only example of the per-part codes
@@ -900,7 +900,7 @@ export const copy = {
     engine: (c: string) => `Origin model after the move: ${c}.`,
     why: "Why the two disagree",
     whyBody: "Every move leaves final assembly in China, so the rule gives China. The precedent check found rulings where the steel tool body decides origin, so it backs machining it in Vietnam. A broker should settle that before work moves.",
-    honest: "One search, picked because it is the only committed one where the two checks disagree (2 of 23 decided moves with a precedent check, D442). These cases are decided under substantial transformation, so 102.20 is shown for comparison here, not as the test. Neither flagged move cleared the 0.92 bar. Part 102 plan searches, where 102.20 is the test, are scored apart: three on development rulings (D502).",
+    honest: "One search, picked because it is the only committed one where the two checks disagree (2 of 23 decided moves with a precedent check, D442). These checks are decided under substantial transformation, so 102.20 is shown for comparison here, not as the test. Neither flagged move cleared the 0.92 bar. Part 102 plan searches, where 102.20 is the test, are scored apart: three on development rulings (D502).",
     source: "Rebuilt from committed files, no model call:",
   },
 
@@ -963,29 +963,29 @@ export const copy = {
   revocationExample: {
     title: "A ruling the answer cited was later changed",
     eyebrow: "Recorded example",
-    lede: "When CBP later changes a ruling a saved answer cited, the case shows this box. It is recorded: nothing here calls a model, saves or re-checks anything.",
+    lede: "When CBP later changes a ruling a saved answer cited, the check shows this box. It is recorded: nothing here calls a model, saves or re-checks anything.",
     details: "Details",
-    detailsBody: "No demo case relies on a ruling CBP later changed. This is one committed development answer whose cited ruling CBP modified after the case date.",
+    detailsBody: "No example relies on a ruling CBP later changed. This is one committed development answer whose cited ruling CBP modified after the check date.",
     answer: "The saved answer",
-    caseDate: "Case date",
+    caseDate: "Check date",
     predicted: "Predicted origin",
     cited: "Rulings it cited",
-    box: "The box on the case",
-    boxNote: (asOf: string) => `As a saved case would show it, as of ${asOf}.`,
+    box: "The box on the check",
+    boxNote: (asOf: string) => `As a saved check would show it, as of ${asOf}.`,
     words: "CBP's words",
     boxDetail:
       "Worked out by the same rule as the API from the committed revocation map. It compares the origin the cited ruling held before the change, and the one the changing ruling holds, with the answer (D531). When a holding is not in the labels, it says so.",
     change: "What CBP changed",
     holding: "Origin held:",
     published: "Published in",
-    listBadge: "On the cases list, under the case name:",
+    listBadge: "On the list, under the name:",
     recheck: "What a re-check does",
     recheckBody: [
       "Predicts again with rulings up to today. A revoked or modified ruling is not cited.",
       "The saved answer is never changed. The origin step shows whether the new answer differs.",
       "Same limits as any prediction. A pinned demo cannot be re-checked.",
     ],
-    honest: "One answer, picked because it is the only committed one that shows the box for a change after its case date (2 development runs of N356467, D490). The map knows the corpus letters and 28 fetched Customs Bulletins, so an alert can be missing. Nobody is notified by email or push; the box shows when the case is opened.",
+    honest: "One answer, picked because it is the only committed one that shows the box for a change after its check date (2 development runs of N356467, D490). The map knows the corpus letters and 28 fetched Customs Bulletins, so an alert can be missing. Nobody is notified by email or push; the box shows when the check is opened.",
     source: "Rebuilt from committed files, no model call:",
   },
 

@@ -57,7 +57,7 @@ for (const [vp, viewport] of Object.entries(viewports)) {
     }
     if (path.endsWith("/origin")) states.push(["history drawer", async () => page.getByRole("button", { name: /^History/ }).first().click()]);
     if (path.endsWith("/plan")) states.push(["money drawer", async () => page.getByRole("button", { name: "Edit" }).first().click()]);
-    if (path === "/cases") states.push(["row menu", async () => page.getByRole("button", { name: /^Actions for/ }).first().click()]);
+    if (path === "/examples") states.push(["row menu", async () => page.getByRole("button", { name: /^Actions for/ }).first().click()]);
     for (const [state, open] of states) {
       await page.goto(base + path, { waitUntil: "networkidle" });
       await page.waitForTimeout(250);

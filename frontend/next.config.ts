@@ -62,7 +62,9 @@ const nextConfig: NextConfig = {
       { source: "/developers", destination: "/technical/developers/quickstart", permanent: false },
       // Quickstart has its own address (30 Nov); the Developers root opens it.
       { source: "/technical/developers", destination: "/technical/developers/quickstart", permanent: false },
-      { source: "/examples/:path*", destination: "/technical/examples/:path*", permanent: false },
+      // /examples itself is the examples list (30 Nov); its sub-pages still go to /technical/examples.
+      { source: "/examples/:path+", destination: "/technical/examples/:path+", permanent: false },
+      { source: "/cases", destination: "/examples", permanent: false },
     ];
   },
   async headers() {

@@ -3,7 +3,7 @@ import { AppBar } from "@/components/op/chrome";
 import { CasesHome } from "@/components/op/screens/cases-home";
 import "@/components/op/screens/cases.css";
 
-export const metadata: Metadata = { title: "Cases" };
+export const metadata: Metadata = { title: "Examples" };
 
 export default function Page() {
   return (

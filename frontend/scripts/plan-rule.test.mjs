@@ -41,7 +41,7 @@ test("no check, nothing shown", () => {
 });
 
 test("the caption says when the check is for comparison only", () => {
-  assert.match(planRuleCaption({ baseline: { rule_check: shifts }, plans: [], rejected: [] }), /for comparison: this case is decided under substantial transformation/);
+  assert.match(planRuleCaption({ baseline: { rule_check: shifts }, plans: [], rejected: [] }), /for comparison: this check is decided under substantial transformation/);
   assert.doesNotMatch(planRuleCaption({ plans: [{ rule_check: { ...shifts, applies: "part102" } }] }), /for comparison/);
 });
 

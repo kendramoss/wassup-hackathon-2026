@@ -284,7 +284,7 @@ export const isDailyLimit = (e: unknown): boolean => e instanceof ApiError && da
 
 // A long JSON call (compare, triage) cut by the hosting's request timeout: the
 // answer is a non-JSON 504, but the run may still finish and be saved.
-export const TIMEOUT_MESSAGE = "This is taking longer than the page can wait. The run may still finish: check Saved cases.";
+export const TIMEOUT_MESSAGE = "This is taking longer than the page can wait. The run may still finish: look in your saved checks.";
 
 async function readError(res: Response): Promise<ApiError> {
   let body: Partial<Omit<ApiErrorBody, "code">> & { code?: string; error?: string; details?: { retry_after_s?: number } } = {};

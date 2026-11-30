@@ -206,7 +206,7 @@ export function AskDrawer({ c, onClose, onChat }: { c: CaseResponse; onClose: ()
         <div ref={log} className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-5 py-4">
           {turns.length === 0 && !pending && (
             <p className="duo text-[13px] text-dim">
-              Ask why the engine landed where it did, or try a change (&ldquo;what if …&rdquo;). The agent reads this case and earlier CBP rulings dated before{" "}
+              Ask why the engine landed where it did, or try a change (&ldquo;what if …&rdquo;). The agent reads this check and earlier CBP rulings dated before{" "}
               {formatDate(c.date)}; a what-if re-runs the origin engine on the changed facts.
             </p>
           )}
@@ -266,7 +266,7 @@ export function AskDrawer({ c, onClose, onChat }: { c: CaseResponse; onClose: ()
             aria-label="Your question"
             maxLength={2000}
             className="min-w-0 flex-1 rounded-[2px] border border-line bg-white px-3 py-2 text-[13px] placeholder:text-faint disabled:bg-paper"
-            placeholder={pending ? "Wait for the answer…" : "Ask about this case, or “what if …”"}
+            placeholder={pending ? "Wait for the answer…" : "Ask about this check, or “what if …”"}
             value={question}
             disabled={Boolean(pending) || readOnly}
             title={readOnly ? VIEWER_REASON : undefined}
@@ -327,7 +327,7 @@ function Q({ children }: { children: ReactNode }) {
 function stepWords(s: Step): string {
   switch (s.tool) {
     case "get_case":
-      return "Read the case";
+      return "Read the check";
     case "search_rulings":
       return `Searched earlier rulings for “${s.arg ?? ""}”`;
     case "read_ruling":

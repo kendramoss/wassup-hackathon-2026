@@ -155,7 +155,7 @@ test("compare 403 on an enabled control: honest message, one attempt, case re-re
   assert.equal(app.calls.filter((x) => x.u.endsWith("/compare-targets")).length, 1, "no retry loop");
   assert.ok(gets() > before, "the case was re-read");
   assert.equal(app.btn("Compare these countries").props.disabled, true);
-  assert.match(app.all().map((e) => textOf(e.props?.children)).join(" "), /You can read this case but not change it/);
+  assert.match(app.all().map((e) => textOf(e.props?.children)).join(" "), /You can read this check but not change it/);
 });
 
 test("scenarios 403 on an enabled control is shown, not retried", async () => {
@@ -185,7 +185,7 @@ for (const [name, extra, gated] of STATES) {
     const input = app.find((e) => e.type === "input" && e.props.type === "file")[0];
     input.props.onChange({ target: { files: [new File(["x"], "b.csv")] } });
     app.refresh();
-    const b = app.btn("Compare with this case");
+    const b = app.btn("Compare with this check");
     assert.ok(b, name);
     assert.equal(Boolean(b.props.disabled), gated, name);
     assert.equal(REASON.test(b.props.title ?? ""), gated, name);
@@ -203,7 +203,7 @@ for (const [name, extra, gated] of STATES) {
     app.refresh();
     app.find((e) => e.type === "button" && e.props["aria-expanded"] !== undefined)[0].props.onClick();
     app.refresh();
-    for (const label of ["Rename", "Delete case"]) {
+    for (const label of ["Rename", "Delete check"]) {
       const b = app.find((e) => e.props?.role === "menuitem" && textOf(e.props.children).includes(label))[0];
       assert.ok(b, `${name}: ${label}`);
       assert.equal(Boolean(b.props.disabled), gated, `${name}: ${label}`);

@@ -396,7 +396,7 @@ function DemoWatchNote({ c }: { c: CaseResponse }) {
   const ex = c.exclude_rulings ?? [];
   return (
     <p className="duo text-[13px] text-dim">
-      The ruling watch re-checks a case with rulings published after its date. This demo leaves out {ex.length ? <>{ex.map((r, i) => (
+      The ruling watch re-checks a check with rulings published after its date. This demo leaves out {ex.length ? <>{ex.map((r, i) => (
         <span key={r}>
           {i > 0 ? (i === ex.length - 1 ? " and " : ", ") : ""}
           <RulingLink id={r} />
@@ -479,7 +479,7 @@ function RulingsSummary({ c }: { c: CaseResponse }) {
 
 // Earlier rulings disagree (locked 16 Oct, p-res-conflict.html): the two
 // rulings as halves. The one named by conflict.leans is tinted blue with
-// "this case follows" only when CBP's holding there is the origin this case
+// "this check follows" only when CBP's holding there is the origin this case
 // predicts; otherwise the model's lean and its answer disagree, so the half
 // gets a neutral "closest earlier ruling" and no tint (D180). An amber
 // ("look again") panel above the questions, as framed.

@@ -386,7 +386,7 @@ export function BusinessGun3D({ after, showLabels = true, compact = false, apart
       const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       // Chapter 1 sways about 35 degrees each way instead of turning all the
       // way round, so parts never swap sides and their labels stay put. A
-      // drag hands the gun to the visitor and the sway stops.
+      // drag hands the gun to the visitor and the sway stops; a click does not.
       let sway = swayOn && !still;
       ctl.autoRotate = !!solo && !still;
       ctl.autoRotateSpeed = 3; // a part turns all the way round in about 20 s
@@ -395,7 +395,14 @@ export function BusinessGun3D({ after, showLabels = true, compact = false, apart
       const io = new IntersectionObserver(([e]) => { onScreen = e.isIntersecting; });
       io.observe(el);
       const base = new THREE.Vector3();
-      el.addEventListener("pointerdown", () => { sway = false; }, { once: true });
+      // Only a drag stops the sway; a click (which switches the gun) keeps it
+      // swaying (30 Nov: two clicks used to leave it still).
+      let press: [number, number] | null = null;
+      el.addEventListener("pointerdown", (e) => { press = [e.clientX, e.clientY]; });
+      el.addEventListener("pointermove", (e) => {
+        if (press && Math.hypot(e.clientX - press[0], e.clientY - press[1]) >= 5) sway = false;
+      });
+      el.addEventListener("pointerup", () => { press = null; });
       const LOOP = 9000;
       const ease = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
       const t0 = performance.now();

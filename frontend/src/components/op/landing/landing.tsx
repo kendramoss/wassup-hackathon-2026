@@ -398,7 +398,7 @@ export function Landing() {
                     <span>{copy.name} · test sheet 01</span>
                     <span className="endcta" data-k="endcta">
                       <Link href="/technical/accuracy">{L.more}</Link>
-                      <ButtonLink href="/cases">{L.cta}</ButtonLink>
+                      <ButtonLink href="/examples">{L.cta}</ButtonLink>
                     </span>
                   </div>
                 </section>

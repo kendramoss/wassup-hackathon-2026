@@ -23,7 +23,7 @@ const draftPath = `/cases/${reflowId}/draft`;
 const newCasePath = "/cases/new";
 const paths = args.filter((a) => a.startsWith("/"));
 if (paths.length === 0) {
-  paths.push("/", "/technical", "/cases", "/technical/accuracy", "/triage", newCasePath, draftPath, "/technical/examples/rule-check");
+  paths.push("/", "/technical", "/examples", "/technical/accuracy", "/triage", newCasePath, draftPath, "/technical/examples/rule-check");
   // #596: the judge-tour entry to that example has a query string; checking
   // it by default also covers the file-safe screenshot slug on Windows.
   paths.push("/technical/examples/rule-check?tour=1&from=case_878d76540b91");
@@ -55,7 +55,7 @@ const problems = [];
 // demos are pinned, the same stale sentence would still ship.
 const casesCopy = await readFile(new URL("../src/lib/copy.ts", import.meta.url), "utf8");
 if (!casesCopy.includes("ten family demos were picked by family")) {
-  problems.push({ page: "/cases", copy: "selection copy says four family demos, not ten" });
+  problems.push({ page: "/examples", copy: "selection copy says four family demos, not ten" });
 }
 for (const family of [
   "paper and tissue products",
@@ -65,7 +65,7 @@ for (const family of [
   "toys and build kits",
   "heat pumps and heaters",
 ]) {
-  if (!casesCopy.includes(family)) problems.push({ page: "/cases", copy: `selection copy omits ${family}` });
+  if (!casesCopy.includes(family)) problems.push({ page: "/examples", copy: `selection copy omits ${family}` });
 }
 
 for (const scheme of ["light", "dark"]) {

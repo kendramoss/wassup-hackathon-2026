@@ -153,8 +153,8 @@ function GeminiTerminal() {
 }
 
 export function JudgePersonas({
-  demoHref = "/cases",
-  compareHref = "/cases",
+  demoHref = "/examples",
+  compareHref = "/examples",
 }: {
   demoHref?: string;
   compareHref?: string;

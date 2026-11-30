@@ -36,7 +36,7 @@ export function HistoryDrawer({ c, onClose }: { c: CaseResponse; onClose: () => 
   const ms = events.reduce((s, e) => s + (e.latency_ms ?? 0), 0);
   return (
     <Drawer
-      label="Case history"
+      label="Check history"
       onClose={onClose}
       width={520}
       header={
@@ -47,7 +47,7 @@ export function HistoryDrawer({ c, onClose }: { c: CaseResponse; onClose: () => 
       }
       footer={
         <p className="border-t border-dashed border-guide px-5 py-3 font-mono text-xs text-dim">
-          Case total · ${cost.toFixed(3)} · {(ms / 1000).toFixed(1)} s of model time
+          Check total · ${cost.toFixed(3)} · {(ms / 1000).toFixed(1)} s of model time
         </p>
       }
     >

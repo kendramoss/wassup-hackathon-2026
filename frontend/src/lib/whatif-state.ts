@@ -78,7 +78,7 @@ export function whatIfView(w: WhatIfFields): WhatIfView {
   const headline = route === "needs_info" ? "Needs more facts" : "Needs review";
   let note = reason ? reason + "." : "";
   if (!known) note = (note + " The regime behind this answer was not recorded or is not confirmed.").trim();
-  else if (!scopeOk) note = (note + " The legal regime for this case is not confirmed.").trim();
+  else if (!scopeOk) note = (note + " The legal regime for this check is not confirmed.").trim();
   else if (!route) note = (note + " No review route was recorded for this answer.").trim();
   return { kind: "review", showRuler: false, regimeLabel, headline, note, originLabel: "", scenarioWarning: SCENARIO_WARNING };
 }

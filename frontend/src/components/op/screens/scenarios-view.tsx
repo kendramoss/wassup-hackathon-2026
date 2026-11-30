@@ -119,7 +119,7 @@ export function Scenarios({ id, c, setCase }: CaseCtx) {
             <p className="eyebrow">Optional</p>
             <h1 className="mt-1 text-xl tracking-[-0.04em]">Scenarios side by side</h1>
             <p className="duo mt-1 max-w-[80ch] text-sm text-dim">
-              Try your own moves. The case&apos;s answer doesn&apos;t change.
+              Try your own moves. The check&apos;s answer doesn&apos;t change.
             </p>
           </div>
           {!editing && (
@@ -234,7 +234,7 @@ function MoneyStrip({ c, onEdit, locked }: { c: CaseResponse; onEdit?: () => voi
           {c.economics ? "Edit inputs" : "+ Add money inputs"}
         </button>
       ) : (
-        <span className="ml-auto text-xs text-dim" title="Start a new case to change them">demo inputs</span>
+        <span className="ml-auto text-xs text-dim" title="Start a new check to change them">demo inputs</span>
       )}
     </div>
   );
