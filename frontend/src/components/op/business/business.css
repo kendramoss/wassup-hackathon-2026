@@ -336,7 +336,7 @@
 /* As placed on the free-layout canvas: the model box spans most of the
    chapter and sits behind the text and the buttons. */
 #ch1 .biz-text { position: relative; z-index: 2; }
-#ch1 .biz-visual { grid-column: 2; align-self: center; position: relative; z-index: 1; top: 32px; height: calc(100vh - 67px - 128px - 48px); min-height: 360px; }
+#ch1 .biz-visual { grid-column: 2; align-self: center; position: relative; z-index: 1; height: calc(100vh - 67px - 128px - 48px); min-height: 360px; }
 #ch1 .biz-gun3d { aspect-ratio: auto; width: 100%; height: 100%; max-height: none; }
 
 /* Side panel accuracy: an accordion, "Accuracy 96% >"; the % grows when open */
@@ -532,8 +532,6 @@
 .biz-request dd { margin: 0; }
 .biz-request-sign { margin: 16px 0 14px; padding-top: 12px; border-top: 1px dashed var(--line); font-size: 11px; color: var(--dim); }
 .biz-request-sign span { color: var(--ink); }
-/* One Next for the whole story: pinned bottom right, outside the chapters */
-.biz-next-sticky { position: absolute; z-index: 4; right: 64px; bottom: 14px; height: 28px; padding: 0 10px; font-size: 12px; gap: 4px; }
 .biz-ch .biz-actions { right: 140px; }
 /* Chapter 3: the heat gun grows into the room it has (more when the side
    panel is closed), never taller than the screen allows */
@@ -545,7 +543,6 @@
 /* Chapter 5: the decision cards grow a little when the side panel closes,
    on the panel's curve, and shrink back when it opens */
 .biz-decisions { transform-origin: 50% 40%; transition: transform 600ms cubic-bezier(0.65, 0, 0.35, 1); }
-.side-closed .biz-decisions { transform: scale(1.18); }
 @media (prefers-reduced-motion: reduce) { .biz-decisions { transition: none; } }
 
 /* Chapter 6 (canvas 6O): what each team gets, on a solid panel */
@@ -608,7 +605,6 @@
 /* Chapter 2 (motion A): the parts keep their open-panel size and grow as one
    picture when the panel closes, like chapter 5, instead of reflowing. */
 .biz-split { width: min(100%, 860px, calc(80vw - 630px)); transform-origin: 50% 50%; transition: transform 600ms cubic-bezier(0.65, 0, 0.35, 1); }
-.side-closed .biz-split { transform: scale(1.18); }
 @media (prefers-reduced-motion: reduce) { .biz-split { transition: none; } }
 
 /* No side panel (30 Nov): the chapter numbers show from the start. */
@@ -622,3 +618,70 @@
 .biz-skel-page .sk-visual { height: min(520px, 70vh); border-radius: 16px; }
 @keyframes biz-skel-pulse { from { opacity: 1; } to { opacity: 0.55; } }
 @media (prefers-reduced-motion: reduce) { .biz-skel-page .sk { animation: none; } }
+
+/* Chapter 2: each part tile shows the part itself in 3D, turning. */
+.biz-part3d-stage { position: relative; flex: 1; min-height: 0; }
+.biz-part3d-stage .biz-gun3d { position: absolute; inset: 0; }
+.biz-gun3d.solo .biz-gun3d-skel { display: none; }
+
+/* Chapter 4: the headline % for the country shown is highlighted, and the
+   right side switches between made in China and made in Thailand. */
+.biz-pct { border-radius: 6px; padding: 0 4px; transition: background-color 300ms ease, color 300ms ease; }
+.biz-pct.cn.on { background: #fbe7e5; color: var(--fail); }
+.biz-pct.th.on { background: #e2eafa; color: var(--ok); }
+.biz-madein { display: flex; gap: 16px; align-items: center; margin-bottom: 14px; }
+.biz-madein-switch { display: inline-flex; gap: 4px; padding: 3px; border-radius: 10px; background: rgba(19, 33, 58, 0.05); justify-self: start; }
+.biz-madein-switch button { height: 30px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; font: inherit; font-size: 13px; color: var(--dim); cursor: pointer; transition: background-color 300ms ease, color 300ms ease; }
+.biz-madein-switch button.cn[aria-pressed="true"] { background: #ffffff; color: var(--fail); box-shadow: 0 1px 2px rgba(19, 33, 58, 0.08); }
+.biz-madein-switch button.th[aria-pressed="true"] { background: #ffffff; color: var(--ok); box-shadow: 0 1px 2px rgba(19, 33, 58, 0.08); }
+.biz-madein .biz-stamp-th { justify-self: start; }
+.biz-taxcard .biz-taxgrid > * { transition: opacity 300ms ease; }
+.biz-taxcard.show-cn .biz-taxgrid > :nth-child(3n) { opacity: 0.4; }
+.biz-taxcard.show-th .biz-taxgrid > :nth-child(3n + 2):not(.k) { opacity: 0.4; }
+
+/* Chapter 5: the cards float a little, out of step. */
+@keyframes biz-float { 0%, 100% { translate: 0 0; } 50% { translate: 0 -6px; } }
+.biz-dec { animation: biz-float 4.5s ease-in-out infinite; }
+.biz-dec.back { animation-delay: -2.2s; }
+@media (prefers-reduced-motion: reduce) { .biz-dec { animation: none; } .biz-pct, .biz-madein-switch button { transition: none; } }
+.biz-part3d-stage { overflow: hidden; }
+.biz-part3d figcaption { position: relative; z-index: 1; }
+.biz-part3d-stage .biz-gun3d { aspect-ratio: auto; max-height: none; width: 100%; height: 100%; }
+
+/* Every chapter is exactly one screen tall, so one scroll, arrow key or
+   Page Down lands the next chapter in the middle with no extra scroll */
+@media (min-width: 1024px) {
+  .biz-ch { height: 100%; min-height: 0; padding-top: 40px; padding-bottom: 40px; overflow: hidden; }
+  /* Chapter 3 as a grid, not fixed positions, so it stays centred and fits
+     at any window size or zoom: text and part list left, heat gun right */
+  #ch3 { display: grid; grid-template-columns: clamp(448px, 34vw, 560px) minmax(0, 1fr); grid-template-rows: auto auto; column-gap: 48px; row-gap: 28px; align-content: center; padding: 40px 64px 40px var(--pad-l); }
+  #ch3 > .biz-text { position: static; grid-column: 1; grid-row: 1; width: auto; align-self: end; }
+  #ch3 > .biz-text h2 { font-size: clamp(34px, 3.2vw, 46px); }
+  #ch3 .biz-move { position: static; grid-column: 1; grid-row: 2; align-self: start; }
+  #ch3 .biz-after { position: static; grid-column: 2; grid-row: 1 / span 2; align-self: center; justify-self: center; width: 100%; max-width: 900px; }
+  #ch3 .biz-after .biz-gun3d { max-height: calc(100dvh - 67px - 80px - 96px); }
+  /* Chapter 2: the part tiles fill the same box as the chapter 1 heat gun
+     (the right column, the screen height less 243px), at any size */
+  #ch2 .biz-split { --vis-h: calc(100vh - 67px - 176px); width: 100%; max-width: none; height: var(--vis-h); transform: none; }
+  #ch2 .biz-split > section { display: flex; flex-direction: column; min-height: 0; }
+  #ch2 .biz-split-grid { flex: 1; min-height: 0; grid-template-rows: repeat(2, minmax(0, 1fr)); }
+  #ch2 .biz-split-grid.one { flex: 0 0 calc((var(--vis-h) - 31px - 12px) / 2); grid-template-rows: minmax(0, 1fr); }
+  #ch2 .biz-part3d { aspect-ratio: auto; max-height: none; min-height: 0; }
+  /* Chapter 7: the form fills the same box by growing its drop area, so its
+     text stays the normal size */
+  #ch7 .biz-start { width: min(100%, 560px); height: calc(100vh - 67px - 176px); display: flex; flex-direction: column; }
+  #ch7 .biz-start-field:has(.biz-start-drop) { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  #ch7 .biz-start-drop { flex: 1; min-height: 64px; height: auto; }
+}
+
+/* CN and TH tags show the country's flag (drawn here, since Windows has no
+   flag emojis); the letters stay for screen readers */
+.biz-tag.cn, .biz-tag.th { box-sizing: border-box; width: 21px; height: 14px; padding: 0; border-radius: 2px; font-size: 0; line-height: 0; vertical-align: -2px; flex-shrink: 0; background-size: cover; background-position: center; box-shadow: 0 0 0 1px rgba(19, 33, 58, 0.12); }
+.biz-tag.cn { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 20'%3E%3Crect width='30' height='20' fill='%23DE2910'/%3E%3Cpolygon fill='%23FFDE00' points='5.00,2.00 5.67,4.07 7.85,4.07 6.09,5.35 6.76,7.43 5.00,6.15 3.24,7.43 3.91,5.35 2.15,4.07 4.33,4.07'/%3E%3Cpolygon fill='%23FFDE00' points='10.39,1.08 10.33,1.80 11.00,2.09 10.29,2.25 10.22,2.97 9.85,2.35 9.14,2.52 9.62,1.97 9.25,1.34 9.91,1.63'/%3E%3Cpolygon fill='%23FFDE00' points='12.71,3.29 12.38,3.94 12.89,4.45 12.17,4.34 11.84,4.99 11.73,4.27 11.01,4.16 11.66,3.83 11.55,3.11 12.06,3.62'/%3E%3Cpolygon fill='%23FFDE00' points='12.94,6.66 12.37,7.11 12.62,7.79 12.01,7.38 11.44,7.83 11.64,7.13 11.04,6.72 11.76,6.70 11.97,6.00 12.21,6.68'/%3E%3Cpolygon fill='%23FFDE00' points='10.34,8.06 10.32,8.79 11.00,9.03 10.30,9.24 10.28,9.96 9.87,9.36 9.17,9.56 9.62,8.99 9.21,8.38 9.89,8.63'/%3E%3C/svg%3E"); }
+.biz-tag.th { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 20'%3E%3Crect width='30' height='20' fill='%23A51931'/%3E%3Crect y='3.33' width='30' height='13.34' fill='%23F4F5F8'/%3E%3Crect y='6.67' width='30' height='6.66' fill='%232D2A4A'/%3E%3C/svg%3E"); }
+.biz-step { display: flex; align-items: center; gap: 8px; }
+.biz-step .biz-tag { margin-right: 0; }
+/* Big labels: flag and "Made in ..." on one centred row under the part name */
+.biz-gun3d:not(.compact) .biz-gun3d-label { display: grid; grid-template-columns: auto auto; justify-content: start; align-items: center; column-gap: 6px; }
+.biz-gun3d:not(.compact) .biz-gun3d-label b { grid-column: 1 / -1; }
+.biz-gun3d:not(.compact) .biz-gun3d-label .biz-tag { margin: 0; vertical-align: 0; }
