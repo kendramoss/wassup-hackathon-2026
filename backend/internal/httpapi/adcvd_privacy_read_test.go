@@ -1,0 +1,384 @@
+package httpapi
+
+import (
+	"context"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/adcvd"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential/enforce"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential/txstore"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/domain"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/llm"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/store"
+)
+
+// guardWait bounds how long a test waits for an event that must happen; it
+// only turns a hang into a failure and is never what a test measures.
+const guardWait = 20 * time.Second
+
+// barrierModel is the raw model of these tests: every call is counted,
+// announced on entered and then held until the gate opens or its context ends.
+type barrierModel struct {
+	calls   atomic.Int64
+	entered chan struct{}
+	gate    chan struct{}
+	fail    atomic.Bool
+	// onRead runs inside a reading call, before it answers.
+	onRead func()
+}
+
+func (m *barrierModel) Provider() string { return "fake" }
+
+func (m *barrierModel) Generate(ctx context.Context, req llm.Request) (llm.Response, error) {
+	m.calls.Add(1)
+	select {
+	case m.entered <- struct{}{}:
+	default:
+	}
+	select {
+	case <-m.gate:
+	case <-ctx.Done():
+		return llm.Response{}, ctx.Err()
+	}
+	if m.fail.Load() {
+		return llm.Response{}, context.DeadlineExceeded
+	}
+	if strings.Contains(req.System, "screen which") {
+		return llm.Response{Text: `{"possible":[1]}`}, nil
+	}
+	if m.onRead != nil {
+		m.onRead()
+	}
+	return llm.Response{Text: `{"verdict":"in","lean":"in","quote":"diamond sawblades and parts thereof","reason":"x"}`}, nil
+}
+
+type privacyReadEnv struct {
+	a        *api
+	cs       *store.Memory
+	kv       *txstore.MemKV
+	model    *barrierModel
+	memo     *enforce.Memo
+	finished chan struct{}
+}
+
+func newPrivacyReadEnv(t *testing.T) *privacyReadEnv {
+	t.Helper()
+	e := &privacyReadEnv{
+		cs:       store.NewMemory(),
+		model:    &barrierModel{entered: make(chan struct{}, 64), gate: make(chan struct{})},
+		finished: make(chan struct{}, 64),
+	}
+	d := Deps{Cases: e.cs}
+	e.kv = enableWorkflowPrivacy(t, &d)
+	sf, err := adcvd.NewScopeFirst(d.Privacy.GuardModel(e.model, "adcvd-test"), "reader-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.memo = d.Privacy.NewMemo("scope-reader", 64, time.Hour)
+	sf.WithMemo(e.memo.For(enforce.AudienceModel))
+	d.ADCVD = adcvd.NewTable("test-v1", "2026-11-27", []adcvd.Order{
+		{Case: "A-570-900", Type: "AD", Country: "China", Product: "Diamond Sawblades and Parts Thereof", Status: "active", HTS: []string{"8202.39.00.00"}, ScopeText: sawScope},
+	})
+	d.ADCVDScopeFirst = sf
+	e.a = &api{d: d, flights: newPlanFlights()}
+	e.a.flights.scope = d.FlightKey
+	e.a.flights.detach = func(ctx context.Context) (context.Context, func(), error) {
+		c, fin, err := e.a.detachPrivacy(ctx)
+		if err != nil {
+			return c, fin, err
+		}
+		return c, func() { fin(); e.finished <- struct{}{} }, nil
+	}
+	return e
+}
+
+func (e *privacyReadEnv) newCase(t *testing.T, id, owner string) store.Case {
+	t.Helper()
+	c := store.Case{ID: id, Owner: owner, Product: &domain.Product{
+		Name:       "Stone saw",
+		Components: []domain.Component{{Name: "diamond blade", MadeIn: "China", HTS: "8202.39.00.00"}},
+	}}
+	if err := e.cs.Put(context.Background(), c); err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// read is one case GET: its own privacy operation around adcvdCaseScopeFirst.
+func (e *privacyReadEnv) read(t *testing.T, c store.Case, model bool) *adcvd.Result {
+	t.Helper()
+	r := httptest.NewRequest("GET", "/v1/cases/"+c.ID, nil)
+	if model {
+		r = r.WithContext(confidential.WithModelAudience(r.Context()))
+	}
+	r.Pattern = "GET /v1/cases/{id}"
+	r.SetPathValue("id", c.ID)
+	next, end, err := e.a.privacyView(r, c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer end()
+	res := e.a.adcvdCaseScopeFirst(c, next.Context())
+	if res == nil {
+		t.Fatal("no check answer")
+	}
+	return res
+}
+
+func (e *privacyReadEnv) leases(t *testing.T) int { return storedLeases(t, e.kv) }
+
+func (e *privacyReadEnv) await(t *testing.T, ch chan struct{}, what string) {
+	t.Helper()
+	select {
+	case <-ch:
+	case <-time.After(guardWait):
+		t.Fatalf("timed out waiting for %s", what)
+	}
+}
+
+func (e *privacyReadEnv) flightsStarted() int {
+	e.a.flights.mu.Lock()
+	defer e.a.flights.mu.Unlock()
+	return e.a.flights.started
+}
+
+func withCaseTimes(t *testing.T, wait, within time.Duration) {
+	w, wi := adcvdCaseWait, adcvdCaseWithin
+	adcvdCaseWait, adcvdCaseWithin = wait, within
+	t.Cleanup(func() { adcvdCaseWait, adcvdCaseWithin = w, wi })
+}
+
+func partOf(t *testing.T, res *adcvd.Result) (string, string) {
+	t.Helper()
+	if len(res.Parts) != 1 {
+		t.Fatalf("parts = %v", res.Parts)
+	}
+	return res.Parts[0].Status, res.Parts[0].Reason
+}
+
+// A privacy-bound read answers at once while the model call is held, the
+// check keeps its own lease after the request ended, and when the barrier
+// opens it fills the scope memo: the next read gets the answer with no new
+// model call and no lease left behind.
+func TestPrivacyReadReturnsBeforeTheModelAndTheChildCompletesTheMemo(t *testing.T) {
+	withCaseTimes(t, 20*time.Millisecond, 120*time.Second)
+	e := newPrivacyReadEnv(t)
+	c := e.newCase(t, "c1", "o1")
+
+	res := e.read(t, c, false)
+	if st, why := partOf(t, res); st != adcvd.StatusNotChecked || why != adcvdCasePending {
+		t.Fatalf("first read = %s %q, want still being checked", st, why)
+	}
+	e.await(t, e.model.entered, "the model call of the background check")
+	if n := e.leases(t); n != 1 {
+		t.Fatalf("after the request ended %d leases are held, want only the check's own", n)
+	}
+	close(e.model.gate)
+	e.await(t, e.finished, "the check to end")
+	if n := e.leases(t); n != 0 {
+		t.Fatalf("%d leases left after the check ended", n)
+	}
+	if n := e.model.calls.Load(); n != 2 {
+		t.Fatalf("%d model calls, want one screen and one read", n)
+	}
+	if e.memo.Len() != 2 {
+		t.Fatalf("memo holds %d readings, want 2", e.memo.Len())
+	}
+
+	adcvdCaseWait = 20 * time.Second
+	res = e.read(t, c, false)
+	if st, _ := partOf(t, res); st != adcvd.StatusPossible {
+		t.Fatalf("next read = %s, want the finished answer", st)
+	}
+	e.await(t, e.finished, "the memo-only check to end")
+	if n := e.model.calls.Load(); n != 2 {
+		t.Fatalf("the next read made %d more model calls", n-2)
+	}
+	if n := e.leases(t); n != 0 {
+		t.Fatalf("%d leases left", n)
+	}
+}
+
+// Readers of one case and version authorised alike share one check.
+func TestPrivacyReadsOfOneCaseShareOneFill(t *testing.T) {
+	withCaseTimes(t, 20*time.Millisecond, 120*time.Second)
+	e := newPrivacyReadEnv(t)
+	c := e.newCase(t, "c1", "o1")
+	var wg sync.WaitGroup
+	for i := 0; i < 5; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if st, _ := partOf(t, e.read(t, c, false)); st != adcvd.StatusNotChecked {
+				t.Errorf("a read finished early: %s", st)
+			}
+		}()
+	}
+	wg.Wait()
+	e.await(t, e.model.entered, "the model call")
+	if n := e.flightsStarted(); n != 1 {
+		t.Fatalf("%d checks started for 5 reads of one case", n)
+	}
+	close(e.model.gate)
+	e.await(t, e.finished, "the check to end")
+	if n := e.model.calls.Load(); n != 2 {
+		t.Fatalf("%d model calls, want one screen and one read", n)
+	}
+}
+
+// Another tenant's or case's read, or the model audience of the same case,
+// never joins a check; and the existing limiter lets one check at a time
+// reach the model.
+func TestPrivacyReadsNeverJoinAcrossTenantCaseOrAudienceAndFillsAreLimited(t *testing.T) {
+	withCaseTimes(t, 20*time.Millisecond, 120*time.Second)
+	e := newPrivacyReadEnv(t)
+	a := e.newCase(t, "ca", "tenant-a")
+	b := e.newCase(t, "cb", "tenant-b")
+	e.read(t, a, false)
+	e.read(t, b, false)
+	e.read(t, a, true)
+	if n := e.flightsStarted(); n != 3 {
+		t.Fatalf("%d checks for 3 different scopes", n)
+	}
+	e.await(t, e.model.entered, "the first model call")
+	if n := e.model.calls.Load(); n != 1 {
+		t.Fatalf("%d model calls in flight at once, want the limiter's 1", n)
+	}
+	close(e.model.gate)
+	for i := 0; i < 3; i++ {
+		e.await(t, e.finished, "a check to end")
+	}
+	if n := e.leases(t); n != 0 {
+		t.Fatalf("%d leases left", n)
+	}
+}
+
+// A case changed or deleted while its check runs gets no replayed answer and
+// no memo entry from the part not yet read, and the check's lease ends.
+func TestPrivacyReadChangedOrDeletedMidFlightPublishesNothing(t *testing.T) {
+	for name, change := range map[string]func(*privacyReadEnv){
+		"version bump": func(e *privacyReadEnv) {
+			if _, err := e.cs.Update(context.Background(), "c1", func(c *store.Case) error { c.Facts = "changed"; return nil }); err != nil {
+				panic(err)
+			}
+		},
+		"deletion": func(e *privacyReadEnv) {
+			if err := e.cs.Delete(context.Background(), "c1"); err != nil {
+				panic(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			withCaseTimes(t, 20*time.Second, 120*time.Second)
+			e := newPrivacyReadEnv(t)
+			c := e.newCase(t, "c1", "o1")
+			e.model.onRead = func() { change(e) }
+			close(e.model.gate)
+			res := e.read(t, c, false)
+			if st, _ := partOf(t, res); st == adcvd.StatusPossible {
+				t.Fatalf("a read of a changed case got the replayed answer %s", st)
+			}
+			e.await(t, e.finished, "the check to end")
+			if n := e.model.calls.Load(); n != 2 {
+				t.Fatalf("%d model calls", n)
+			}
+			if e.memo.Len() > 1 {
+				t.Fatalf("memo holds %d entries; the reading after the change must not be stored", e.memo.Len())
+			}
+			// A deleted case keeps its sealed lease rows; the check still ended.
+			if n := e.leases(t); n != 0 && name != "deletion" {
+				t.Fatalf("%d leases left", n)
+			}
+		})
+	}
+}
+
+// A check queued behind another is dropped once its readers are gone, makes
+// no model call, and leaves the limiter to the one that holds it.
+func TestPrivacyQueuedFillIsCancelledWithoutTouchingTheModel(t *testing.T) {
+	withCaseTimes(t, 20*time.Millisecond, 120*time.Second)
+	e := newPrivacyReadEnv(t)
+	a := e.newCase(t, "ca", "tenant-a")
+	b := e.newCase(t, "cb", "tenant-b")
+	e.read(t, a, false)
+	e.await(t, e.model.entered, "the first check's model call")
+	e.a.flights.grace = 10 * time.Millisecond
+	e.read(t, b, false)
+	e.await(t, e.finished, "the queued check to be cancelled")
+	if n := e.model.calls.Load(); n != 1 {
+		t.Fatalf("%d model calls, the queued check must make none", n)
+	}
+	if n := e.leases(t); n != 1 {
+		t.Fatalf("%d leases held, want the running check's only", n)
+	}
+	close(e.model.gate)
+	e.await(t, e.finished, "the first check to end")
+	if n := e.leases(t); n != 0 {
+		t.Fatalf("%d leases left", n)
+	}
+}
+
+// A failing model and an expired budget both end the check with its lease
+// and its limiter turn released.
+func TestPrivacyFillErrorAndBudgetReleaseTheLeaseAndTheTurn(t *testing.T) {
+	withCaseTimes(t, 20*time.Second, 120*time.Second)
+	e := newPrivacyReadEnv(t)
+	e.model.fail.Store(true)
+	close(e.model.gate)
+	failed := e.newCase(t, "ca", "tenant-a")
+	if st, why := partOf(t, e.read(t, failed, false)); st != adcvd.StatusNotChecked || why != adcvdCasePending {
+		t.Fatalf("failed check = %s %q", st, why)
+	}
+	e.await(t, e.finished, "the failed check to end")
+	e.model.fail.Store(false)
+	other := e.newCase(t, "cb", "tenant-b")
+	if st, _ := partOf(t, e.read(t, other, false)); st != adcvd.StatusPossible {
+		t.Fatalf("the next check = %s, the limiter turn was not released", st)
+	}
+	e.await(t, e.finished, "the next check to end")
+
+	e = newPrivacyReadEnv(t)
+	withCaseTimes(t, 20*time.Second, 20*time.Millisecond)
+	late := e.newCase(t, "cc", "tenant-c")
+	if st, why := partOf(t, e.read(t, late, false)); st != adcvd.StatusNotChecked || why != adcvdCasePending {
+		t.Fatalf("over-budget check = %s %q", st, why)
+	}
+	e.await(t, e.finished, "the over-budget check to end")
+	if n := e.leases(t); n != 0 {
+		t.Fatalf("%d leases left", n)
+	}
+}
+
+// Without a trusted flight scope (or any flights) the read never calls the
+// model: parts needing a reading stay pending and nothing is leased.
+func TestPrivacyReadWithoutAScopedFlightMakesNoModelCall(t *testing.T) {
+	withCaseTimes(t, 20*time.Millisecond, 120*time.Second)
+	for name, off := range map[string]func(*api){
+		"no scope":   func(a *api) { a.flights.scope = nil },
+		"no flights": func(a *api) { a.flights = nil },
+		"scope refused": func(a *api) {
+			a.flights.scope = func(context.Context, string) (string, bool) { return "", false }
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newPrivacyReadEnv(t)
+			off(e.a)
+			c := e.newCase(t, "c1", "o1")
+			if st, why := partOf(t, e.read(t, c, false)); st != adcvd.StatusNotChecked || why != adcvdCasePending {
+				t.Fatalf("read = %s %q, want still being checked", st, why)
+			}
+			if n := e.model.calls.Load(); n != 0 {
+				t.Fatalf("%d model calls without a scoped flight", n)
+			}
+			if n := e.leases(t); n != 0 {
+				t.Fatalf("%d leases", n)
+			}
+		})
+	}
+}

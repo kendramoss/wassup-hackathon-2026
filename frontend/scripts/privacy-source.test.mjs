@@ -20,3 +20,5 @@ test("uploaded draft reference travels outside the structured product", () => {
   assert.equal(body.source_id,undefined);assert.equal(product.source_id,undefined);
   assert.deepEqual(withSourceReference(body,undefined),body);
 });
+
+test("retention copy separates privacy-linked derived caches from other retained caches and promises no data location", () => { const source=readFileSync(new URL("../src/lib/copy.ts",import.meta.url),"utf8"); assert.match(source,/Other cached predictions and precedent-check results, which are not linked to a check's privacy context/); assert.match(source,/purges the caches derived from that privacy context/); assert.doesNotMatch(source,/The hosted deployment stores/); assert.match(source,/is intended to store cases and encrypted privacy maps/); });
