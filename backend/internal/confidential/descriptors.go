@@ -18,7 +18,6 @@ var technicalHeads = descriptorWords(`
  extrusion injection compression lamination vulcanization vulcanizing annealing tempering polishing grinding
  filtration distillation polymerization blending solution solvent resin polymer monomer pigment adhesive catalyst reagent
  inspection testing calibration metrology encapsulation passivation packaging specification specifications sla cnc
- holder holders filter filters treatment technology technologies system systems purification disinfection sterilization
 `)
 
 var technicalModifiers = descriptorWords(`
@@ -26,8 +25,20 @@ var technicalModifiers = descriptorWords(`
  printed integrated automated automatic universal surface mount input output masked production processing manufacturing
  manufacture fabrication fabricated operation operations primary intermediate secondary key inspected tested calibrated
  extruded laminated machined
- carbon water explanatory led lamp uva uvb uvc set sets
 `)
+
+// technicalAnchors are concrete component, process or function words added
+// with the technical-phrase correction. They qualify a phrase only beside at
+// least one other word. genericHeads and genericModifiers are container or
+// subject words: they may complete a phrase but never make it technical, so
+// "Integrated Systems" or "Water Systems" (a supplier name) stays redacted.
+var technicalAnchors = descriptorWords(`
+ holder holders filter filters treatment purification disinfection sterilization led lamp lamps uva uvb uvc explanatory
+`)
+
+var genericHeads = descriptorWords(`system systems technology technologies set sets`)
+
+var genericModifiers = descriptorWords(`carbon water`)
 
 func descriptorWords(text string) map[string]bool {
 	words := map[string]bool{}
@@ -52,11 +63,20 @@ func technicalDescriptor(text string) bool {
 	if len(words) == 0 || len(words) > 8 {
 		return false
 	}
-	head, technical := false, false
+	head, technical, generic, anchor := false, false, false, false
 	for _, word := range words {
 		switch {
 		case technicalHeads[word]:
-			head, technical = true, true
+			head, technical, anchor = true, true, true
+		case technicalAnchors[word]:
+			head, technical, anchor = true, true, true
+			if len(words) < 2 {
+				return false
+			}
+		case genericHeads[word]:
+			head, generic = true, true
+		case genericModifiers[word]:
+			technical, generic = true, true
 		case technicalModifiers[word]:
 			technical = true
 		case tradeWords[word]:
@@ -65,7 +85,7 @@ func technicalDescriptor(text string) bool {
 			return false
 		}
 	}
-	return head && technical
+	return head && technical && (anchor || !generic)
 }
 
 func declaredDescriptor(text string) bool {
