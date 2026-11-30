@@ -86,7 +86,7 @@ export function BomDrop({
         source_id: draft.source_id,
         expires_at: draft.expires_at,
         economics: draft.economics,
-        economics_sources: draft.economics_sources,
+        economics_sources: draft.economics_sources as ImportResponse["economics_sources"],
         name_source: draft.name_source,
         family_source: draft.family_source === "default" ? undefined : draft.family_source,
       };

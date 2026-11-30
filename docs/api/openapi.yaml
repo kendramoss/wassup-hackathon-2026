@@ -164,9 +164,10 @@ paths:
                   family: { type: string, description: "The template the draft was grouped by, when there is one" }
                   family_source: { type: string, enum: [given, file, default], description: "given: the user's choice; file: the sheet's family column; default: a non-binding hint the rows were grouped by" }
                   name_source: { type: string, enum: [file, ai], description: "Absent when the user's own name was kept" }
+                  source_facts_cut: { type: array, items: { type: string }, description: "What did not fit in source_facts; absent when complete" }
                   source_facts: { type: string, description: "The document's own facts (quantity, unit, unit cost, tariff code and edition as written, what is empty or unclear, and a PDF or photo's local reading). A prediction carries them only when the server finds the product unchanged from this draft; a client cannot supply them." }
                   economics: { description: "Only when the file states an annual import value (annual units times unit price)", allOf: [{ $ref: "#/components/schemas/Economics" }] }
-                  economics_sources: { type: object, additionalProperties: { type: string, enum: [file] }, description: "Which fields came from the file: hts, annual_import_value_usd" }
+                  economics_sources: { type: object, additionalProperties: { type: string, enum: [file, file_default_grouping] }, description: "Which fields came from the file: hts, annual_import_value_usd, group_costs (file_default_grouping when the groups are the default family's, which nobody chose)" }
                   sheet_facts:
                     type: object
                     description: "Labelled spreadsheet columns as written: never inferred from unlabelled numbers. Reference only; the prediction reads parts, countries, operations, HTS and economics."
@@ -188,7 +189,9 @@ paths:
                             hts_edition: { type: string }
                             missing: { type: array, items: { type: string }, description: "Labelled columns whose cell is empty" }
                             unclear: { type: array, items: { type: string }, description: "Cells that are not a plain number or code" }
-                            costed: { type: boolean, description: "Its cost is in a group cost" }
+                            costed: { type: boolean, description: "Its cost is in a group cost (a zero quantity is costed at zero)" }
+                            cost_group: { type: string, description: "The draft's group its cost went to" }
+                            cost_country: { type: string, description: "The country of the plant its cost went to" }
                       cost_unclear: { type: array, items: { type: object, properties: { file: { type: integer }, sheet: { type: integer }, row: { type: integer }, reason: { type: string } } }, description: "Parts with a unit cost that is not in a group cost, with the reason" }
                       labels: { type: object, additionalProperties: { type: string } }
                       hts: { type: string }
@@ -6167,7 +6170,7 @@ components:
                       description: { type: string }
                       net_per_year: { type: number }
                       target: { type: string }
-            source_facts_status: { type: string, enum: [included, omitted_product_edited, omitted_too_long, omitted_unavailable], description: "Whether the uploaded document's own facts (source_facts of its draft) went into the facts this prediction read. Absent when the case came from no such source." }
+            source_facts_status: { type: string, enum: [included, included_partial, omitted_product_edited, omitted_facts_replaced, omitted_bom_version, omitted_too_long, omitted_unavailable], description: "Whether the uploaded document's own facts (source_facts of its draft) went into the facts this prediction read: included (complete), included_partial (some did not fit, see source_facts_cut), or omitted because the product, the facts or the BOM changed. Absent when the case came from no such source." }
             facts_source: { type: string, enum: [parts_list, pasted], description: "What the case's own prediction read (D220): parts_list when its facts are the structured product rendered with the family template, as scenarios and plan moves are; pasted when they are text the user gave, such as CBP's own facts. The two can give different answers for the same setup. Absent without a product." }
             rule_check: { $ref: "#/components/schemas/RuleCheck" }
             textile_rule_check: { $ref: "#/components/schemas/TextileRuleCheck" }

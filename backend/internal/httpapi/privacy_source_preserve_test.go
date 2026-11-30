@@ -2,7 +2,9 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -14,6 +16,7 @@ import (
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/extract"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/llm"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/media/mediatest"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/store"
 )
 
 // preserveAnswer is what the model reads from the prepared sheet: two parts
@@ -522,5 +525,227 @@ func TestPredictFromAnUploadOrDraftReferenceAloneStillWorks(t *testing.T) {
 	code, out := predictOn(t, hs, key, draft["source_id"].(string), map[string]any{})
 	if code != 201 || out["source_facts_status"] != "included" || !strings.Contains(predictFacts(t, raw), "quantity 0") {
 		t.Fatalf("draft reference alone: %d %v", code, out["source_facts_status"])
+	}
+}
+
+// ---- fix3 ------------------------------------------------------------------
+
+func predictCalls(raw *llm.Fake) int {
+	n := 0
+	for _, c := range raw.Calls() {
+		if c.System == "Assess the manufacturing facts." {
+			n++
+		}
+	}
+	return n
+}
+
+// F1: a source reference with the caller's own facts is a replacement; the
+// document's old block is never appended to them.
+func TestPredictWithSuppliedFactsNeverAppendsTheOldDocumentBlock(t *testing.T) {
+	hs, raw, keys := preserveHarness(t)
+	key := issueSourceKey(t, keys, "owner")
+	draft := draftOf(t, hs, key, []upload{{"c.xlsx", xlsxMIME, preserveWorkbook(t, "hand_tools")}}, nil)
+	ref, _ := draft["source_id"].(string)
+	for name, body := range map[string]map[string]any{
+		"facts only":      {"facts": "My own narrative: the housing is moulded in Vietnam."},
+		"facts + product": {"facts": "My own narrative: the housing is moulded in Vietnam.", "product": editableProduct(t, draft)},
+	} {
+		code, out := predictOn(t, hs, key, ref, body)
+		if code != 201 {
+			t.Fatalf("%s: %d %v", name, code, out)
+		}
+		sent := predictFacts(t, raw)
+		if !strings.Contains(sent, "My own narrative") || strings.Contains(sent, "quantity 0") || strings.Contains(sent, extract.FactsMarker) || strings.Contains(stringMustJSON(out["facts"]), "quantity 0") {
+			t.Errorf("%s: the old document block was revived:\n%s", name, sent)
+		}
+		if out["source_facts_status"] != "omitted_facts_replaced" {
+			t.Errorf("%s: status %v", name, out["source_facts_status"])
+		}
+	}
+}
+
+func bigWorkbook(t *testing.T, rows int) []byte {
+	t.Helper()
+	f := excelize.NewFile()
+	hdr := []any{"Part", "Country", "Qty", "Unit", "Unit cost (USD)", "HTS", "Annual units"}
+	_ = f.SetSheetRow("Sheet1", "A1", &hdr)
+	for i := 0; i < rows; i++ {
+		r := []any{fmt.Sprintf("Fastener type %03d", i), "Vietnam", i + 1, "pcs", "0.10", "7318.15.2000", 100}
+		cell, _ := excelize.CoordinatesToCellName(1, i+2)
+		_ = f.SetSheetRow("Sheet1", cell, &r)
+	}
+	b, _ := f.WriteToBuffer()
+	return b.Bytes()
+}
+
+// F2: a cut is a partial status in the saved case and a visible draft note,
+// never "included".
+func TestCutSourceFactsAreStatedPartialInTheDraftAndTheSavedCase(t *testing.T) {
+	hs, raw, keys := preserveHarness(t)
+	key := issueSourceKey(t, keys, "owner")
+	draft := draftOf(t, hs, key, []upload{{"big.xlsx", xlsxMIME, bigWorkbook(t, 320)}}, map[string]string{"family": "hand_tools"})
+	cut := stringMustJSON(draft["source_facts_cut"])
+	for _, want := range []string{"300", "3000"} {
+		if !strings.Contains(cut, want) {
+			t.Errorf("cut reasons lack %s: %s", want, cut)
+		}
+	}
+	if !strings.Contains(strings.ToLower(stringMustJSON(draft["warnings"])), "only part") {
+		t.Errorf("the draft must say it is partial: %v", draft["warnings"])
+	}
+	code, out := predictOn(t, hs, key, draft["source_id"].(string), map[string]any{"product": editableProduct(t, draft)})
+	if code != 201 || out["source_facts_status"] != "included_partial" {
+		t.Fatalf("status %d %v", code, out["source_facts_status"])
+	}
+	if !strings.Contains(predictFacts(t, raw), "Fastener type 000") {
+		t.Errorf("the rows that fit must still be sent")
+	}
+	// Within budget: complete.
+	small := draftOf(t, hs, key, []upload{{"s.xlsx", xlsxMIME, bigWorkbook(t, 5)}}, map[string]string{"family": "hand_tools"})
+	if small["source_facts_cut"] != nil {
+		t.Errorf("a complete block was called partial: %v", small["source_facts_cut"])
+	}
+}
+
+func TestCutDocumentTextIsStatedPartial(t *testing.T) {
+	keys := apikey.New(apikey.NewMemory())
+	hs := newHarnessWith(t, RegimeGeneral, func(d *Deps) {
+		d.APIKeys = keys
+		enableWorkflowPrivacy(t, d)
+		raw := llm.FakeText(preserveAnswer)
+		guarded := d.Privacy.GuardModel(raw, "pdf-cut")
+		text := "=== FILE 1 PAGE 1 ===\nL1: Part | Country\nL2: Housing | Vietnam\n"
+		for i := 0; i < 60; i++ {
+			text += fmt.Sprintf("L%d: Fastener %03d | Vietnam | %d | pcs | 7318.15.2000\n", i+3, i, i+1)
+		}
+		d.MediaExtractor = extract.New(guarded, "m").WithPreparer(&simulatedOCR{text: text})
+		d.Extractor = extract.New(guarded, "m")
+		d.Engine = &importCapture{m: guarded, base: &fakeEngine{conf: .97}}
+	})
+	key := issueSourceKey(t, keys, "owner")
+	draft := draftOf(t, hs, key, []upload{{"p.pdf", "application/pdf", mediatest.BOMPDF(mediatest.Options{})}}, map[string]string{"family": "hand_tools"})
+	if !strings.Contains(stringMustJSON(draft["source_facts_cut"]), "1500") {
+		t.Errorf("a cut document text must be stated: %v", draft["source_facts_cut"])
+	}
+	_, out := predictOn(t, hs, key, draft["source_id"].(string), map[string]any{"product": editableProduct(t, draft)})
+	if out["source_facts_status"] != "included_partial" {
+		t.Errorf("status %v", out["source_facts_status"])
+	}
+}
+
+// F3: an applied BOM version no longer carries the block, says so, and does
+// not cost an extra baseline prediction only because the block made the facts
+// differ from the render.
+func TestBomVersionApplyClearsTheDocumentFactsStatusWithoutAnExtraBaselineCall(t *testing.T) {
+	mem := store.NewMemory()
+	hs := bomHarness(t, func(d *Deps) { d.Cases = mem })
+	var body map[string]any
+	if err := json.Unmarshal([]byte(heatGunBody(t)), &body); err != nil {
+		t.Fatal(err)
+	}
+	delete(body, "facts") // the facts are rendered from the product, as for a draft
+	code, c := hs.do(t, "POST", "/v1/cases/predict", stringMustJSON(body))
+	if code != 201 {
+		t.Fatalf("predict %d %v", code, c)
+	}
+	id := c["id"].(string)
+	if _, err := mem.Update(context.Background(), id, func(sc *store.Case) error {
+		sc.Facts = strings.TrimRight(sc.Facts, "\n") + "\n\n" + extract.FactsMarker + "\nRow 3 Housing: quantity 4 pcs.\n"
+		sc.SourceFactsStatus = "included"
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	calls := hs.engine.calls
+	code, res := hs.uploadBOM(t, id, motorInThailand(t), "true", nil)
+	if code != http.StatusOK {
+		t.Fatalf("bom version %d %v", code, res)
+	}
+	if n := hs.engine.calls - calls; n != 1 {
+		t.Errorf("an applied version predicts the new BOM once, got %d engine calls", n)
+	}
+	saved, _ := res["case"].(map[string]any)
+	if saved["source_facts_status"] != "omitted_bom_version" || strings.Contains(stringMustJSON(saved["facts"]), "quantity 4") {
+		t.Errorf("status %v facts %v", saved["source_facts_status"], saved["facts"])
+	}
+}
+
+// A change to a part's code or the product's code is an edit: the document's
+// old code and edition are not carried beside the new one.
+func TestHTSOnlyEditDropsTheDocumentBlock(t *testing.T) {
+	hs, raw, keys := preserveHarness(t)
+	key := issueSourceKey(t, keys, "owner")
+	draft := draftOf(t, hs, key, []upload{{"c.xlsx", xlsxMIME, preserveWorkbook(t, "hand_tools")}}, nil)
+	ref, _ := draft["source_id"].(string)
+	for name, edit := range map[string]func(map[string]any){
+		"component code": func(p map[string]any) { p["components"].([]any)[0].(map[string]any)["hts"] = "8467.99.0000" },
+		"product code":   func(p map[string]any) { p["hts"] = "9999.99.9999" },
+	} {
+		p := editableProduct(t, draft)
+		edit(p)
+		code, out := predictOn(t, hs, key, ref, map[string]any{"product": p})
+		if code != 201 || out["source_facts_status"] != "omitted_product_edited" || strings.Contains(predictFacts(t, raw), "HTSUS 2026") {
+			t.Errorf("%s: %d status %v", name, code, out["source_facts_status"])
+		}
+	}
+	// The code the draft carried is not an edit.
+	if code, out := predictOn(t, hs, key, ref, map[string]any{"product": editableProduct(t, draft)}); code != 201 || out["source_facts_status"] != "included" {
+		t.Errorf("unchanged: %d %v", code, out["source_facts_status"])
+	}
+}
+
+func labelledWorkbook(t *testing.T, label string, qty any) []byte {
+	t.Helper()
+	f := excelize.NewFile()
+	rows := [][]any{{"Part", "Country", "Qty", "Unit", label, "Annual units"}, {"Housing", "Vietnam", qty, "pcs", "2.50", 1000}}
+	for i, r := range rows {
+		r := r
+		cell, _ := excelize.CoordinatesToCellName(1, i+1)
+		_ = f.SetSheetRow("Sheet1", cell, &r)
+	}
+	b, _ := f.WriteToBuffer()
+	return b.Bytes()
+}
+
+func TestGroupCostsNeedAStatedUSDColumnAndKeepAZeroQuantityHonest(t *testing.T) {
+	hs, _, keys := preserveHarness(t)
+	key := issueSourceKey(t, keys, "owner")
+	for _, label := range []string{"Unit cost (EUR)", "Unit cost (€)", "Unit cost"} {
+		d := draftOf(t, hs, key, []upload{{"c.xlsx", xlsxMIME, labelledWorkbook(t, label, 4)}}, map[string]string{"family": "hand_tools"})
+		if d["economics"] != nil && sub(t, d, "economics", "group_costs") != nil {
+			t.Errorf("%q: a cost of unstated or non-USD currency became USD: %v", label, d["economics"])
+		}
+		if !strings.Contains(stringMustJSON(sub(t, d, "sheet_facts", "cost_unclear")), "currency") {
+			t.Errorf("%q: reason lacks currency: %v", label, sub(t, d, "sheet_facts", "cost_unclear"))
+		}
+	}
+	d := draftOf(t, hs, key, []upload{{"c.xlsx", xlsxMIME, labelledWorkbook(t, "Unit cost (USD)", 4)}}, map[string]string{"family": "hand_tools"})
+	if d["economics"] == nil || sub(t, d, "economics", "group_costs") == nil {
+		t.Fatalf("a stated USD column must still cost: %v", d["economics"])
+	}
+	z := draftOf(t, hs, key, []upload{{"c.xlsx", xlsxMIME, labelledWorkbook(t, "Unit cost (USD)", 0)}}, map[string]string{"family": "hand_tools"})
+	if z["economics"] != nil && sub(t, z, "economics", "group_costs") != nil {
+		t.Errorf("a zero quantity must not create a bucket: %v", z["economics"])
+	}
+	if strings.Contains(stringMustJSON(sub(t, z, "sheet_facts", "cost_unclear")), `"row":2`) {
+		t.Errorf("a zero quantity is a valid zero, not unclear")
+	}
+	if sub(t, z, "sheet_facts", "parts") == nil || !strings.Contains(stringMustJSON(partsOf(t, z)), `"qty":"0"`) {
+		t.Errorf("the zero stays as written: %v", partsOf(t, z))
+	}
+}
+
+func TestGroupCostsShowTheirBucketAndNeverClaimAFileGroupingUnderADefault(t *testing.T) {
+	hs, _, keys := preserveHarness(t)
+	key := issueSourceKey(t, keys, "owner")
+	given := draftOf(t, hs, key, []upload{{"c.xlsx", xlsxMIME, labelledWorkbook(t, "Unit cost (USD)", 4)}}, map[string]string{"family": "hand_tools"})
+	p := partsOf(t, given)[0]
+	if p["cost_group"] == nil || p["cost_country"] != "Vietnam" || sub(t, given, "economics_sources", "group_costs") != "file" {
+		t.Errorf("bucket %v / %v, source %v", p["cost_group"], p["cost_country"], sub(t, given, "economics_sources", "group_costs"))
+	}
+	hint := draftOf(t, hs, key, []upload{{"c.xlsx", xlsxMIME, labelledWorkbook(t, "Unit cost (USD)", 4)}}, map[string]string{"family_hint": "hand_tools"})
+	if sub(t, hint, "economics_sources", "group_costs") != "file_default_grouping" || !strings.Contains(strings.ToLower(stringMustJSON(hint["warnings"])), "default") {
+		t.Errorf("default grouping must be said: %v %v", hint["economics_sources"], hint["warnings"])
 	}
 }

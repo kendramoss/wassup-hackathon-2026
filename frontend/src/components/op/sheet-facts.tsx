@@ -32,7 +32,8 @@ export function SheetFactsPanel({ facts }: { facts: Facts }) {
               <th className="pr-3 font-normal">{label("unit", "Unit")}</th>
               <th className="pr-3 font-normal">{label("unit_cost", "Unit cost")}</th>
               <th className="pr-3 font-normal">{label("hts", "HTS")}</th>
-              <th className="font-normal">{label("edition", "Edition")}</th>
+              <th className="pr-3 font-normal">{label("edition", "Edition")}</th>
+              <th className="font-normal">Group cost</th>
             </tr>
           </thead>
           <tbody>
@@ -44,7 +45,8 @@ export function SheetFactsPanel({ facts }: { facts: Facts }) {
                 <td className="pr-3">{cell(p, "unit", "unit")}</td>
                 <td className="pr-3">{cell(p, "unit_cost", "unit_cost")}</td>
                 <td className="pr-3">{cell(p, "hts", "hts")}</td>
-                <td>{cell(p, "hts_edition", "edition")}</td>
+                <td className="pr-3">{cell(p, "hts_edition", "edition")}</td>
+                <td>{p.costed ? [p.cost_group, p.cost_country].filter(Boolean).join(" · ") || "zero" : ""}</td>
               </tr>
             ))}
           </tbody>

@@ -29,6 +29,10 @@ type SheetPart struct {
 	bom.PartFact
 	// Costed is true when the part's cost went into a group cost.
 	Costed bool `json:"costed,omitempty"`
+	// CostGroup and CostCountry are the bucket the cost went to (the draft's
+	// group, and the country of its plant), so a wrong grouping can be seen.
+	CostGroup   string `json:"cost_group,omitempty"`
+	CostCountry string `json:"cost_country,omitempty"`
 }
 
 // SheetFacts are the deterministic facts of the uploaded spreadsheets: the
@@ -134,6 +138,10 @@ func (sf *SheetFacts) Apply(d *Draft) {
 		sources["annual_import_value_usd"] = "file"
 	}
 	sf.Join(d)
+	if d.EconomicsSources["group_costs"] == "file" && d.FamilySource == "default" {
+		d.EconomicsSources["group_costs"] = "file_default_grouping"
+		d.Warnings = append(d.Warnings, "Group costs were put into the default product family's groups, which you did not choose. Check each group, or pick a product family and upload again.")
+	}
 	for k, v := range sources {
 		if d.EconomicsSources == nil {
 			d.EconomicsSources = map[string]string{}

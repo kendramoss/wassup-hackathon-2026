@@ -101,6 +101,16 @@ func ReadFacts(rows [][]string, nums []int) Facts {
 			}
 		}
 	}
+	// A unit cost column that names a currency ("Unit cost (EUR)") is still the
+	// unit cost column: its label is kept so the currency can be checked.
+	if _, ok := col["unit_cost"]; !ok {
+		for i, h := range rows[0] {
+			if strings.HasPrefix(strings.ToLower(strings.TrimSpace(h)), "unit cost") {
+				col["unit_cost"] = i
+				break
+			}
+		}
+	}
 	for key, i := range col {
 		switch key {
 		case "qty", "unit", "unit_cost", "hts", "edition", "annual_units", "unit_price":

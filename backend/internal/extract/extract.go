@@ -98,6 +98,8 @@ type Draft struct {
 	// It is stored with the draft; the server, never a client, decides whether
 	// a prediction may carry it.
 	SourceFacts string `json:"source_facts,omitempty"`
+	// SourceFactsCut says what did not fit in SourceFacts; empty is complete.
+	SourceFactsCut []string `json:"source_facts_cut,omitempty"`
 }
 
 // Unreadable is a place in the media the model could not read.

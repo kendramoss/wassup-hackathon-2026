@@ -189,7 +189,10 @@ func (a *api) extractSource(w http.ResponseWriter, r *http.Request) {
 		draft.Family, draft.FamilySource = family, familySource
 	}
 	sf.Apply(&draft)
-	draft.SourceFacts = sf.FactsBlock(facts)
+	draft.SourceFacts, draft.SourceFactsCut = sf.FactsBlock(facts)
+	if len(draft.SourceFactsCut) > 0 {
+		draft.Warnings = append(draft.Warnings, "Only part of the document's facts will go into the check: "+strings.Join(draft.SourceFactsCut, "; ")+".")
+	}
 	if metadata, ok := in["source_unreadable"]; ok {
 		raw, _ := json.Marshal(metadata)
 		var missing []extract.Unreadable
@@ -265,7 +268,14 @@ func (a *api) sourceBody(r *http.Request, body any, ctx context.Context, p confi
 		delete(out, "name")
 		if block, _ := stored["source_facts"].(string); block != "" {
 			out["source_facts"], out["source_facts_status"] = block, "included"
-			if m["product"] != nil && !sameProduct(stored["product"], m["product"]) {
+			if cut, _ := stored["source_facts_cut"].([]any); len(cut) > 0 {
+				out["source_facts_status"] = "included_partial"
+			}
+			switch {
+			case m["facts"] != nil: // the caller's own facts replace the narrative
+				delete(out, "source_facts")
+				out["source_facts_status"] = "omitted_facts_replaced"
+			case m["product"] != nil && !sameProduct(stored["product"], m["product"]):
 				delete(out, "source_facts")
 				out["source_facts_status"] = "omitted_product_edited"
 			}

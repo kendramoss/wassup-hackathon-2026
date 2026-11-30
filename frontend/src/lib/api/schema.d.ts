@@ -4223,10 +4223,10 @@ export interface components {
                 };
             }[];
             /**
-             * @description Whether the uploaded document's own facts (source_facts of its draft) went into the facts this prediction read. Absent when the case came from no such source.
+             * @description Whether the uploaded document's own facts (source_facts of its draft) went into the facts this prediction read: included (complete), included_partial (some did not fit, see source_facts_cut), or omitted because the product, the facts or the BOM changed. Absent when the case came from no such source.
              * @enum {string}
              */
-            source_facts_status?: "included" | "omitted_product_edited" | "omitted_too_long" | "omitted_unavailable";
+            source_facts_status?: "included" | "included_partial" | "omitted_product_edited" | "omitted_facts_replaced" | "omitted_bom_version" | "omitted_too_long" | "omitted_unavailable";
             /**
              * @description What the case's own prediction read (D220): parts_list when its facts are the structured product rendered with the family template, as scenarios and plan moves are; pasted when they are text the user gave, such as CBP's own facts. The two can give different answers for the same setup. Absent without a product.
              * @enum {string}
@@ -5408,13 +5408,15 @@ export interface operations {
                          * @enum {string}
                          */
                         name_source?: "file" | "ai";
+                        /** @description What did not fit in source_facts; absent when complete */
+                        source_facts_cut?: string[];
                         /** @description The document's own facts (quantity, unit, unit cost, tariff code and edition as written, what is empty or unclear, and a PDF or photo's local reading). A prediction carries them only when the server finds the product unchanged from this draft; a client cannot supply them. */
                         source_facts?: string;
                         /** @description Only when the file states an annual import value (annual units times unit price) */
                         economics?: components["schemas"]["Economics"];
-                        /** @description Which fields came from the file: hts, annual_import_value_usd */
+                        /** @description Which fields came from the file: hts, annual_import_value_usd, group_costs (file_default_grouping when the groups are the default family's, which nobody chose) */
                         economics_sources?: {
-                            [key: string]: "file";
+                            [key: string]: "file" | "file_default_grouping";
                         };
                         /** @description Labelled spreadsheet columns as written: never inferred from unlabelled numbers. Reference only; the prediction reads parts, countries, operations, HTS and economics. */
                         sheet_facts?: {
@@ -5438,8 +5440,12 @@ export interface operations {
                                 missing?: string[];
                                 /** @description Cells that are not a plain number or code */
                                 unclear?: string[];
-                                /** @description Its cost is in a group cost */
+                                /** @description Its cost is in a group cost (a zero quantity is costed at zero) */
                                 costed?: boolean;
+                                /** @description The draft's group its cost went to */
+                                cost_group?: string;
+                                /** @description The country of the plant its cost went to */
+                                cost_country?: string;
                             }[];
                             /** @description Parts with a unit cost that is not in a group cost, with the reason */
                             cost_unclear?: {

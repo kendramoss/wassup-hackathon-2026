@@ -671,7 +671,7 @@ func (a *api) newCase(r *http.Request, in predictRequest) (store.Case, domain.Ca
 	factsStatus := ""
 	if in.SourceFactsStatus != "" && in.Product != nil {
 		factsStatus = in.SourceFactsStatus
-		if block := strings.TrimSpace(in.SourceFacts); block != "" && factsStatus == "included" {
+		if block := strings.TrimSpace(in.SourceFacts); block != "" && (factsStatus == "included" || factsStatus == "included_partial") {
 			joined := strings.TrimRight(facts, "\n") + "\n\n" + block
 			switch {
 			case facts == "":

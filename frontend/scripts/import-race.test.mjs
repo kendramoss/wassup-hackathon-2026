@@ -834,3 +834,23 @@ test("an upload refused with 401 offers sign-in, not a retry elsewhere", () =>
     assert.ok(findAll(app.childTree(), (e) => typeof e.type === "function" && e.type.name === "SignInRequired").length > 0);
     assert.deepEqual(b.legacy, []);
   }));
+
+test("a partial or default-grouped draft says so in the review, and a costed row shows its bucket", () =>
+  scenario(async (app, b) => {
+    holdLookups();
+    app.select(xlsx("sheet.xlsx"));
+    await settle(app);
+    const d = sheetDraft("A", [facts("Housing", { qty: "4", unit_cost: "2.50", costed: true, cost_group: "primary_metal_forming", cost_country: "Vietnam" }), facts("Gearbox", { row: 4, qty: "0", costed: true })]);
+    b.okWith("src:sheet.xlsx", {
+      ...d,
+      economics_sources: { ...d.economics_sources, group_costs: "file_default_grouping" },
+      warnings: ["Only part of the document's facts will go into the check: later spreadsheet rows were left out after the first 3000 characters.", "Group costs were put into the default product family's groups, which you did not choose."],
+    });
+    await settle(app);
+    const t = app.text();
+    assert.match(t, /Only part of the document's facts will go into the check/);
+    assert.match(t, /default product family's groups/);
+    const panelText = textOf(panel(app).type(panel(app).props));
+    assert.ok(panelText.includes("primary_metal_forming · Vietnam"), panelText);
+    assert.ok(panelText.includes("zero"), "a zero quantity is shown as costed at zero");
+  }));

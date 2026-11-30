@@ -38,6 +38,13 @@ var codeLike = regexp.MustCompile(`^[0-9]{4}(?:[. ]?[0-9]{2}){0,3}$`)
 
 var tokenName = regexp.MustCompile(`^\[[A-Z][A-Z0-9]*_[A-Za-z0-9]+\]$`)
 
+var nonUSD = regexp.MustCompile(`(?i)(\b(eur|gbp|jpy|cny|rmb|cad|aud|chf|inr|krw|twd|vnd|thb|mxn|myr|sgd|hkd|nzd|brl|sek|nok|dkk|pln|czk|euro)\b|[€£¥₹₩])`)
+var usd = regexp.MustCompile(`(?i)(\busd\b|us\$|\$|us dollar)`)
+
+// costCurrencyOK is true only for a unit cost column that says USD. A named
+// other currency, or no currency at all, is not USD to guess.
+func costCurrencyOK(label string) bool { return usd.MatchString(label) && !nonUSD.MatchString(label) }
+
 var eachUnits = map[string]bool{"pcs": true, "pc": true, "ea": true, "each": true, "unit": true, "units": true, "piece": true, "pieces": true, "set": true, "sets": true, "no": true, "nos": true}
 
 // Join links the document's part rows to the draft by exact name: a row is
@@ -102,6 +109,8 @@ func (sf *SheetFacts) Join(d *Draft) {
 			why("unit cost not given")
 		case has(p.Unclear, "unit_cost"):
 			why("unit cost is not a plain number")
+		case !costCurrencyOK(sf.Labels["unit_cost"]):
+			why("currency is not stated as USD in the unit cost column")
 		case sf.AnnualUnits <= 0:
 			why("annual units not given")
 		case hasQty && (p.Qty == "" || has(p.Missing, "qty")):
@@ -123,11 +132,15 @@ func (sf *SheetFacts) Join(d *Draft) {
 				why("cost is too large")
 				continue
 			}
+			sf.Parts[i].Costed = true
+			sf.Parts[i].CostGroup, sf.Parts[i].CostCountry = c.Group, c.MadeIn
+			if v == 0 {
+				continue // a valid zero: the part costs nothing, no bucket is made for it
+			}
 			if costs[c.Group] == nil {
 				costs[c.Group] = map[string]float64{}
 			}
 			costs[c.Group][c.Plant] += v
-			sf.Parts[i].Costed = true
 		}
 	}
 	if len(costs) > 0 {
@@ -147,8 +160,9 @@ func (sf *SheetFacts) Join(d *Draft) {
 // written (zero kept; a labelled cell left empty or not a plain value is
 // marked), the annual denominators, and what a PDF or photo's local reading
 // states. facts is the prepared text of the source. The block is bounded.
-func (sf *SheetFacts) FactsBlock(facts string) string {
+func (sf *SheetFacts) FactsBlock(facts string) (string, []string) {
 	var b strings.Builder
+	var cut []string
 	lbl := func(k, d string) string {
 		if sf != nil && sf.Labels[k] != "" {
 			return sf.Labels[k]
@@ -185,8 +199,12 @@ func (sf *SheetFacts) FactsBlock(facts string) string {
 			fmt.Fprintf(&b, "Row %d (file %d, sheet %d) %s: %s.\n", p.Row, p.File, p.Sheet, p.Name, strings.Join(f, "; "))
 			if utf8.RuneCountInString(b.String()) > maxFactsBlockRunes {
 				b.WriteString("More rows were omitted.\n")
+				cut = append(cut, fmt.Sprintf("later spreadsheet rows were left out after the first %d characters", maxFactsBlockRunes))
 				break
 			}
+		}
+		if sf.Truncated {
+			cut = append(cut, fmt.Sprintf("only the first %d spreadsheet rows were read", MaxFactParts))
 		}
 		if sf.AnnualUnits > 0 {
 			fmt.Fprintf(&b, "Annual units %v; a unit cost is the cost of one part per finished unit.\n", sf.AnnualUnits)
@@ -195,13 +213,16 @@ func (sf *SheetFacts) FactsBlock(facts string) string {
 			fmt.Fprintf(&b, "Unit price %v per finished unit.\n", sf.UnitPrice)
 		}
 	}
-	if doc := documentText(facts); doc != "" {
+	if doc, was := documentText(facts); doc != "" {
 		b.WriteString("Document text as read locally (may contain reading errors):\n" + doc + "\n")
+		if was {
+			cut = append(cut, fmt.Sprintf("the PDF or photo text was cut at %d characters", maxDocTextRunes))
+		}
 	}
 	if b.Len() == 0 {
-		return ""
+		return "", nil
 	}
-	return FactsMarker + " (as written in the uploaded document, not inferred; \"not given\" and \"unclear\" mark what it left empty or unreadable)\n" + strings.TrimRight(b.String(), "\n") + "\n"
+	return FactsMarker + " (as written in the uploaded document, not inferred; \"not given\" and \"unclear\" mark what it left empty or unreadable)\n" + strings.TrimRight(b.String(), "\n") + "\n", cut
 }
 
 func contains(list []string, k string) bool {
@@ -217,7 +238,7 @@ var pageHeader = regexp.MustCompile(`(?m)^=== FILE \d+ (PAGE|SHEET) \d+ ===$`)
 
 // documentText is the text of the PDF and photo pages in a prepared source,
 // bounded. Spreadsheet sheets are carried as part facts instead.
-func documentText(facts string) string {
+func documentText(facts string) (string, bool) {
 	locs := pageHeader.FindAllStringSubmatchIndex(facts, -1)
 	var b strings.Builder
 	for k, l := range locs {
@@ -232,17 +253,18 @@ func documentText(facts string) string {
 	}
 	out := strings.TrimSpace(b.String())
 	if r := []rune(out); len(r) > maxDocTextRunes {
-		out = string(r[:maxDocTextRunes]) + "\n(cut)"
+		return string(r[:maxDocTextRunes]) + "\n(cut)", true
 	}
-	return out
+	return out, false
 }
 
 // ProductFingerprint is the canonical shape of what a prediction reads from
-// a product: its parts, countries, plants, groups and operations. Tariff
-// codes, names and money are not part of it. The server compares it between
+// a product: its parts, countries, plants, groups, operations and tariff codes
+// (a changed code must not sit beside the document's old code and edition).
+// Names and money are not part of it. The server compares it between
 // the stored draft and a request; a client value is never trusted.
 func ProductFingerprint(p domain.Product) string {
-	type comp struct{ N, M, P, G string }
+	type comp struct{ N, M, P, G, H string }
 	type op struct{ N, P, G string }
 	type plant struct {
 		I, N, C string
@@ -252,9 +274,11 @@ func ProductFingerprint(p domain.Product) string {
 		C  []comp
 		O  []op
 		Pl []plant
+		H  string
 	}
+	v.H = p.HTS
 	for _, c := range p.Components {
-		v.C = append(v.C, comp{c.Name, c.MadeIn, c.Plant, c.Group})
+		v.C = append(v.C, comp{c.Name, c.MadeIn, c.Plant, c.Group, c.HTS})
 	}
 	for _, o := range p.Operations {
 		v.O = append(v.O, op{o.Name, o.Plant, o.Group})
