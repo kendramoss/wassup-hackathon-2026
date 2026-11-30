@@ -182,7 +182,7 @@ export function CasesHome() {
         {cases && (
           <section className="cs-sec" aria-labelledby="yours-h">
             <div className="cs-sec-h">
-              <h2 id="yours-h">Your cases{yours.length ? ` · ${yours.length}` : ""}</h2>
+              <h2 id="yours-h">Your checks{yours.length ? ` · ${yours.length}` : ""}</h2>
             </div>
             {signedOut ? (
               <div className="cs-card cs-signin">
@@ -485,12 +485,12 @@ export function YourCases({ cases, onChange }: { cases: CaseSummary[]; onChange:
         <details className="text-[12.5px] text-dim">
           <summary className="inline-flex min-h-11 cursor-pointer items-center text-ok">What counts</summary>
           <p className="read max-w-[70ch]">
-            Cases where a broker asked for changes, a broker link ends within {FOLLOW_UP_HOURS} hours, or a cited ruling was revoked or modified. Approved links are not counted.
+            Checks where a broker asked for changes, a broker link ends within {FOLLOW_UP_HOURS} hours, or a cited ruling was revoked or modified. Approved links are not counted.
           </p>
         </details>
       </div>
       {shown.length === 0 && <p className="duo mb-3 text-sm text-dim">Nothing needs follow-up.</p>}
-      <ScrollX label="Your cases">
+      <ScrollX label="Your checks">
         <table data-stacks-below="sm" className="w-full border-collapse border border-edge bg-sheet text-[13px] shadow-[4px_4px_0_var(--shadow)] max-sm:block sm:min-w-[760px]">
           <thead className="max-sm:hidden">
             <tr>
@@ -522,7 +522,7 @@ export function YourCases({ cases, onChange }: { cases: CaseSummary[]; onChange:
                       </span>
                       <span className="ml-3 inline-flex gap-2">
                         <Button className="min-h-8 border-fail bg-fail px-3 py-1 text-[12.5px] text-white shadow-none" onClick={() => remove(c.id)}>
-                          Delete case
+                          Delete check
                         </Button>
                         <Button variant="ghost" autoFocus className="min-h-8 px-3 py-1 text-[12.5px]" onClick={() => setConfirming(null)}>
                           Cancel
@@ -541,7 +541,7 @@ export function YourCases({ cases, onChange }: { cases: CaseSummary[]; onChange:
                         {c.display_name}
                       </Link>
                     )}
-                    <span className="text-xs text-dim">Case date {formatDate(c.date)}</span>
+                    <span className="text-xs text-dim">Check date {formatDate(c.date)}</span>
                     <AlertBadge n={c.ruling_alerts} />
                     <ReviewReading c={c} />
                     {rowError?.id === c.id && (
@@ -602,7 +602,7 @@ function RenameField({ value, onDone }: { value: string; onDone: (v: string | nu
   return (
     <input
       ref={ref}
-      aria-label="Case name (Enter saves, Esc cancels)"
+      aria-label="Check name (Enter saves, Esc cancels)"
       maxLength={200}
       className="w-full rounded-[2px] border border-ok bg-white px-2 py-1 text-[13px]"
       value={v}
@@ -697,7 +697,7 @@ function RowMenu({ c, onRename, onDelete }: { c: CaseSummary; onRename: () => vo
             Rename
           </button>
           <button role="menuitem" type="button" disabled={caseReadOnly(c)} title={caseReadOnly(c) ? VIEWER_REASON : undefined} className="block w-full px-3 py-1.5 text-left max-sm:min-h-11 text-fail hover:bg-fail-wash disabled:text-dim disabled:hover:bg-transparent" onClick={() => (setOpen(false), onDelete())}>
-            Delete case…
+            Delete check…
           </button>
         </div>
       )}

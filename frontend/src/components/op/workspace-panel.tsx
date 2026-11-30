@@ -189,8 +189,8 @@ export function WorkspacePanel() {
               >
                 <p className="duo">
                   {confirm.kind === "leave"
-                    ? `Leave ${ws.name}? You lose access to every case in the workspace, including ones you created. Your personal cases stay yours.`
-                    : `Remove ${confirm.email}? They lose access to every case in the workspace, including ones they created.`}
+                    ? `Leave ${ws.name}? You lose access to every check in the workspace, including ones you created. Your personal checks stay yours.`
+                    : `Remove ${confirm.email}? They lose access to every check in the workspace, including ones they created.`}
                 </p>
                 <div className="mt-2 flex gap-2">
                   <Button
@@ -242,7 +242,7 @@ export function WorkspacePanel() {
           </>
         ) : (
           <>
-            <PanelHead>Share cases with your team</PanelHead>
+            <PanelHead>Share checks with your team</PanelHead>
             {mine.invites.length > 0 && (
               <ul className="mb-4 flex flex-col gap-2.5">
                 {mine.invites.map((inv) => (

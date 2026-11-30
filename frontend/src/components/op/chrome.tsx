@@ -69,7 +69,7 @@ export function CaseTabs({
     <div className="no-print z-20 flex min-h-[60px] flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-paper px-4 py-2 text-[13px] sm:sticky sm:top-0 sm:px-10">
     {/* The steps wrap onto a second row on a phone instead of scrolling
         sideways, where "4 Draft for broker" was cut off (judge panel round 5). */}
-    <nav aria-label="Case" className="w-full sm:w-auto">
+    <nav aria-label="Check" className="w-full sm:w-auto">
       <ul className="flex flex-wrap items-center gap-1.5 whitespace-nowrap">
         {caseTabs(followUps, current).map((t) => {
           const on = t.key === current;
@@ -119,7 +119,7 @@ export function CaseTabs({
       )}
       <div className="ml-auto flex flex-wrap items-center gap-3">
         {onAsk && (
-          <button type="button" onClick={onAsk} aria-label="Ask about this case" className="inline-flex min-h-8 items-center rounded-[2px] border border-line bg-sheet px-3 py-1 text-dim hover:border-edge hover:text-ink">
+          <button type="button" onClick={onAsk} aria-label="Ask about this check" className="inline-flex min-h-8 items-center rounded-[2px] border border-line bg-sheet px-3 py-1 text-dim hover:border-edge hover:text-ink">
             Ask
           </button>
         )}
@@ -234,7 +234,7 @@ function CaseSwitcher({ caseId, title }: { caseId?: string; title: ReactNode }) 
     const name = b?.firstElementChild?.textContent?.trim();
     if (!b || !name) return;
     b.title = name;
-    b.setAttribute("aria-label", `${name}. Switch case`);
+    b.setAttribute("aria-label", `${name}. Switch check`);
   });
   useEffect(() => {
     if (!open || cases) return;
@@ -286,10 +286,10 @@ function CaseSwitcher({ caseId, title }: { caseId?: string; title: ReactNode }) 
                 </Link>
               </li>
             ))}
-            {cases === null && <li className="px-2 py-1.5 text-dim">Loading cases…</li>}
+            {cases === null && <li className="px-2 py-1.5 text-dim">Loading…</li>}
           </ul>
           <div className="mt-1 flex justify-between border-t border-line px-2 pt-2">
-            <Link href="/cases" className="text-ok">All cases</Link>
+            <Link href="/cases" className="text-ok">All examples and checks</Link>
             <Link href="/cases/new" className="text-ok">{copy.cases.newCase}</Link>
           </div>
         </div>
@@ -377,7 +377,7 @@ export function DemoNote({ title, message }: { title?: string | null; message?: 
     <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 border border-dashed border-guide bg-sheet px-4 py-3 text-[13px]">
       <span className="duo">{message ?? "Pinned demo: changes here aren't saved."}</span>
       <Link href={demoId ? `/cases/new?demo=${encodeURIComponent(demoId)}` : "/cases/new"} className="text-ok underline underline-offset-2">
-        Start a new case from this demo →
+        Start a new check from this example →
       </Link>
     </div>
   );
@@ -394,9 +394,9 @@ function DailyLimitNote({ e }: { e: ApiError }) {
     <div role="status" className="border border-dashed border-guide bg-sheet px-4 py-3 text-[13px]">
       <p className="duo font-medium text-ink">{key ? "Today's request quota for this API key is used up." : "Today's model budget for this network is used up."}</p>
       {e.message ? <p className="duo mt-1">{sentence(errorText(e.message))}</p> : null}
-      <p className="duo mt-1 text-dim">It resets after 00:00 UTC. Saved cases and demo cases still open.</p>
+      <p className="duo mt-1 text-dim">It resets after 00:00 UTC. Saved checks and examples still open.</p>
       <Link href="/cases" className="mt-1 inline-block text-ok underline underline-offset-2">
-        Open a demo case →
+        Open an example →
       </Link>
     </div>
   );
@@ -409,7 +409,7 @@ function TimeoutNote({ message }: { message: string }) {
     <div role="status" className="border border-dashed border-guide bg-sheet px-4 py-3 text-[13px]">
       <p className="duo">{message}</p>
       <Link href="/cases" className="mt-1 inline-block text-ok underline underline-offset-2">
-        Open Saved cases →
+        Open your saved checks →
       </Link>
     </div>
   );
@@ -443,7 +443,7 @@ export function ErrorBox({ error, onRetry, demoTitle, lead }: { error: unknown; 
       <div role="status" className="border border-dashed border-guide bg-sheet px-4 py-3 text-[13px]">
         <p className="duo">{e.message ? sentence(errorText(e.message)) : "Today's demo budget for model calls is used up."}</p>
         <Link href="/cases" className="mt-1 inline-block text-ok underline underline-offset-2">
-          Open a demo case →
+          Open an example →
         </Link>
       </div>
     );

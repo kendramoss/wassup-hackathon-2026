@@ -210,10 +210,10 @@ export function brokerFailure(e: { status?: number; code?: string } | null | und
 // the shared error box (rate limits, sign-in, network).
 export function ownerFailure(e: { status?: number; code?: string; message?: string } | null | undefined, action: "create" | "revoke"): string | null {
   if (!e) return null;
-  if (e.status === 409) return `This case already has ${MAX_ACTIVE} active links. Revoke one to make another.`;
-  if (e.status === 403) return "You can't change this case, so you can't make or revoke review links.";
+  if (e.status === 409) return `This check already has ${MAX_ACTIVE} active links. Revoke one to make another.`;
+  if (e.status === 403) return "You can't change this check, so you can't make or revoke review links.";
   if (action === "revoke" && e.status === 404) return "That link no longer exists. The list is up to date now.";
-  if (e.status === 404) return "This case was not found. It may have been deleted.";
+  if (e.status === 404) return "This check was not found. It may have been deleted.";
   if (e.code === "audit_unavailable") return "The audit trail is unavailable, so nothing was changed. Try again in a moment.";
   if (e.status === 400) return e.message ? e.message[0].toUpperCase() + e.message.slice(1) + (/[.!?]$/.test(e.message) ? "" : ".") : "That request wasn't valid.";
   return null;

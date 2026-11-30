@@ -165,7 +165,7 @@ type Tier = { key: "origin" | "plan" | "money"; label: string; state: "done" | "
 export type Gap = { field: string; message: string };
 export function findGap(tab: Tab, name: string, date: string, facts: string, product: Product, imported: boolean, failed = false): Gap | null {
   if (name.trim() === "") return { field: "[data-field=name]", message: "Add a product name" };
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { field: "[data-field=date]", message: "Add the case date" };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { field: "[data-field=date]", message: "Add the check date" };
   if (tab === "paste") return facts.trim().length <= 20 ? { field: "#step1-panel textarea", message: "Paste a description (a sentence or more)" } : null;
   if (tab === "bom" && !imported && product.components.length === 0)
     return {
@@ -555,7 +555,7 @@ export function ProductStep() {
 
   return (
     <ActionSlotProvider>
-      <CaseTabs current="product" reached={1} title={name || "New case"} followUps={!japan} />
+      <CaseTabs current="product" reached={1} title={name || "New check"} followUps={!japan} />
       <Main>
         <div className="min-w-0 max-w-[1020px]">
           {viaBusiness ? (
@@ -972,7 +972,7 @@ export function ProductStep() {
                 onNeedSource={showMissing}
                 help={
                   tab === "paste"
-                    ? "Sets duty rates for the plan, once the case has parts and plants. Optional."
+                    ? "Sets duty rates for the plan, once the check has parts and plants. Optional."
                     : "Sets duty rates for the plan. Optional."
                 }
               />
@@ -1163,7 +1163,7 @@ function PredictStatus({ since, date, stages, japan }: { since: number; date: st
       ) : (
         <ol className="duo mt-3 flex list-decimal flex-col gap-1 pl-5 text-body">
           <li>Reading your product: each part, where it is made, what each plant does.</li>
-          <li>Finding earlier CBP rulings dated before {date || "the case date"} on similar products.</li>
+          <li>Finding earlier CBP rulings dated before {date || "the check date"} on similar products.</li>
           <li>Weighing those rulings to predict the origin CBP would likely assign.</li>
         </ol>
       )}

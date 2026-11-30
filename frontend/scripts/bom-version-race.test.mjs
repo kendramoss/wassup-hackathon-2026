@@ -70,7 +70,7 @@ test("compare A, select B, resolve A: A's preview cannot authorise applying B", 
   app.pending["A.csv"].ok();
   await app.flush();
   assert.doesNotMatch(app.markup(), /changes of A\.csv/, "A's result is not shown for B");
-  assert.equal(app.button("Apply to this case"), undefined, "Apply is not offered for a file that was not compared");
+  assert.equal(app.button("Apply to this check"), undefined, "Apply is not offered for a file that was not compared");
   assert.deepEqual(applied(app), []);
 });
 
@@ -106,7 +106,7 @@ test("after B is selected, comparing B then applying uses B", async () => {
   app.pending["B.csv"].ok();
   await app.flush();
   assert.match(app.markup(), /changes of B\.csv/);
-  app.button("Apply to this case").props.onClick();
+  app.button("Apply to this check").props.onClick();
   app.refresh();
   await app.flush();
   assert.deepEqual(applied(app), ["B.csv"]);
@@ -124,7 +124,7 @@ test("control: current-file compare then apply still works", async () => {
   app.pending["A.csv"].ok();
   await app.flush();
   assert.match(app.markup(), /changes of A\.csv/);
-  app.button("Apply to this case").props.onClick();
+  app.button("Apply to this check").props.onClick();
   app.refresh();
   await app.flush();
   assert.deepEqual(applied(app), ["A.csv"]);
@@ -152,7 +152,7 @@ test("an Apply that finishes after another file was picked still reloads the cas
     }
     return real(url, init);
   };
-  app.button("Apply to this case").props.onClick();
+  app.button("Apply to this check").props.onClick();
   app.refresh();
   await app.flush();
   app.pick(file("B.csv"));

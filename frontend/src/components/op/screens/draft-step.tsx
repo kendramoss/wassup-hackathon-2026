@@ -112,7 +112,7 @@ function Draft({ id, c, setCase }: CaseCtx) {
     if (r.ok) return true;
     setDrafts({});
     if (r.reason === "failed" && r.error) setError(r.error);
-    else if (r.reason === "changed") setError(new ApiError("The case changed after this letter was drafted. Draft it again.", 409, "conflict", true));
+    else if (r.reason === "changed") setError(new ApiError("The check changed after this letter was drafted. Draft it again.", 409, "conflict", true));
     else setError(new ApiError("Couldn't confirm this letter is current. Try again.", 0, "internal", true));
     return false;
   };

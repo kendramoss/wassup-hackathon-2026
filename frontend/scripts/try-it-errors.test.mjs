@@ -62,7 +62,7 @@ test("the daily-limit note has the backend message, a demo link and the UTC rese
   assert.match(t, /Today's model budget for this network is used up\./);
   assert.match(t, /You have used your share of today's model budget; saved cases still work/);
   assert.match(t, /resets after 00:00 UTC/);
-  assert.match(t, /Open a demo case →/);
+  assert.match(t, /Open an example →/);
   assert.match(m, /href="\/cases"/);
   assert.doesNotMatch(t, /Too many requests|41237| s\b|Try again/);
   assert.match(m, /role="status"/);
@@ -86,8 +86,8 @@ test("a non-JSON 504 becomes the timeout note, not 'The API returned 504.'", () 
   assert.deepEqual(e, { message: TIMEOUT_MESSAGE, status: 504, code: "timeout", retryable: false, retryAfter: null });
   const m = html(ErrorBox, { error: new ApiError(e.message, 504, "timeout", false), onRetry: () => {} });
   const t = text(m);
-  assert.match(t, /taking longer than the page can wait\. The run may still finish: check Saved cases\./);
-  assert.match(t, /Open Saved cases →/);
+  assert.match(t, /taking longer than the page can wait\. The run may still finish: look in your saved checks./);
+  assert.match(t, /Open your saved checks →/);
   assert.match(m, /href="\/cases"/);
   assert.doesNotMatch(t, /504|Try again/);
 });

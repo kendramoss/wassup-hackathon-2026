@@ -5,7 +5,7 @@ import { AppBar, PageLoading } from "@/components/op/chrome";
 import { ProductStep } from "@/components/op/screens/product-step";
 import { NewCaseBar } from "@/components/op/business/new-case-bar";
 
-export const metadata: Metadata = { title: "New case" };
+export const metadata: Metadata = { title: "New check" };
 
 // Instrument Sans for the business bar and intro when the form is opened
 // from the business view (?via=business).

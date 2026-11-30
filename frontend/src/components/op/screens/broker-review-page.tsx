@@ -393,7 +393,7 @@ function Decide({ p, token, onPacket, onGone, preview }: { p: BrokerPacket; toke
       const r = await api.brokerDecision(token, check.body);
       onPacket({ ...p, review: r.review });
       setComment("");
-      setDone(`Recorded: ${decisionLabel[decision].toLowerCase()}. The sender sees it on their case. You can record another decision if you change your mind.`);
+      setDone(`Recorded: ${decisionLabel[decision].toLowerCase()}. The sender sees it on their check. You can record another decision if you change your mind.`);
     } catch (err) {
       const kind = brokerFailure(err instanceof ApiError ? { status: err.status, code: err.code } : null);
       if (kind === "not_found" || kind === "expired" || kind === "revoked") return onGone(err);

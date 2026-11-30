@@ -69,7 +69,7 @@ test("the revocation page shows the box, whether the change touches the answer, 
   const m = html(RevocationExample, {});
   const t = text(m);
   assert.match(t, /Recorded example/);
-  assert.match(t, /A ruling this case relies on has changed/);
+  assert.match(t, /A ruling this check relies on has changed/);
   assert.match(t, /Ruling N344694 cited by this answer was modified by H344999 on 6 May 2026/);
   // D531: the box says the change does not touch this answer (Vietnam).
   assert.match(t, /H344999 modified N344694, and the origin held moved from China to Taiwan\. This case's answer was Vietnam, so the change does not touch the answer directly\. Re-check still recommended\./);

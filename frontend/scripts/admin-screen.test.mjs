@@ -138,7 +138,7 @@ test("the server has the last word: an admin whose overview is 403 or 404 sees a
     assert.match(app.text(), status === 403 ? /Only workspace admins/ : /not in a workspace/);
     assert.equal(app.alert(), undefined);
     assert.equal(app.has("NameSection"), false, "no section is shown");
-    assert.ok(app.text().includes("Back to cases"));
+    assert.ok(app.text().includes("Back to examples and checks"));
   }
 });
 
@@ -302,7 +302,7 @@ test("audit: first page, filter search replaces it, More appends by cursor, empt
   const app = mount(screen.AuditSection, { ws: "ws1" }, pages);
   await app.start();
   assert.equal(findAll(app.inst.tree, (e) => e.type === "tr").length, 3, "head + two events");
-  assert.match(app.text(), /Case created/);
+  assert.match(app.text(), /Check created/);
   await app.click("More");
   assert.match(app.text(), /Workspace renamed/);
   assert.equal(app.btn("More"), undefined, "no cursor at the end");
@@ -461,7 +461,7 @@ test("a workspace key is made with a role the admin picks: viewer first, editor,
   });
   await app.start();
   assert.match(app.text(), /Editor/);
-  assert.match(app.text(), /Own cases only/, "a key from before roles");
+  assert.match(app.text(), /Own checks only/, "a key from before roles");
   const sel = findAll(app.inst.tree, (e) => e.type === "select")[0];
   assert.deepEqual(findAll(sel, (e) => e.type === "option").map((o) => o.props.value), ["viewer", "editor"], "no admin choice");
   sel.props.onChange({ target: { value: "editor" } });
