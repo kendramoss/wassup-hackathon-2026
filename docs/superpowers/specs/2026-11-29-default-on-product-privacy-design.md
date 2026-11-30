@@ -8,6 +8,18 @@ Build privacy into the **actual product**, not a demo-only endpoint. The user ch
 
 Automatically minimize unnecessary PII and company identifiers while preserving decision-critical countries, production steps, material transformations, tariff codes/editions, values/denominators and missingness. Necessary manufacturing facts may still reach the configured processor; say so clearly. Do not claim universal anonymity or legal certification. Outside legal/domain review is NOT a hackathon blocker. The user's edited PowerPoint is untouched.
 
+## Document-first extension approved 30 November 2026
+
+The audience supplies XLSX, CSV, PDF and existing supported image documents. The user approved extending actual intake and evaluation to those file formats after the text-centric validation gap was identified. File inputs must be real binaries, not strings merely labelled spreadsheet or OCR; JSON/JSONL remains acceptable for labels, manifests and result receipts.
+
+Reuse the bounded Excelize BOM reader and local OCR, not a new model, Python service or document platform. Preserve all visible worksheet rows/columns and meaningful table/header/merged-header boundaries through local classification and sealed-source/send round trips. Unknown visible columns cannot be silently discarded. Keep legacy first-sheet BOM import behavior through its existing API. Source upload additionally accepts bounded XLSX/CSV; existing direct image/PDF extraction contracts do not start forwarding spreadsheets as model media.
+
+Use field/column/section context to recognize private supplier/customer/contact values and manufacturing country, material, process, code, quantity, unit and missingness. Formatting is evidence, never a blanket PII exemption. A name, email, identifier or private inventory match inside a manufacturing cell remains protected. Preserve strong role/suffix/inventory precedence and per-send checking. Reuse the existing OCR row/column dialect where it safely represents cells; prevent literal cell delimiters, newlines or marker strings from forging structure. If a small shared codec/parser extension is necessary, test normalized offsets and round-trip fidelity, never silently discard or alter meaningful values.
+
+Read visible cached/displayed values only. Do not execute formulas, macros, external references or links; do not expose original filenames, sheet names, hidden sheets/rows/columns, comments, properties, attachments or formula text. Retain existing upload/archive/XML/pixel/page/cell limits, add aggregate worksheet/text limits, and refuse malformed or over-budget inputs with value-free errors. Merged data cells must not duplicate amounts or operations; merged/title headers must not misassign private columns.
+
+Validate real generated XLSX/CSV/PDF binaries through authenticated upload, local preparation, compiler, sealed storage, source reuse and captured provider/MCP outputs. Cover title rows, merged/repeated headers, multiple visible sheets/pages, unknown columns, private values in decision columns and the converse. Generated fixtures are synthetic documents, not claimed customer evidence. Keep a separate file-input cohort; do not relabel, replace or waive the previous failed narrative study, existing safety gates or unresolved model-confidence findings. No paid study follows automatically from engineering tests.
+
 ## Recommended design
 
 ### 1. One automatic compiler, two enforcement boundaries

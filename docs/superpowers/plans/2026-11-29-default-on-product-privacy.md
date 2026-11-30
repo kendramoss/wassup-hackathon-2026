@@ -102,3 +102,58 @@
 - [ ] Run Go race/unit/vet/claims checks, frontend tests/lint/build, actual container/app and MCP upload/reference/plan/chat/human-view smoke tests.
 - [ ] Independent engineering whole-branch review; correct exact-head CI; check watched-path diff/provider automation before authorized push/merge; no unrelated branches or locks.
 - [ ] Dedicated real key and recipient configuration are actual activation dependencies, not specialist-review requirements. Test with isolated keys; never substitute unrelated secrets. Verify deployed revision/live protected behavior before claiming deployed; update issue #999 and roadmap accurately.
+
+## User-approved document-first extension (30 November 2026)
+
+Execute Tasks 8–10 now under the user's explicit instruction to proceed with XLSX/PDF file formats. They extend the existing approved intake, not another backend feature or a replacement study. Task 7's prior failed narrative qualification remains failed. Read the document-first extension in the Spec. Keep the existing plan workspace and one source writer at a time.
+
+Additional constraints: no new dependency/model/runtime; no paid call or Reserved access in Tasks 8–10; no local container/engine/VM/global-cache operation. Every local Go invocation explicitly sets `UNDE_SKIP_CONTAINER_TEST=1 UNDE_CONTAINER_ENGINE=/usr/bin/false GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local GOENV=off GOFLAGS='' GOWORK=off`. Retain full stdout/stderr and EXIT_STATUS. Source upload remains authenticated and opaque-reference based. The historical eval-slice trigger note above is superseded by the owner's current manual-only workflow; never invoke or modify it.
+
+### Task 8: Bounded visible-sheet reader and structure-preserving local preparation
+
+**Files:** create `backend/internal/bom/sheets.go`, `sheets_test.go`, `backend/internal/extract/sheets.go`, `sheets_test.go`; modify `backend/internal/bom/bom.go` only for shared internals/legacy compatibility and `backend/internal/extract/source.go` for preparation dispatch.
+
+**Interfaces:** add `bom.ReadSheets(ctx context.Context, r io.Reader) ([]Sheet, error)` with `type CellRange struct { FirstRow, FirstCol, LastRow, LastCol int }` and `type Sheet struct { Rows [][]string; RowNumbers, Columns []int; Merges []CellRange }`. Positions/ranges are original 1-based coordinates, while Rows contains only aligned visible cells. Never return original sheet names. Existing `ReadRows(io.Reader) ([][]string,error)` remains first-visible-sheet compatible. Add local `extract.prepareSheets(ctx context.Context, sheets []bom.Sheet, file int) (media.Prepared,error)`; existing `Extractor.PrepareMedia(ctx,[]File)` dispatches sheets locally and retains OCR for image/PDF. Keep the renderer in extract (imports both bom and media); do not introduce a media→bom import cycle.
+
+- [ ] Add actual Excelize-built workbook and CSV tests before implementation. This core assertion must initially fail because ReadSheets is absent:
+
+```go
+f := excelize.NewFile()
+_ = f.SetCellValue("Sheet1", "A1", "Manufacturing summary")
+_, _ = f.NewSheet("Components")
+_ = f.SetSheetRow("Components", "A1", &[]any{"Material", "Country", "Supplier"})
+_ = f.SetSheetRow("Components", "A2", &[]any{"Water Treatment", "Vietnam", "Example Supplier 473 Ltd"})
+b, err := f.WriteToBuffer()
+if err != nil { t.Fatal(err) }
+sheets, err := ReadSheets(context.Background(), bytes.NewReader(b.Bytes()))
+if err != nil || len(sheets) != 2 { t.Fatalf("visible sheets: %v, %v", sheets, err) }
+if got := sheets[1].Rows[1][0]; got != "Water Treatment" { t.Fatalf("lost fact: %q", got) }
+```
+
+- [ ] Cover first-sheet compatibility, title rows, merged headers without duplicated merged data, two visible sheets, hidden sheet/row/column exclusion, unknown visible columns, blanks versus zero, cached formula values without formula execution/text, comments/properties/defined names/external links excluded, truncated/oversized/zip-bomb/wide/tall/canceled inputs. Private-looking filenames and sheet names never enter Prepared.Text.
+- [ ] Implement bounded reading: 5 MiB file bytes (detect excess, never silently truncate), existing 32 MiB unzip/16 MiB XML/64 columns/2,000 bytes per cell. New-source aggregate per workbook: at most 10 visible sheets, 64 total sheet entries, 1,000 scanned rows, 64,000 cells and 400,000 prepared-text bytes. Refuse excess with value-free errors. Check cancellation while scanning. The old importer does not start rejecting or consuming later sheets.
+- [ ] Render explicit file/sheet boundaries and aligned rows/cells, retaining all visible columns and missingness. Reuse OCR dialect where safe. Add delimiter/newline/marker-in-cell adversarial tests; never allow cell content to forge a row, header or private-column assignment. Use a small shared codec/parser only if necessary, not silent character/data deletion. Keep mixed-file indices stable and total source page/sheet units bounded at 10.
+- [ ] Pure spreadsheet preparation works without the OCR runtime; image/PDF preparation still requires its existing local runtime. No raw sheet bytes can reach model media. Run focused bom/extract tests and vet with all safety flags; commit explicit own files and report APIs/RED/GREEN/limits, then stop for independent review.
+
+### Task 9: Actual upload, contextual role classification and source round-trip
+
+**Files:** `backend/internal/httpapi/media.go`, `privacy_sources.go`, new `privacy_source_files_test.go`; `backend/internal/confidential/roles.go` and focused file-role tests only as observed failures require; `backend/internal/media/mediatest/fixtures.go` and actual OCR tests; relevant frontend upload accept/validation and concise docs/tests. Read frontend/AGENTS.md and applicable installed Next guides before frontend changes.
+
+**Interfaces:** new internal `readSourceFiles(w http.ResponseWriter,r *http.Request) ([]extract.File,string,string,error)` accepts checked CSV/XLSX plus existing image/PDF for /v1/sources. Keep legacy readMedia/image extraction behavior unchanged. Use Task 8's existing PrepareMedia signature and existing sealed facts/source_id lifecycle, not a caller-selected exemption or raw export.
+
+- [ ] First add a multipart **real XLSX** upload regression and a **real generated PDF with party column** regression, not simulatedOCR strings. Upload as an authorized principal, reopen/reuse the returned source_id, extract/predict against a recording model, inspect both MCP channels and the final guarded provider request. Wrong principal/foreign token cannot gain access.
+- [ ] Assert private Supplier/Contact cells become owned tokens; material/process/country/HTS+edition/quantity/unit/order/blanks survive. Add a private person/email inside a manufacturing or Notes cell: that content must still be minimized. Test the same technical words in a private party column versus a manufacturing description without granting a blanket public-cell exemption.
+- [ ] Support title/merged/repeated headers and unknown visible columns using actual structure. A data row cannot become a header and clear a known private-column role. Improve local NER context/role handling only from observed real-file failures; do not disable PERSON/ORG, add fixture-ID exemptions or merely rename an allowlist. Unknown/ambiguous content still undergoes safe detection.
+- [ ] Verify preparation is stable across first compile → sealed save → sourceBody → rebase → final per-send Prepare. Compare preserved facts and party-token identity, not random nonce bytes across unrelated contexts. If in-band structure cannot survive, add minimal server-derived sealed layout provenance with tests; never trust a body/header layout flag as an egress bypass.
+- [ ] Source sniffing checks content, not filename/Content-Type claims; arbitrary ZIP/docx/macro-enabled workbooks and malformed CSV fail closed. Require a real multi-column CSV record, while allowing title/blank rows and quoted multiline cells. Keep 4 files/8 MiB total and spreadsheet 5 MiB per file; apply all aggregate limits. Widen only actual source-upload UI accepted formats and truthful limits, no unrelated redesign.
+- [ ] Run focused real-file/native-OCR, compiler/guard/MCP and frontend checks; use existing CI for Linux image validation. Commit/report measured capabilities and unresolved formats; no claim that file support resolves prior model-confidence safety failures. Independent review before next task.
+
+### Task 10: Separate reproducible file-input cohort and offline report
+
+**Files:** new `eval/privacy/document-input-v1/` manifest/labels/README plus actual file fixtures or deterministic generators; focused `backend/internal/httpapi/privacy_document_cohort_test.go` using actual source upload and recording model. No edits to prior frozen fixtures/protocol/results.
+
+- [ ] Freeze a separate synthetic-document cohort: title+merged-header XLSX, multi-sheet XLSX, unknown-column/multiline CSV, repeated-header PDF and party-column PDF, with private canaries in identity and manufacturing cells and independently specified vital facts. Generate/open actual .xlsx/.csv/.pdf bytes; never substitute JSON facts for the input. Mark fixtures synthetic, not customer evidence.
+- [ ] Manifest binds case ID, file format, actual file SHA256, generator/version if used, expected private spans/roles and preserved country/process/code/value/unit/order/missingness. JSON/JSONL is only metadata/results. If binary generation is not byte-stable, retain exact generated inputs/hashes and do not claim determinism.
+- [ ] Drive actual authenticated multipart upload → source ID → reuse/extract/predict → provider capture and MCP views for every fixture. Report unsupported/refused/missing/altered/leaked outcomes explicitly, including zero-call refusals. Raw binary/metadata/private canaries must not reach external-model parts, public outputs or error/log channels.
+- [ ] Produce a private offline engineering report: per-format coverage, detection misses/false redactions and fact loss, processing latency and native OCR/tool versions. No model-accuracy or live-study result invented from a fake model. Any later paid utility study needs a prospective source-bound file-input design and existing budget authority; never relabel historical narrative failures.
+- [ ] Independent engineering review; exact-head CI; retain draft/unreleased status until actual release evidence supports it. PowerPoint and custom-template roadmap handoff remain untouched.
