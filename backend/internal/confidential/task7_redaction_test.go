@@ -130,7 +130,7 @@ func TestTask7TechnicalTokenization(t *testing.T) {
 			t.Errorf("%q should be technical", s)
 		}
 	}
-	for _, s := range []string{"UV-C Marlowe", "UV-X LED Technology", "Water", "LED", "Notes", "Explanatory", "Hartwell Water Treatment", "UVC Hartwell Technology", "Wat​er Treatment"} {
+	for _, s := range []string{"UV-C Marlowe", "UV-X LED Technology", "Water", "LED", "Notes", "Explanatory", "Hartwell Water Treatment", "UVC Hartwell Technology", "Wat\u200ber Treatment"} {
 		if technicalDescriptor(s) {
 			t.Errorf("%q should not be technical", s)
 		}
