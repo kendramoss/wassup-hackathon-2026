@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -296,7 +297,35 @@ func ScopeFirstLimits(snapshot string) []string {
 // ScopeFirstNotice is shown with every scope-first result.
 const ScopeFirstNotice = "Screening only. A model read the written scope of each order that could cover a part against the part's name; the written scope governs, and only the U.S. Department of Commerce decides whether a product is within it. This does not change the origin answer or any duty figure."
 
-type callBudget struct{ left int64 }
+// callBudget caps the model calls of a request. A cache-only budget allows
+// none and instead answers from the scope-aware memo.
+type callBudget struct {
+	left      int64
+	cacheOnly bool
+}
+
+var errNotCached = errors.New("adcvd: not in the scope-aware memo")
+
+// cachedScreen is Screen from the scope-aware memo only: never the model and
+// never the process-wide maps.
+func (s *ScopeFirst) cachedScreen(ctx context.Context, desc string, pool []PoolEntry) ([]bool, error) {
+	if s.memo != nil {
+		if v, ok := s.getScreen(ctx, screenKey(desc, pool)); ok {
+			return v, nil
+		}
+	}
+	return nil, errNotCached
+}
+
+// cachedRead is Read from the scope-aware memo only.
+func (s *ScopeFirst) cachedRead(ctx context.Context, desc string, c Candidate) (Reading, error) {
+	if s.memo != nil {
+		if v, ok := s.getRead(ctx, PairKey(Order{Product: c.Product, Country: c.Country, ScopeText: c.Scope}, desc)); ok {
+			return v, nil
+		}
+	}
+	return Reading{}, errNotCached
+}
 
 func (b *callBudget) take() bool { return atomic.AddInt64(&b.left, -1) >= 0 }
 
@@ -310,8 +339,19 @@ func (t *Table) CheckScopeFirst(in Input, sf *ScopeFirst) Result {
 // CheckScopeFirstCtx is CheckScopeFirst with a context (a part whose calls
 // run past it is not checked) and a cap on the model calls of the request.
 func (t *Table) CheckScopeFirstCtx(ctx context.Context, in Input, sf *ScopeFirst, maxCalls int) Result {
+	return t.checkScopeFirst(ctx, in, sf, &callBudget{left: int64(maxCalls)})
+}
+
+// CheckScopeFirstCachedCtx answers from the scope-aware memo bound to ctx and
+// asks the model nothing: a part whose screen or readings are not all in the
+// memo is not checked. Without a memo (the process-wide maps) nothing is
+// answered.
+func (t *Table) CheckScopeFirstCachedCtx(ctx context.Context, in Input, sf *ScopeFirst) Result {
+	return t.checkScopeFirst(ctx, in, sf, &callBudget{cacheOnly: true})
+}
+
+func (t *Table) checkScopeFirst(ctx context.Context, in Input, sf *ScopeFirst, budget *callBudget) Result {
 	res := Result{Snapshot: t.snapshot, Fetched: t.fetched, Orders: len(t.orders), Notice: ScopeFirstNotice, Limits: ScopeFirstLimits(t.snapshot), Parts: make([]PartResult, len(in.Parts))}
-	budget := &callBudget{left: int64(maxCalls)}
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, readerParallel)
 	for i, p := range in.Parts {
@@ -364,10 +404,13 @@ func (t *Table) scopeFirstPart(ctx context.Context, p Part, sf *ScopeFirst, budg
 		r.Status, r.Reason = StatusNotChecked, why
 		return r
 	}
-	if !budget.take() {
+	screen, read := sf.Screen, sf.Read
+	if budget.cacheOnly {
+		screen, read = sf.cachedScreen, sf.cachedRead
+	} else if !budget.take() {
 		return notRead("The request asked for more model reads than one request allows; check this part in a request of its own.")
 	}
-	keep, err := sf.Screen(ctx, desc, pool)
+	keep, err := screen(ctx, desc, pool)
 	if err != nil {
 		return notRead("The scope reader did not answer; try again.")
 	}
@@ -385,7 +428,7 @@ func (t *Table) scopeFirstPart(ctx context.Context, p Part, sf *ScopeFirst, budg
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, scopeFirstReaders)
 	for _, j := range jobs {
-		if !budget.take() {
+		if !budget.cacheOnly && !budget.take() {
 			continue
 		}
 		wg.Add(1)
@@ -393,7 +436,7 @@ func (t *Table) scopeFirstPart(ctx context.Context, p Part, sf *ScopeFirst, budg
 		go func() {
 			defer wg.Done()
 			defer func() { <-sem }()
-			if rd, err := sf.Read(ctx, desc, pool[j.i].Candidate); err == nil {
+			if rd, err := read(ctx, desc, pool[j.i].Candidate); err == nil {
 				j.rd, j.ok = rd, true
 			}
 		}()

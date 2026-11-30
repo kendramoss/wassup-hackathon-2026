@@ -166,6 +166,36 @@ func (a *api) adcvdPrivacyScopeFirst(ctx context.Context, in adcvd.Input) *adcvd
 	if !ok || a.flights == nil || a.d.Privacy == nil {
 		return pending()
 	}
+	// What the scope memo already holds under the reader's own operation
+	// needs no model call and no turn, whoever else is being checked. The
+	// operation is re-validated after the lookup, so nothing memoized is
+	// shown to a reader that is no longer authorised for this case version.
+	cached := t.CheckScopeFirstCachedCtx(ctx, in, sf)
+	if _, ok := a.d.Privacy.FlightKey(ctx, "adcvd:cached"); !ok {
+		return pending()
+	}
+	missing := false
+	for i := range cached.Parts {
+		if cached.Parts[i].Status == adcvd.StatusNotChecked {
+			missing = true
+			cached.Parts[i].Reason = adcvdCasePending
+		}
+	}
+	if !missing {
+		return &cached
+	}
+	pending = func() *adcvd.Result {
+		res := caseScopePending(t, sf, in)
+		if _, ok := a.d.Privacy.FlightKey(ctx, "adcvd:cached"); !ok {
+			return &res
+		}
+		for i := range res.Parts {
+			if res.Parts[i].Status == adcvd.StatusNotChecked && cached.Parts[i].Status != adcvd.StatusNotChecked {
+				res.Parts[i] = cached.Parts[i]
+			}
+		}
+		return &res
+	}
 	key := caseScopeKey(in)
 	waitCtx, cancel := context.WithTimeout(ctx, adcvdCaseWait)
 	defer cancel()

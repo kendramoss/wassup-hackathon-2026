@@ -28,12 +28,28 @@ type barrierModel struct {
 	calls   atomic.Int64
 	entered chan struct{}
 	gate    chan struct{}
+	gmu     sync.Mutex
 	fail    atomic.Bool
 	// onRead runs inside a reading call, before it answers.
 	onRead func()
 }
 
 func (m *barrierModel) Provider() string { return "fake" }
+
+// hold makes later calls wait on a fresh barrier, which the returned func opens.
+func (m *barrierModel) hold() func() {
+	g := make(chan struct{})
+	m.gmu.Lock()
+	m.gate = g
+	m.gmu.Unlock()
+	return func() { close(g) }
+}
+
+func (m *barrierModel) barrier() chan struct{} {
+	m.gmu.Lock()
+	defer m.gmu.Unlock()
+	return m.gate
+}
 
 func (m *barrierModel) Generate(ctx context.Context, req llm.Request) (llm.Response, error) {
 	m.calls.Add(1)
@@ -42,7 +58,7 @@ func (m *barrierModel) Generate(ctx context.Context, req llm.Request) (llm.Respo
 	default:
 	}
 	select {
-	case <-m.gate:
+	case <-m.barrier():
 	case <-ctx.Done():
 		return llm.Response{}, ctx.Err()
 	}
@@ -142,6 +158,17 @@ func (e *privacyReadEnv) await(t *testing.T, ch chan struct{}, what string) {
 	}
 }
 
+// drain forgets model-call announcements of finished checks.
+func (e *privacyReadEnv) drain() {
+	for {
+		select {
+		case <-e.model.entered:
+		default:
+			return
+		}
+	}
+}
+
 func (e *privacyReadEnv) flightsStarted() int {
 	e.a.flights.mu.Lock()
 	defer e.a.flights.mu.Unlock()
@@ -196,7 +223,9 @@ func TestPrivacyReadReturnsBeforeTheModelAndTheChildCompletesTheMemo(t *testing.
 	if st, _ := partOf(t, res); st != adcvd.StatusPossible {
 		t.Fatalf("next read = %s, want the finished answer", st)
 	}
-	e.await(t, e.finished, "the memo-only check to end")
+	if n := e.flightsStarted(); n != 1 {
+		t.Fatalf("the memoized read started a second flight (%d)", n)
+	}
 	if n := e.model.calls.Load(); n != 2 {
 		t.Fatalf("the next read made %d more model calls", n-2)
 	}
@@ -381,4 +410,138 @@ func TestPrivacyReadWithoutAScopedFlightMakesNoModelCall(t *testing.T) {
 			}
 		})
 	}
+}
+
+func (e *privacyReadEnv) twoParts(c store.Case) store.Case {
+	c.Product = &domain.Product{Name: "Stone saw", Components: []domain.Component{
+		{Name: "diamond blade", MadeIn: "China", HTS: "8202.39.00.00"},
+		{Name: "diamond segment", MadeIn: "China", HTS: "8202.39.00.00"},
+	}}
+	return c
+}
+
+// A case whose readings are all memoized answers at once while another case's
+// check holds the one global fill turn: no raw call, no new lease, no flight.
+func TestPrivacyCachedCaseAnswersWhileAnotherCaseHoldsTheFill(t *testing.T) {
+	withCaseTimes(t, 20*time.Second, 120*time.Second)
+	e := newPrivacyReadEnv(t)
+	a := e.newCase(t, "ca", "tenant-a")
+	b := e.newCase(t, "cb", "tenant-b")
+	open := e.model.hold()
+	open()
+	if st, _ := partOf(t, e.read(t, a, false)); st != adcvd.StatusPossible {
+		t.Fatalf("case A = %s", st)
+	}
+	e.await(t, e.finished, "case A's check to end")
+	e.drain()
+
+	release := e.model.hold()
+	adcvdCaseWait = 20 * time.Millisecond
+	if st, _ := partOf(t, e.read(t, b, false)); st != adcvd.StatusNotChecked {
+		t.Fatalf("case B = %s, want pending", st)
+	}
+	e.await(t, e.model.entered, "case B's model call")
+	calls, started := e.model.calls.Load(), e.flightsStarted()
+	if st, _ := partOf(t, e.read(t, a, false)); st != adcvd.StatusPossible {
+		t.Fatalf("cached case A under B's barrier = %s, want the memoized answer", st)
+	}
+	if n := e.model.calls.Load(); n != calls {
+		t.Fatalf("the cached read made %d raw calls", n-calls)
+	}
+	if n := e.flightsStarted(); n != started {
+		t.Fatalf("the cached read started %d flights", n-started)
+	}
+	if n := e.leases(t); n != 1 {
+		t.Fatalf("%d leases held, want only B's check", n)
+	}
+	release()
+	e.await(t, e.finished, "case B's check to end")
+}
+
+// A part memoized under the reader's operation is answered at once; the rest
+// stay pending and are read by the flight, whose first call is for the part
+// that was missing.
+func TestPrivacyPartialMemoAnswersKnownPartsAndLeavesTheRestPending(t *testing.T) {
+	withCaseTimes(t, 20*time.Second, 120*time.Second)
+	e := newPrivacyReadEnv(t)
+	c := e.newCase(t, "c1", "o1")
+	e.model.hold()()
+	e.read(t, c, false)
+	e.await(t, e.finished, "the first check to end")
+	e.drain()
+	adcvdCaseWait = 20 * time.Millisecond
+	release := e.model.hold()
+	res := e.read(t, e.twoParts(c), false)
+	if len(res.Parts) != 2 || res.Parts[0].Status != adcvd.StatusPossible || res.Parts[1].Status != adcvd.StatusNotChecked || res.Parts[1].Reason != adcvdCasePending {
+		t.Fatalf("parts = %+v", res.Parts)
+	}
+	e.await(t, e.model.entered, "the missing part's model call")
+	if n := e.model.calls.Load(); n != 3 {
+		t.Fatalf("%d calls, want the 2 of the first check and 1 screen of the missing part", n)
+	}
+	release()
+	e.await(t, e.finished, "the second check to end")
+}
+
+// Memoized readings are not handed to a case that was deleted, changed, or
+// belongs to another tenant or case.
+func TestPrivacyMemoIsNotReplayedAfterDeleteVersionChangeOrToAnotherScope(t *testing.T) {
+	withCaseTimes(t, 20*time.Millisecond, 120*time.Second)
+	e := newPrivacyReadEnv(t)
+	a := e.newCase(t, "ca", "tenant-a")
+	other := e.newCase(t, "cb", "tenant-b")
+	e.model.hold()()
+	adcvdCaseWait = 20 * time.Second
+	e.read(t, a, false)
+	e.await(t, e.finished, "the check to end")
+	e.drain()
+	adcvdCaseWait = 20 * time.Millisecond
+	release := e.model.hold()
+	calls := e.model.calls.Load()
+
+	// A reader bound before the deletion no longer gets the memoized answer.
+	r := httptest.NewRequest("GET", "/v1/cases/"+a.ID, nil)
+	r.Pattern = "GET /v1/cases/{id}"
+	r.SetPathValue("id", a.ID)
+	next, end, err := e.a.privacyView(r, a.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := e.flightsStarted()
+	if err := e.cs.Delete(context.Background(), a.ID); err != nil {
+		t.Fatal(err)
+	}
+	res := e.a.adcvdCaseScopeFirst(a, next.Context())
+	end()
+	if st, _ := partOf(t, res); st != adcvd.StatusNotChecked {
+		t.Fatalf("deleted case got %s", st)
+	}
+	if e.model.calls.Load() != calls || e.flightsStarted() != started {
+		t.Fatal("a deleted case's read reached the model or a flight")
+	}
+
+	if st, _ := partOf(t, e.read(t, other, false)); st != adcvd.StatusNotChecked {
+		t.Fatalf("another tenant's case got %s", st)
+	}
+	e.await(t, e.model.entered, "the other case's model call")
+
+	e2 := newPrivacyReadEnv(t)
+	v := e2.newCase(t, "cv", "tenant-v")
+	adcvdCaseWait = 20 * time.Second
+	e2.model.hold()()
+	e2.read(t, v, false)
+	e2.await(t, e2.finished, "the check to end")
+	e2.drain()
+	adcvdCaseWait = 20 * time.Millisecond
+	release2 := e2.model.hold()
+	if _, err := e2.cs.Update(context.Background(), "cv", func(c *store.Case) error { c.Facts = "changed"; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := partOf(t, e2.read(t, v, false)); st != adcvd.StatusNotChecked {
+		t.Fatalf("a changed case got %s", st)
+	}
+	release2()
+	e2.await(t, e2.finished, "the changed case's check to end")
+	release()
+	e.await(t, e.finished, "the other case's check to end")
 }

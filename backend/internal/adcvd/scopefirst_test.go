@@ -1,6 +1,7 @@
 package adcvd
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -285,5 +286,43 @@ func TestScopeFirstScreenPromptIsTheEvaluationsOwn(t *testing.T) {
 	}
 	if n != 40 {
 		t.Errorf("%d golden rows, want 40", n)
+	}
+}
+
+type mapMemo struct{ m map[string]any }
+
+func (c *mapMemo) Get(_ context.Context, k string) (any, bool) { v, ok := c.m[k]; return v, ok }
+func (c *mapMemo) Put(_ context.Context, k string, v any)      { c.m[k] = v }
+
+// The cache-only check never asks the model, answers a part only from a
+// scope-aware memo, and never from the process-wide maps.
+func TestScopeFirstCacheOnlyAsksNoModelAndNeedsTheScopedMemo(t *testing.T) {
+	tb := refineTable()
+	in := Input{Parts: []Part{wheelPart()}}
+
+	m := newScripted(`{"possible":[1]}`, readIn, nil, nil)
+	plain, _ := NewScopeFirst(m, "gemini-4-argon")
+	tb.CheckScopeFirst(in, plain)
+	before := len(m.Calls())
+	if r := tb.CheckScopeFirstCachedCtx(context.Background(), in, plain).Parts[0]; r.Status != StatusNotChecked {
+		t.Fatalf("process-wide maps answered a cache-only check: %s", r.Status)
+	}
+	if len(m.Calls()) != before {
+		t.Fatal("the cache-only check asked the model")
+	}
+
+	m = newScripted(`{"possible":[1]}`, readIn, nil, nil)
+	scoped, _ := NewScopeFirst(m, "gemini-4-argon")
+	scoped.WithMemo(&mapMemo{m: map[string]any{}})
+	if r := tb.CheckScopeFirstCachedCtx(context.Background(), in, scoped).Parts[0]; r.Status != StatusNotChecked || len(m.Calls()) != 0 {
+		t.Fatalf("empty memo: %s after %d calls", r.Status, len(m.Calls()))
+	}
+	tb.CheckScopeFirst(in, scoped)
+	before = len(m.Calls())
+	if r := tb.CheckScopeFirstCachedCtx(context.Background(), in, scoped).Parts[0]; r.Status != StatusPossible {
+		t.Fatalf("memoized part = %s", r.Status)
+	}
+	if len(m.Calls()) != before {
+		t.Fatal("the cache-only check asked the model")
 	}
 }
