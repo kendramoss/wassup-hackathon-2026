@@ -180,11 +180,11 @@ function Answer({ c, setCase }: CaseCtx) {
   // card with the one next step, the reasons, then everything else folded.
   return (
     <>
-      <Main className="flex flex-col gap-10">
+      {/* The how-sure card spans both rows on the right, so the reasons
+          start right under the chips (1 Dec). */}
+      <Main className="grid items-start gap-x-10 gap-y-8 lg:grid-cols-[minmax(0,1fr)_340px]">
         <VerdictBand c={c} />
-        {/* Everything below lines up with the answer column, clear of the
-            how-sure card (1 Dec: the two cards crowded each other). */}
-        <div className="flex min-w-0 flex-col gap-6 lg:mr-[380px]">
+        <div className="flex min-w-0 flex-col gap-6 lg:col-start-1 lg:row-start-2">
         {watchBoxed ? <WatchLine c={c} setCase={setCase} /> : null}
         {p.reasoning || p.key_factors?.length ? (
           <section aria-labelledby="why" className="biz-card p-7">
@@ -316,9 +316,9 @@ export function VerdictBand({ c }: { c: CaseResponse }) {
   const qs = c.clarify?.questions?.length ?? 0;
   const market = marketOf(c.jurisdiction);
   return (
-    <section aria-label="Likely origin" className="grid items-start gap-10 lg:grid-cols-[minmax(0,1fr)_340px]">
+    <>
       {/* The country is the headline; one sentence and the chips (#147, canvas 03). */}
-      <div className="flex min-w-0 flex-col gap-4">
+      <section aria-label="Likely origin" className="flex min-w-0 flex-col gap-4 lg:col-start-1 lg:row-start-1">
         <StepEyebrow tab="origin">{`${copy.result.eyebrow} for ${(c.jurisdiction ?? "us") === "us" ? "U.S. Customs" : market.name}`}</StepEyebrow>
         <h1 className="flex items-center gap-4 text-[52px] font-medium leading-none tracking-[-0.04em] sm:text-[64px]">
           <Flag country={p.origin_country} size={44} />
@@ -343,8 +343,8 @@ export function VerdictBand({ c }: { c: CaseResponse }) {
             <MarketTag code={c.jurisdiction} />
           </Chip>
         </div>
-      </div>
-      <aside aria-label="How sure" className="biz-card flex flex-col gap-3 p-6">
+      </section>
+      <aside aria-label="How sure" className="biz-card flex flex-col gap-3 p-6 lg:col-start-2 lg:row-span-2 lg:row-start-1">
         <span className="self-start">
           <StatusChip route={route} explain />
         </span>
@@ -365,7 +365,7 @@ export function VerdictBand({ c }: { c: CaseResponse }) {
           {route === "auto" ? "Draft a ruling request" : "Draft a ruling request for your broker"}
         </Link>
       </aside>
-    </section>
+    </>
   );
 }
 
