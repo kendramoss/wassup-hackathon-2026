@@ -5,12 +5,15 @@
 // the technical bar, so the view toggle and the account tile hold still.
 import Link from "next/link";
 import { ViewTransition } from "react";
+import { useDemoLinks } from "../demo-links";
 import { LogoMark } from "../logo";
 import { SignIn } from "../sign-in";
 import { ViewToggle } from "../view-toggle";
 import "./business.css";
 
 export function BusinessBar() {
+  // Examples opens the heat gun example's plan tour, as chapter 1's link did.
+  const { tour } = useDemoLinks();
   return (
     <header className="biz-bar">
       <Link href="/" className="biz-logo">
@@ -29,6 +32,8 @@ export function BusinessBar() {
         <a href="/#ch5">Trust</a>
         {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
         <a href="/#ch6">Brokers</a>
+        <span className="biz-nav-sep" aria-hidden="true" />
+        <Link href={tour}>Examples</Link>
       </nav>
       <div className="biz-bar-end">
         <Link href="/business/check" className="biz-btn ink" aria-label="Check a product">
