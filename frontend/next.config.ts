@@ -57,6 +57,9 @@ const nextConfig: NextConfig = {
   async redirects() {
     return [
       { source: "/business", destination: "/", permanent: false },
+      // /technical repeated the home page and Accuracy: retired (1 Dec); its
+      // pages (Method, Accuracy, For developers, recorded examples) stay.
+      { source: "/technical", destination: "/", permanent: false },
       { source: "/accuracy", destination: "/technical/accuracy", permanent: false },
       { source: "/method", destination: "/technical/method", permanent: false },
       { source: "/developers", destination: "/technical/developers/quickstart", permanent: false },
