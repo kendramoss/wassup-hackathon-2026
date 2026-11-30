@@ -214,12 +214,7 @@ function Draft({ id, c, setCase }: CaseCtx) {
           {/* A pinned demo can't make review links, so it shows the page the
               broker would see instead (D220). */}
           {c.pinned && (
-            <BrokerPreview
-              c={c}
-              draft={draft}
-              plan={move && !target ? [...(c.plan?.plans ?? []), ...(c.plan?.rejected ?? [])].find((p) => moveKey(p) === move) : undefined}
-              label={defaulted ? "the shown plan" : move ? "the chosen move" : "the current setup"}
-            />
+            <BrokerPreview draft={draft} letter={body} date={dated} label={defaulted ? "the shown plan" : move ? "the chosen move" : "the current setup"} />
           )}
           <BrokerReviews
             id={id}
