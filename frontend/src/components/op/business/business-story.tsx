@@ -208,7 +208,7 @@ export function BusinessStory() {
               <BusinessGun3D after={false} apart sway />
             </figure>
             <div className="biz-ch1-acts">
-              <Link href={tour} className="biz-btn outline">Open example</Link>
+              <Link href={tour} className="biz-link">Open example</Link>
             </div>
           </Chapter>
 
