@@ -3,10 +3,14 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"reflect"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/adcvd"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/llm"
@@ -319,4 +323,156 @@ func TestADCVDScopeFirstOnACase(t *testing.T) {
 	if calls != before {
 		t.Errorf("reading the case again asked the model %d more times", calls-before)
 	}
+}
+
+// caseScopeHarness is a scope-first harness whose model waits on gate (when
+// set) and fails while fail is set.
+func caseScopeHarness(t *testing.T, calls *atomic.Int64, gate chan struct{}, fail *atomic.Bool) harness {
+	m := &llm.Fake{Respond: func(req llm.Request) (llm.Response, error) {
+		calls.Add(1)
+		if gate != nil {
+			<-gate
+		}
+		if fail != nil && fail.Load() {
+			return llm.Response{}, errors.New("model down")
+		}
+		if strings.Contains(req.System, "screen which") {
+			return llm.Response{Text: `{"possible":[1]}`}, nil
+		}
+		return llm.Response{Text: `{"verdict":"in","lean":"in","quote":"diamond sawblades and parts thereof","reason":"x"}`}, nil
+	}}
+	sf, err := adcvd.NewScopeFirst(m, "gemini-4-argon")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return newHarnessWith(t, "substantial_transformation", func(d *Deps) {
+		d.ADCVD = adcvd.NewTable("test-v1", "2026-11-27", []adcvd.Order{
+			{Case: "A-570-900", Type: "AD", Country: "China", Product: "Diamond Sawblades and Parts Thereof", Status: "active", HTS: []string{"8202.39.00.00"}, ScopeText: sawScope},
+		})
+		d.ADCVDScopeFirst = sf
+	})
+}
+
+func shortCaseScope(t *testing.T, wait, retry time.Duration) {
+	w, r := adcvdCaseWait, adcvdCaseRetry
+	adcvdCaseWait, adcvdCaseRetry = wait, retry
+	t.Cleanup(func() { adcvdCaseWait, adcvdCaseRetry = w, r })
+}
+
+func caseADCVDStatus(t *testing.T, out map[string]any, i int) (string, string) {
+	t.Helper()
+	ac, ok := out["adcvd_check"].(map[string]any)
+	if !ok {
+		t.Fatalf("adcvd_check missing: %v", out["adcvd_check"])
+	}
+	p := ac["parts"].([]any)[i].(map[string]any)
+	return p["status"].(string), p["reason"].(string)
+}
+
+// A case read does not wait for a slow scope-first check (#1077): it answers
+// within a short wait with the part marked as still being checked, the check
+// goes on in the background, and once it is done reads get it with no new
+// model call.
+func TestADCVDCaseReadDoesNotWaitForTheCheck(t *testing.T) {
+	shortCaseScope(t, 50*time.Millisecond, time.Hour)
+	var calls atomic.Int64
+	gate := make(chan struct{})
+	hs := caseScopeHarness(t, &calls, gate, nil)
+	code, got := hs.do(t, "POST", "/v1/cases/predict", adcvdCaseBody())
+	if code != http.StatusCreated {
+		t.Fatalf("predict = %d %v", code, got)
+	}
+	id := got["id"].(string)
+	for i := 0; i < 3; i++ {
+		start := time.Now()
+		code, out := hs.do(t, "GET", "/v1/cases/"+id, "")
+		if code != http.StatusOK {
+			t.Fatalf("GET = %d", code)
+		}
+		if d := time.Since(start); d > 2*time.Second {
+			t.Fatalf("read took %s while the check runs", d)
+		}
+		if st, why := caseADCVDStatus(t, out, 0); st != "not_checked" || why != adcvdCasePending {
+			t.Errorf("read %d: part 0 = %s %q, want still being checked", i, st, why)
+		}
+		if st, _ := caseADCVDStatus(t, out, 2); st != "no_match" {
+			t.Errorf("read %d: part 2 (no order for its country) = %s, want no_match at once", i, st)
+		}
+	}
+	close(gate)
+	var out map[string]any
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		_, out = hs.do(t, "GET", "/v1/cases/"+id, "")
+		if st, _ := caseADCVDStatus(t, out, 0); st == "possible_exposure" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("check never finished: %v", out["adcvd_check"])
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if n := calls.Load(); n != 2 {
+		t.Errorf("%d model calls, want one screen and one read for all the reads together", n)
+	}
+	hs.do(t, "GET", "/v1/cases/"+id, "")
+	if n := calls.Load(); n != 2 {
+		t.Errorf("a read after the check asked the model again (%d calls)", n)
+	}
+}
+
+// An answer with unread parts is served from memory without waiting, and the
+// check runs again only after adcvdCaseRetry, asking just what is missing.
+func TestADCVDCaseReadKeepsAPartialAnswer(t *testing.T) {
+	shortCaseScope(t, time.Second, time.Hour)
+	var calls atomic.Int64
+	var fail atomic.Bool
+	fail.Store(true)
+	hs := caseScopeHarness(t, &calls, nil, &fail)
+	code, got := hs.do(t, "POST", "/v1/cases/predict", adcvdCaseBody())
+	if code != http.StatusCreated {
+		t.Fatalf("predict = %d %v", code, got)
+	}
+	if st, why := caseADCVDStatus(t, got, 0); st != "not_checked" || why == adcvdCasePending {
+		t.Fatalf("part 0 = %s %q, want the reader's own not-checked reason", st, why)
+	}
+	id := got["id"].(string)
+	before := calls.Load()
+	start := time.Now()
+	_, out := hs.do(t, "GET", "/v1/cases/"+id, "")
+	if d := time.Since(start); d > 500*time.Millisecond {
+		t.Errorf("read of a kept partial answer took %s", d)
+	}
+	if st, _ := caseADCVDStatus(t, out, 0); st != "not_checked" || calls.Load() != before {
+		t.Errorf("read within the retry time: %s after %d new calls, want the kept answer and none", st, calls.Load()-before)
+	}
+	fail.Store(false)
+	adcvdCaseRetry = 0
+	_, out = hs.do(t, "GET", "/v1/cases/"+id, "")
+	if st, _ := caseADCVDStatus(t, out, 0); st != "possible_exposure" {
+		t.Errorf("after the retry time the check should run again and answer: %s", st)
+	}
+}
+
+// Many reads of one case while its check runs start one check, not one each.
+func TestADCVDCaseReadsShareOneCheck(t *testing.T) {
+	shortCaseScope(t, 10*time.Millisecond, time.Hour)
+	var calls atomic.Int64
+	gate := make(chan struct{})
+	hs := caseScopeHarness(t, &calls, gate, nil)
+	_, got := hs.do(t, "POST", "/v1/cases/predict", adcvdCaseBody())
+	id := got["id"].(string)
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			hs.do(t, "GET", "/v1/cases/"+id, "")
+		}()
+	}
+	wg.Wait()
+	if n := calls.Load(); n != 1 {
+		t.Errorf("%d model calls started by 9 reads, want the one screen of a single check", n)
+	}
+	close(gate)
 }
