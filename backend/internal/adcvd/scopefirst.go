@@ -472,6 +472,7 @@ func (t *Table) scopeFirstPart(ctx context.Context, p Part, sf *ScopeFirst, budg
 		r.Reason = "No active order's written scope, read against this part's name, may cover it."
 	}
 	if unread > 0 && r.Status != StatusNotChecked {
+		r.Unread = unread
 		r.Reason += fmt.Sprintf(" The reader did not answer for %d order(s).", unread)
 	}
 	return r

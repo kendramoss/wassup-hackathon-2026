@@ -176,9 +176,14 @@ func (a *api) adcvdPrivacyScopeFirst(ctx context.Context, in adcvd.Input) *adcvd
 	}
 	missing := false
 	for i := range cached.Parts {
-		if cached.Parts[i].Status == adcvd.StatusNotChecked {
+		switch {
+		case cached.Parts[i].Status == adcvd.StatusNotChecked:
 			missing = true
 			cached.Parts[i].Reason = adcvdCasePending
+		case cached.Parts[i].Unread > 0:
+			// Known exposure stays visible; the missing orders are still read.
+			missing = true
+			cached.Parts[i].Reason += " " + adcvdCasePending
 		}
 	}
 	if !missing {

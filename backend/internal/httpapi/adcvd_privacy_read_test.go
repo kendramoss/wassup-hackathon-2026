@@ -30,6 +30,10 @@ type barrierModel struct {
 	gate    chan struct{}
 	gmu     sync.Mutex
 	fail    atomic.Bool
+	// failOn, when set, makes a reading whose prompt contains it fail; screenAll
+	// lets every order of the pool through the screen.
+	failOn    atomic.Pointer[string]
+	screenAll bool
 	// onRead runs inside a reading call, before it answers.
 	onRead func()
 }
@@ -66,7 +70,13 @@ func (m *barrierModel) Generate(ctx context.Context, req llm.Request) (llm.Respo
 		return llm.Response{}, context.DeadlineExceeded
 	}
 	if strings.Contains(req.System, "screen which") {
+		if m.screenAll {
+			return llm.Response{Text: `{"possible":[1,2]}`}, nil
+		}
 		return llm.Response{Text: `{"possible":[1]}`}, nil
+	}
+	if f := m.failOn.Load(); f != nil && len(req.Messages) > 0 && strings.Contains(req.Messages[0].Content, *f) {
+		return llm.Response{}, context.DeadlineExceeded
 	}
 	if m.onRead != nil {
 		m.onRead()
@@ -544,4 +554,58 @@ func TestPrivacyMemoIsNotReplayedAfterDeleteVersionChangeOrToAnotherScope(t *tes
 	e2.await(t, e2.finished, "the changed case's check to end")
 	release()
 	e.await(t, e.finished, "the other case's check to end")
+}
+
+// One order's reading is memoized (positive) and another's is missing: the
+// reader sees the known positive exposure marked as still being checked, the
+// probe makes no raw call, the flight reads only the missing order, and the
+// next read is complete with no flight.
+func TestPrivacyPartlyReadPartIsStillBeingCheckedUntilEveryOrderIsRead(t *testing.T) {
+	withCaseTimes(t, 20*time.Second, 120*time.Second)
+	e := newPrivacyReadEnv(t)
+	e.a.d.ADCVD = adcvd.NewTable("test-v1", "2026-11-27", []adcvd.Order{
+		{Case: "A-570-900", Type: "AD", Country: "China", Product: "Diamond Sawblades and Parts Thereof", Status: "active", HTS: []string{"8202.39.00.00"}, ScopeText: sawScope},
+		{Case: "A-570-901", Type: "AD", Country: "China", Product: "Diamond Grinding Wheels", Status: "active", HTS: []string{"8202.39.00.00"}, ScopeText: "The merchandise covered by the order is diamond grinding wheels and parts thereof, with a diamond abrasive layer, for grinding."},
+	})
+	e.model.screenAll = true
+	c := e.newCase(t, "c1", "o1")
+	fail := "Wheels from China"
+	e.model.failOn.Store(&fail)
+	e.model.hold()()
+	res := e.read(t, c, false)
+	st, why := partOf(t, res)
+	if st != adcvd.StatusPossible || res.Parts[0].Unread != 1 {
+		t.Fatalf("first run = %s %q unread %d, want a partly read positive part", st, why, res.Parts[0].Unread)
+	}
+	e.await(t, e.finished, "the first check to end")
+	e.drain()
+	if n := e.model.calls.Load(); n != 3 {
+		t.Fatalf("%d calls, want a screen and two readings", n)
+	}
+
+	e.model.failOn.Store(nil)
+	release := e.model.hold()
+	adcvdCaseWait = 20 * time.Millisecond
+	res = e.read(t, c, false)
+	st, why = partOf(t, res)
+	if st != adcvd.StatusPossible || len(res.Parts[0].Matches) != 1 || !strings.Contains(why, adcvdCasePending) {
+		t.Fatalf("partly read part = %s %q matches %d, want the known exposure marked as still being checked", st, why, len(res.Parts[0].Matches))
+	}
+	e.await(t, e.model.entered, "the missing order's reading")
+	if n := e.model.calls.Load(); n != 4 {
+		t.Fatalf("%d calls, want only the missing order's reading added", n)
+	}
+	release()
+	e.await(t, e.finished, "the second check to end")
+
+	adcvdCaseWait = 20 * time.Second
+	started := e.flightsStarted()
+	res = e.read(t, c, false)
+	st, why = partOf(t, res)
+	if st != adcvd.StatusPossible || len(res.Parts[0].Matches) != 2 || strings.Contains(why, adcvdCasePending) || res.Parts[0].Unread != 0 {
+		t.Fatalf("next read = %s %q matches %d unread %d, want it complete", st, why, len(res.Parts[0].Matches), res.Parts[0].Unread)
+	}
+	if e.flightsStarted() != started || e.model.calls.Load() != 4 {
+		t.Fatal("the complete read started a flight or a call")
+	}
 }
