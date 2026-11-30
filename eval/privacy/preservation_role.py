@@ -33,7 +33,7 @@ def annex_identity():
 
 def effective_protocol(v1_protocol_sha256):
     identity=annex_identity()
-    if type(v1_protocol_sha256) is not str or not re.fullmatch('[0-9a-f]{64}',v1_protocol_sha256):raise ValueError('v1 protocol hash invalid')
+    if type(v1_protocol_sha256) is not str or not re.fullmatch('[0-9a-f]{64}',v1_protocol_sha256) or v1_protocol_sha256!=identity['v1_protocol_sha256']:raise ValueError('v1 protocol hash invalid')
     value={'v1_protocol_sha256':v1_protocol_sha256,'preservation_role_annex_version':identity['version'],'preservation_role_annex_sha256':identity['sha256']}
     value['tuple_sha256']=_sha(json.dumps(value,sort_keys=True,separators=(',',':')).encode())
     return value
@@ -87,11 +87,50 @@ def exclusion(fixture,label):
     return None
 
 
-def report_fields(fixture,flagged):
-    """flagged: [(label,v1_entry)] for one fixture; returns v2 fields beside untouched v1 entries."""
-    missing=[];excluded=[]
-    for label,entry in flagged:
+RULES=('legal_suffix_party_name','legal_suffix_party_name_with_role_cue')
+_HEX=re.compile('[0-9a-f]{64}')
+_IDENTITY_KEYS={'flag','label_start','label_end','label_value_sha256','source_payload_sha256'}
+
+
+def _canon(value):return json.dumps(value,sort_keys=True,separators=(',',':'),allow_nan=False)
+
+
+def report_fields(fixture,flagged,contexts=None):
+    """flagged: [(label,v1_entry)]; the raw v1 entries are untouched. Each flag gets an exact v2 identity."""
+    missing=[];excluded=[];identities=[]
+    source=_sha(fixture['payload'].encode())
+    for index,(label,entry) in enumerate(flagged):
+        identity={'flag':dict(entry),'label_start':label['start'],'label_end':label['end'],'label_value_sha256':_sha(label['value'].encode()),'source_payload_sha256':source}
+        if contexts:identity['repeat']=contexts[index]['repeat']
+        identities.append(identity)
         found=exclusion(fixture,label)
-        if found:excluded.append(dict(entry,label_start=label['start'],label_end=label['end'],**found))
-        else:missing.append(dict(entry,label_start=label['start'],label_end=label['end']))
-    return {'preservation_role_annex':annex_identity(),'decision_fact_missing_v2':missing,'role_annex_exclusions':excluded}
+        if found:excluded.append(dict(identity,**found))
+        else:missing.append(dict(identity))
+    return {'preservation_role_annex':annex_identity(),'raw_flag_identities_v2':identities,'decision_fact_missing_v2':missing,'role_annex_exclusions':excluded}
+
+
+def _identity_ok(item,extra=()):
+    if type(item) is not dict or not _IDENTITY_KEYS<=set(item) or set(item)-_IDENTITY_KEYS-{'repeat'}-set(extra):return False
+    flag=item['flag']
+    if type(flag) is not dict or flag.get('type')!='country' or any(type(k) is not str or type(v) not in (str,int) for k,v in flag.items()):return False
+    if any(type(item[k]) is not int or type(item[k]) is bool for k in ('label_start','label_end')) or not 0<=item['label_start']<item['label_end']:return False
+    if 'repeat' in item and (type(item['repeat']) is not int or type(item['repeat']) is bool):return False
+    return all(type(item[k]) is str and _HEX.fullmatch(item[k]) for k in ('label_value_sha256','source_payload_sha256'))
+
+
+def verify_report(t):
+    """Exact multiset correspondence raw v1 flag == bound identity == exclusion; fail closed."""
+    try:
+        if t.get('preservation_role_annex')!=annex_identity() or t.get('decision_fact_missing_v2')!=[]:return False
+        raw,identities,excluded=t.get('final_preserved_missing'),t.get('raw_flag_identities_v2'),t.get('role_annex_exclusions')
+        if not all(type(x) is list for x in (raw,identities,excluded)) or not len(raw)==len(identities)==len(excluded):return False
+        if not all(_identity_ok(i) for i in identities):return False
+        bare=[]
+        for item in excluded:
+            if not _identity_ok(item,('span_start','span_end','rule')) or item.get('rule') not in RULES:return False
+            if type(item.get('span_start')) is not int or type(item.get('span_end')) is not int or not 0<=item['span_start']<=item['label_start']<item['label_end']<=item['span_end']:return False
+            bare.append({k:v for k,v in item.items() if k not in ('span_start','span_end','rule')})
+        from collections import Counter
+        return (Counter(_canon(x) for x in raw)==Counter(_canon(i['flag']) for i in identities)
+                and Counter(_canon(i) for i in identities)==Counter(_canon(b) for b in bare))
+    except (TypeError,ValueError,KeyError,AttributeError):return False

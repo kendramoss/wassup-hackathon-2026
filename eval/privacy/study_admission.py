@@ -47,7 +47,7 @@ def _source_path(path):
     if path.startswith('backend/'):
         return True
     return path.startswith('eval/privacy/') and (p.suffix=='.py' or path in (
-        'eval/privacy/protocol.json','eval/privacy/sources.json','eval/privacy/FREEZE.sha256','eval/privacy/supplement-execution.json','eval/privacy/live-profile.json',
+        'eval/privacy/protocol.json','eval/privacy/sources.json','eval/privacy/FREEZE.sha256','eval/privacy/preservation-role-annex-v2.json','eval/privacy/supplement-execution.json','eval/privacy/live-profile.json',
         'eval/privacy/supplemental-v1/FREEZE.sha256','eval/privacy/supplemental-v1/cases.jsonl','eval/privacy/supplemental-v1/manifest.json'))
 
 

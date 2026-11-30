@@ -69,6 +69,19 @@ class AdmissionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'source'):
             admission.verify_checkpoint(root,checkpoint,before)
 
+    def test_preservation_role_annex_is_in_source_freeze_and_old_checkpoint_is_invalidated(self):
+        root, _ = self.repo()
+        path=root/'eval/privacy/preservation-role-annex-v2.json'
+        path.write_text('{"annex":"synthetic-v1"}')
+        self.git(root,'add','.');self.git(root,'commit','-qm','synthetic annex')
+        checkpoint=self.git(root,'rev-parse','HEAD')
+        before=admission.source_fingerprint(root,checkpoint)
+        path.write_text('{"annex":"synthetic-v2"}')
+        self.git(root,'add','.');self.git(root,'commit','-qm','synthetic annex-only change')
+        self.assertNotEqual(before,admission.source_fingerprint(root,self.git(root,'rev-parse','HEAD')))
+        with self.assertRaisesRegex(ValueError,'source'):
+            admission.verify_checkpoint(root,checkpoint,before)
+
     def test_dirty_unknown_or_tree_objects_are_not_committed_code(self):
         root, checkpoint = self.repo()
         code_hash = admission.source_fingerprint(root, checkpoint)

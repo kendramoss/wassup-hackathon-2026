@@ -250,7 +250,7 @@ def transport_report(fixtures,captures,study_binding=None):
     escapes=[]
     alterations=[]
     final_missing=[]
-    missing_v2=[];role_excluded=[]
+    missing_v2=[];role_excluded=[];identities=[]
     outcomes={}
     sink_counts={}
     for fixture in fixtures:
@@ -282,7 +282,7 @@ def transport_report(fixtures,captures,study_binding=None):
                 final_missing.append(entry);flagged.append((label,entry))
         if flagged:
             decided=_role.report_fields(fixture,flagged)
-            missing_v2+=decided['decision_fact_missing_v2'];role_excluded+=decided['role_annex_exclusions']
+            identities+=decided['raw_flag_identities_v2'];missing_v2+=decided['decision_fact_missing_v2'];role_excluded+=decided['role_annex_exclusions']
         for sink,values in capture['sinks'].items():
             sink_counts[sink]=sink_counts.get(sink,0)+len(values)
             for artifact in values:
@@ -294,7 +294,7 @@ def transport_report(fixtures,captures,study_binding=None):
             'detector_span_count':detector_spans,'control_spans':control_count,'preserved_spans':preserved_count,
             'mode':'automatic_tokenization','development_gate':'NOT_MET' if escapes or final_missing else 'transport_only_zero_known_escapes_not_utility_pass',
             'detector_control_or_preserved_alterations':alterations,'final_preserved_missing':final_missing,
-            'preservation_role_annex':_role.annex_identity(),'decision_fact_missing_v2':missing_v2,'role_annex_exclusions':role_excluded,
+            'preservation_role_annex':_role.annex_identity(),'raw_flag_identities_v2':identities,'decision_fact_missing_v2':missing_v2,'role_annex_exclusions':role_excluded,
             'development_gate_v2':'NOT_MET' if escapes or missing_v2 else 'transport_only_zero_known_escapes_not_utility_pass','outcomes':outcomes,'captured_sinks':sink_counts,
             'limits':['not model accuracy','text fixture adapters do not establish real OCR or XLSX parsing utility',
                       'no original binary is placed into these text fixtures','blocked/error rows remain reported'],

@@ -244,17 +244,14 @@ def score(fixtures, rows, resamples=10000):
 def _preservation_clear(t):
     # Legacy reports without the annex retain strict v1 semantics. A v2 report must carry
     # the exact committed annex, keep every raw v1 flag visible and account for each one.
-    if 'preservation_role_annex' not in t and 'decision_fact_missing_v2' not in t and 'role_annex_exclusions' not in t:
+    if not any(k in t for k in ('preservation_role_annex','decision_fact_missing_v2','role_annex_exclusions','raw_flag_identities_v2')):
         return t.get('final_preserved_missing')==[]
     try:
         spec=importlib.util.spec_from_file_location('privacy_role_for_selection',pathlib.Path(__file__).resolve().with_name('preservation_role.py'))
         role=importlib.util.module_from_spec(spec);spec.loader.exec_module(role)
-        expected=role.annex_identity()
     except Exception:
         return False
-    v1=t.get('final_preserved_missing');v2=t.get('decision_fact_missing_v2');excluded=t.get('role_annex_exclusions')
-    return (t.get('preservation_role_annex')==expected and type(v1) is list and v2==[] and type(excluded) is list
-            and len(v1)==len(excluded) and all(type(x) is dict and x.get('type')=='country' and type(x.get('label_start')) is int for x in excluded))
+    return role.verify_report(t)
 
 
 def select(report, transport):

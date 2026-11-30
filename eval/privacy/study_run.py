@@ -145,7 +145,7 @@ def transport_reports(fixtures,captures,binding):
 def utility_privacy(fixtures,rows,wire):
     scoring=module('study_scoring');by_id={r['id']:r for r in fixtures};by_cell={}
     for attempt in wire:by_cell.setdefault(attempt['cell_id'],[]).append(attempt)
-    role=module('preservation_role');hits=[];missing=[];missing_v2=[];role_excluded=[]
+    role=module('preservation_role');hits=[];missing=[];missing_v2=[];role_excluded=[];identities=[]
     for row in rows:
         if row['mode']=='original':continue
         fixture=by_id[row['case_id']];cell='/'.join(map(str,(row['case_id'],row['mode'],row['repeat'])))
@@ -161,9 +161,9 @@ def utility_privacy(fixtures,rows,wire):
                     if scoring.normalize(label['value']) not in scoring.normalize(request):
                         entry={'case_id':row['case_id'],'mode':row['mode'],'type':label['type']};missing.append(entry);flagged.append((label,entry))
                 if flagged:
-                    decided=role.report_fields(fixture,flagged);missing_v2+=decided['decision_fact_missing_v2'];role_excluded+=decided['role_annex_exclusions']
+                    decided=role.report_fields(fixture,flagged,contexts=[{'repeat':row['repeat']}]*len(flagged));identities+=decided['raw_flag_identities_v2'];missing_v2+=decided['decision_fact_missing_v2'];role_excluded+=decided['role_annex_exclusions']
     return {'schema_version':1,'complete':len(rows)==len(fixtures)*9,'escapes':len(hits),'escape_hits':hits,'final_preserved_missing':missing,'no_original_binary':True,
-            'preservation_role_annex':role.annex_identity(),'decision_fact_missing_v2':missing_v2,'role_annex_exclusions':role_excluded}
+            'preservation_role_annex':role.annex_identity(),'raw_flag_identities_v2':identities,'decision_fact_missing_v2':missing_v2,'role_annex_exclusions':role_excluded}
 
 
 def complete_rows(keys,partial,attempts,binding,evidence_kind):

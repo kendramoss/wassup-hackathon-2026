@@ -78,7 +78,7 @@ class RoleAnnexTests(unittest.TestCase):
         self.assertEqual(effective['v1_protocol_sha256'],V1_PROTOCOL_SHA)
         self.assertEqual((effective['preservation_role_annex_version'],effective['preservation_role_annex_sha256']),(identity['version'],identity['sha256']))
         self.assertEqual(len(effective['tuple_sha256']),64)
-        self.assertNotEqual(effective,self.role.effective_protocol('0'*64))
+        with self.assertRaises(ValueError):self.role.effective_protocol('0'*64)
     def test_report_fields_retain_raw_v1_and_name_v2_gate(self):
         f=fixture('On behalf of your client, Japan Tobacco International USA Inc., leaf is shipped to Germany.','Japan','Germany')
         v1=[{'case_id':'x','mode':'m','type':'country'}]*2
@@ -86,6 +86,7 @@ class RoleAnnexTests(unittest.TestCase):
         self.assertEqual(len(result['decision_fact_missing_v2']),1)
         self.assertEqual(len(result['role_annex_exclusions']),1)
         self.assertEqual(result['role_annex_exclusions'][0]['label_start'],f['preserved'][0]['start'])
+        self.assertEqual(len(result['raw_flag_identities_v2']),2)
         self.assertEqual(result['preservation_role_annex'],self.role.annex_identity())
 
 if __name__=='__main__':unittest.main()

@@ -61,24 +61,70 @@ class WiringTests(unittest.TestCase):
         transport={'schema_version':1,'split':'dev','mode':'automatic_tokenization','evidence_kind':'offline_actual_boundaries_fake_model','complete':True,'cases':114,'escapes':0,
                    'final_preserved_missing':[],'detector_control_or_preserved_alterations':[],'no_original_binary':True,'study_binding':binding}
         return report,transport
-    def test_selection_uses_v2_only_with_exact_annex_and_every_v1_flag_accounted(self):
+    def generated(self,*,both=False):
+        f=fixture('wire') if both else dict(fixture('wire'),preserved=fixture('wire')['preserved'][:1])
+        entries=[({'id':'wire','type':'country'}) for _ in f['preserved']]
+        result=role.report_fields(f,list(zip(f['preserved'],entries)))
+        return f,entries,result
+    def v2_transport(self,flags,result):
         report,transport=self.select_inputs()
-        flag={'id':'x','type':'country'}
-        v2=dict(transport,final_preserved_missing=[flag],preservation_role_annex=role.annex_identity(),decision_fact_missing_v2=[],role_annex_exclusions=[dict(flag,label_start=1,label_end=2)])
+        return report,dict(transport,final_preserved_missing=flags,**result)
+    def test_selection_accepts_generated_report_and_refuses_legacy_without_annex(self):
+        f,flags,result=self.generated()
+        report,v2=self.v2_transport(flags,result)
+        self.assertEqual(result['decision_fact_missing_v2'],[])
         self.assertEqual(scoring.select(report,{'automatic_tokenization':v2})['mode'],'automatic_tokenization')
-        legacy=dict(transport,final_preserved_missing=[flag])
+        legacy=dict(v2);[legacy.pop(k) for k in ('preservation_role_annex','decision_fact_missing_v2','role_annex_exclusions','raw_flag_identities_v2')]
         self.assertIsNone(scoring.select(report,{'automatic_tokenization':legacy})['mode'])
-        for name,patch in (('wrong_sha',{'preservation_role_annex':dict(role.annex_identity(),sha256='0'*64)}),
-                           ('wrong_version',{'preservation_role_annex':dict(role.annex_identity(),version='preservation-role-annex-v3')}),
-                           ('open_v2',{'decision_fact_missing_v2':[dict(flag,label_start=1,label_end=2)]}),
-                           ('unaccounted',{'role_annex_exclusions':[]}),
-                           ('v1_dropped',{'final_preserved_missing':[]}),
-                           ('no_v1',{'final_preserved_missing':None}),
-                           ('no_gate',{'decision_fact_missing_v2':None})):
-            candidate=copy.deepcopy(v2);candidate.update(patch)
-            if candidate['final_preserved_missing'] is None:del candidate['final_preserved_missing']
-            if candidate['decision_fact_missing_v2'] is None:del candidate['decision_fact_missing_v2']
-            with self.subTest(name=name):self.assertIsNone(scoring.select(report,{'automatic_tokenization':candidate})['mode'])
+    def test_same_case_different_country_label_cannot_use_a_japan_company_exclusion(self):
+        f,flags,result=self.generated(both=True)
+        self.assertEqual(len(result['decision_fact_missing_v2']),1)
+        report,v2=self.v2_transport(flags,result)
+        self.assertIsNone(scoring.select(report,{'automatic_tokenization':v2})['mode'])
+        germany=v2['decision_fact_missing_v2'][0]
+        hidden=copy.deepcopy(v2);hidden['decision_fact_missing_v2']=[];hidden['raw_flag_identities_v2']=hidden['raw_flag_identities_v2'][:1]
+        self.assertIsNone(scoring.select(report,{'automatic_tokenization':hidden})['mode'])
+        reuse=copy.deepcopy(v2);reuse['decision_fact_missing_v2']=[];reuse['role_annex_exclusions'].append(copy.deepcopy(reuse['role_annex_exclusions'][0]))
+        self.assertIsNone(scoring.select(report,{'automatic_tokenization':reuse})['mode'])
+        swapped=copy.deepcopy(v2);swapped['role_annex_exclusions'][0]['label_start']=germany['label_start']
+        swapped['role_annex_exclusions'][0]['label_end']=germany['label_end']
+        self.assertIsNone(scoring.select(report,{'automatic_tokenization':swapped})['mode'])
+    def test_exclusion_must_match_raw_flag_identity_schema_and_multiplicity(self):
+        f,flags,result=self.generated()
+        report,good=self.v2_transport(flags,result)
+        def refused(mutate,flags_override=None):
+            t=copy.deepcopy(good);mutate(t)
+            self.assertIsNone(scoring.select(report,{'automatic_tokenization':t})['mode'])
+        def other_case(t):t['role_annex_exclusions'][0]['flag']['id']='different-party-case'
+        def other_mode(t):t['role_annex_exclusions'][0]['flag']['mode']='stronger_minimization'
+        def other_type(t):t['role_annex_exclusions'][0]['flag']['type']='hts_code'
+        def raw_other_type(t):t['final_preserved_missing'][0]['type']='hts_code'
+        def bad_span(t):t['role_annex_exclusions'][0]['span_end']=t['role_annex_exclusions'][0]['label_end']-1
+        def missing_span(t):del t['role_annex_exclusions'][0]['span_start']
+        def bad_rule(t):t['role_annex_exclusions'][0]['rule']='anything'
+        def bad_source(t):t['role_annex_exclusions'][0]['source_payload_sha256']='0'*64
+        def bad_hash(t):t['role_annex_exclusions'][0]['label_value_sha256']='nothex'
+        def extra_key(t):t['role_annex_exclusions'][0]['note']='x'
+        def duplicate(t):t['role_annex_exclusions'].append(copy.deepcopy(t['role_annex_exclusions'][0]));t['final_preserved_missing'].append(copy.deepcopy(t['final_preserved_missing'][0]))
+        def drop_identity(t):t['raw_flag_identities_v2']=[]
+        def not_country(t):
+            t['role_annex_exclusions'][0]['flag']['type']='hts_code';t['raw_flag_identities_v2'][0]['flag']['type']='hts_code';t['final_preserved_missing'][0]['type']='hts_code'
+        for mutate in (other_case,other_mode,other_type,raw_other_type,bad_span,missing_span,bad_rule,bad_source,bad_hash,extra_key,duplicate,drop_identity,not_country):
+            with self.subTest(mutate=mutate.__name__):refused(mutate)
+        for key in ('preservation_role_annex',):
+            t=copy.deepcopy(good);t[key]=dict(role.annex_identity(),sha256='0'*64)
+            self.assertIsNone(scoring.select(report,{'automatic_tokenization':t})['mode'])
+        t=copy.deepcopy(good);t['decision_fact_missing_v2']=[{'any':1}]
+        self.assertIsNone(scoring.select(report,{'automatic_tokenization':t})['mode'])
+    def test_duplicate_raw_flags_keep_multiplicity_and_repeat_identity(self):
+        f=dict(fixture('wire'),preserved=fixture('wire')['preserved'][:1])
+        flagged=[(f['preserved'][0],{'case_id':'wire','mode':'automatic_tokenization','type':'country'}) for _ in range(3)]
+        result=role.report_fields(f,flagged,contexts=[{'repeat':r} for r in range(3)])
+        flags=[{'case_id':'wire','mode':'automatic_tokenization','type':'country'}]*3
+        report,t=self.v2_transport(flags,result)
+        self.assertEqual(scoring.select(report,{'automatic_tokenization':t})['mode'],'automatic_tokenization')
+        fewer=copy.deepcopy(t);fewer['role_annex_exclusions'][2]=copy.deepcopy(fewer['role_annex_exclusions'][0])
+        self.assertIsNone(scoring.select(report,{'automatic_tokenization':fewer})['mode'])
     def test_code_binding_and_config_bind_annex_with_v1_protocol(self):
         import subprocess
         head=subprocess.check_output(['git','-C',str(HERE.parents[1]),'rev-parse','HEAD'],text=True).strip()
