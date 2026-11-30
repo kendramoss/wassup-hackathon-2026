@@ -297,7 +297,7 @@ const heldOf = (s?: string | null) => {
 export function DemoCard({ c, demo }: { c: CaseSummary; demo?: NonNullable<DemoList["demos"]>[number] }) {
   const [full, setFull] = useState<CaseResponse | null>(null);
   useEffect(() => {
-    api.getCase(c.id).then(setFull, () => {});
+    api.exampleCase(c.id).then(setFull, () => {});
   }, [c.id]);
   // The demo's record of CBP's real change, so the card's "matches" reads
   // the kept-in-place parts the same way the plan step does (#519).
