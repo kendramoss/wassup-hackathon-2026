@@ -72,3 +72,15 @@
 .biz-skin .mi-switch { border-radius: 10px; }
 .biz-skin .mi-switch button { border-radius: 8px; }
 .biz-skin .mi-hero { border-bottom-color: var(--hair-2); }
+
+/* Cards and chips for the pages rebuilt from the canvas "Every page,
+   proposed" (1 Dec). */
+.biz-skin .biz-card { background: var(--sheet); border-radius: 16px; box-shadow: 0 8px 24px rgba(19, 33, 58, 0.05), inset 0 0 0 1px rgba(19, 33, 58, 0.08); }
+.biz-skin .biz-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 26px; padding: 2px 10px; border: 0; border-radius: 999px; background: var(--wash); color: var(--body); font-size: 13px; font-weight: 500; }
+.biz-skin .biz-chip.ok { background: var(--ok-wash); color: var(--ok); }
+.biz-skin .biz-chip.ask { background: #fdf1dc; color: #8a5a00; }
+.biz-skin .biz-chip a { color: inherit; }
+.biz-skin .biz-chip.block { display: inline-block; line-height: 22px; }
+.biz-skin .biz-chip.block > * { vertical-align: middle; }
+/* The origin disclaimer is a footnote, not a box (canvas 03). */
+.biz-skin [data-review-note="origin"] { margin: 0; padding: 0; border: 0; background: none; }
