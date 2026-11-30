@@ -286,7 +286,11 @@ func (d *Detector) Detect(ctx context.Context, text string, inv *Inventory) (Det
 	found = append(found, labelledRoles(t)...)
 	found = append(found, csvRoles(t)...)
 	found = append(found, htmlRoles(t)...)
-	found = append(found, ocrRoles(maskSheets(t, n.sheetArea))...)
+	ocr, ocrErr := ocrRoles(maskSheets(t, n.sheetArea))
+	if ocrErr != nil {
+		return Detection{}, ocrErr
+	}
+	found = append(found, ocr...)
 	found = append(found, sheetRoles(n)...)
 	for _, m := range reTitled.FindAllStringIndex(t, -1) {
 		add(m[0], m[1], ClassPerson)
@@ -581,7 +585,7 @@ func csvRoles(t string) []nspan {
 		matches := map[int]Class{}
 		headerLike := 0
 		for i, h := range header {
-			if c, ok := partyRole(t[h.s:h.e]); ok {
+			if c, ok := tablePartyRole(t[h.s:h.e]); ok {
 				matches[i] = c
 			}
 			if headerCell(t[h.s:h.e]) {

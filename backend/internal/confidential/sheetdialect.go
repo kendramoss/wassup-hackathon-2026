@@ -413,7 +413,7 @@ func sheetRoles(n normText) []nspan {
 		header, allLabels := map[int]Class{}, true
 		for i, c := range ln.cells {
 			label := t[c.s:c.e]
-			if cl, ok := partyRole(label); ok {
+			if cl, ok := tablePartyRole(label); ok {
 				header[i] = cl
 			}
 			if !headerCell(label) {
@@ -445,7 +445,7 @@ func sheetRoles(n normText) []nspan {
 			}
 			raw := t[cell.s:cell.e]
 			if candidate {
-				if _, party := partyRole(raw); party || allLabels && columnLabel(raw) {
+				if _, party := tablePartyRole(raw); party || allLabels && columnLabel(raw) {
 					continue
 				}
 			}

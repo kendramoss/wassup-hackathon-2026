@@ -1,8 +1,10 @@
 package confidential
 
 import (
+	"fmt"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/domain"
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -12,14 +14,40 @@ import (
 // in one label ("Primary Supplier"). One qualifier only, never alone.
 var roleQualifiers = map[string]bool{"primary": true, "secondary": true, "alternate": true, "alternative": true, "backup": true}
 
-// partyRole is shared by table headers and the descriptor disambiguator. A
-// generic "name" or a product/material/origin heading is not a party role.
-func partyRole(label string) (Class, bool) {
+// roleKey is the one label grammar of the role vocabularies: case and the
+// outer quotes are ignored, one leading qualifier word is dropped and
+// separators are removed.
+func roleKey(label string) string {
 	key := strings.ToLower(strings.Trim(label, " \t\r\n\"'"))
 	if words := strings.Fields(strings.NewReplacer("_", " ", "-", " ").Replace(key)); len(words) > 1 && roleQualifiers[words[0]] {
 		key = strings.Join(words[1:], "")
 	}
-	key = strings.NewReplacer("_", "", "-", "", " ", "").Replace(key)
+	return strings.NewReplacer("_", "", "-", "", " ", "").Replace(key)
+}
+
+// tablePartyRole is partyRole plus the two ordinary business labels that mean
+// a party only as a whole table column: exactly "Partner" (a company) and
+// exactly "Liaison" (a person contact), with the same qualifier, quote and
+// "name" handling. They are not part of partyRole: a narrative "partner:" cue,
+// a compound label ("Partner Material", "Partner Country", "Trading Partner")
+// and the descriptor disambiguator never read them as a party.
+func tablePartyRole(label string) (Class, bool) {
+	if c, ok := partyRole(label); ok {
+		return c, true
+	}
+	switch strings.TrimSuffix(roleKey(label), "name") {
+	case "partner":
+		return ClassCompany, true
+	case "liaison":
+		return ClassPerson, true
+	}
+	return "", false
+}
+
+// partyRole is shared by table headers and the descriptor disambiguator. A
+// generic "name" or a product/material/origin heading is not a party role.
+func partyRole(label string) (Class, bool) {
+	key := roleKey(label)
 	switch key {
 	case "contact", "contactname", "person", "personname", "fullname", "suppliercontact",
 		"representative", "requester", "applicant", "submitter", "signatory", "signer",
@@ -171,7 +199,7 @@ func htmlRoles(t string) []nspan {
 		if body[cs[0][2]:cs[0][3]] == "h" || roles == nil {
 			next := map[int]Class{}
 			for i, c := range cs {
-				if cls, ok := partyRole(body[c[6]:c[7]]); ok {
+				if cls, ok := tablePartyRole(body[c[6]:c[7]]); ok {
 					next[i] = cls
 				}
 			}
@@ -197,9 +225,15 @@ func htmlRoles(t string) []nspan {
 }
 
 var (
-	reOCRWrapper = regexp.MustCompile(`^=== FILE \d{1,3} PAGE \d{1,4} ===$`)
+	reOCRWrapper = regexp.MustCompile(`^=== FILE (\d{1,3}) PAGE (\d{1,4}) ===$`)
 	reOCRLine    = regexp.MustCompile(`^L\d{1,4}: `)
 )
+
+// ErrUnsupportedContinuation: a page continues the party columns of the page
+// before it in the same file, but its first table row cannot be aligned to
+// them. It is a refusal before any send, never a silent fallback to the
+// recognizer; callers treat it like ErrAmbiguousEntity.
+var ErrUnsupportedContinuation = fmt.Errorf("%w: a continued table page cannot be aligned to its party columns", ErrAmbiguousEntity)
 
 // ocrRoles reads the layout text media.OCR produces: "=== FILE n PAGE m ==="
 // page markers, "L<k>: " row prefixes and " | " between cells. A row whose
@@ -208,19 +242,38 @@ var (
 // dialect or a one-cell line does not. Rows before a header get no column
 // role, and an unknown wrapper never becomes an exemption: it only stops role
 // inheritance.
-func ocrRoles(t string) []nspan {
+//
+// One exception, protection only: the party columns of the page that
+// immediately precedes in the SAME file (same file number, next page number,
+// at least one table row on it) are carried to a page whose first table row
+// is not a header (no party label, not all ordinary column labels). The carry
+// needs the same cell count and no number where a party name belongs; any
+// other first row is a continuation that cannot be aligned, so the text is
+// refused (ErrUnsupportedContinuation). A different file, a page gap, a page
+// without table rows or a new header drops the carry. A carried column only
+// ever adds spans; it never exempts a cell.
+func ocrRoles(t string) ([]nspan, error) {
 	if !reOCRLine.MatchString(t) && !strings.Contains(t, "\nL") {
-		return nil
+		return nil, nil
 	}
 	var out []nspan
-	var roles map[int]Class
+	var roles, carry map[int]Class
+	width, carryWidth := 0, 0
+	file, page, pageRows := -1, -1, 0
+	pending := false
 	pos := 0
 	for _, line := range strings.SplitAfter(t, "\n") {
 		start := pos
 		pos += len(line)
 		body := strings.TrimRight(line, "\r\n")
-		if reOCRWrapper.MatchString(body) {
-			roles = nil
+		if m := reOCRWrapper.FindStringSubmatch(body); m != nil {
+			f, _ := strconv.Atoi(m[1])
+			p, _ := strconv.Atoi(m[2])
+			carry, pending = nil, false
+			if roles != nil && pageRows > 0 && f == file && p == page+1 {
+				carry, carryWidth, pending = roles, width, true
+			}
+			roles, file, page, pageRows = nil, f, p, 0
 			continue
 		}
 		prefix := reOCRLine.FindString(body)
@@ -234,11 +287,24 @@ func ocrRoles(t string) []nspan {
 		header, allLabels := map[int]Class{}, true
 		for i, c := range cells {
 			label := content[c.s:c.e]
-			if cl, ok := partyRole(label); ok {
+			if cl, ok := tablePartyRole(label); ok {
 				header[i] = cl
 			}
 			if !headerCell(label) {
 				allLabels = false
+			}
+		}
+		if len(cells) >= 2 {
+			pageRows++
+			if pending {
+				pending = false
+				if len(header) == 0 && !knownColumnHeader(content, cells) {
+					if !alignedContinuation(content, cells, carry, carryWidth) {
+						return nil, ErrUnsupportedContinuation
+					}
+					roles, width = carry, carryWidth
+				}
+				carry = nil
 			}
 		}
 		// Same transition as spreadsheet blocks: a party label cell alone
@@ -250,6 +316,7 @@ func ocrRoles(t string) []nspan {
 			if roles == nil {
 				roles = map[int]Class{}
 			}
+			width = len(cells)
 			for col, cl := range header {
 				mergeRole(roles, col, cl)
 			}
@@ -264,7 +331,7 @@ func ocrRoles(t string) []nspan {
 				// The defining party label is never a value; ordinary label
 				// words are exempt only in a row that reads as labels
 				// throughout (a proven header).
-				if _, party := partyRole(raw); party || allLabels && columnLabel(raw) {
+				if _, party := tablePartyRole(raw); party || allLabels && columnLabel(raw) {
 					continue
 				}
 			}
@@ -274,7 +341,26 @@ func ocrRoles(t string) []nspan {
 			}
 		}
 	}
-	return out
+	return out, nil
+}
+
+// alignedContinuation reports whether the first table row of a continuation
+// page has the cell count of the carried table and no digits-only value where
+// a carried party column should hold a name.
+func alignedContinuation(content string, cells []atomSpan, carry map[int]Class, width int) bool {
+	if len(cells) != width {
+		return false
+	}
+	for col := range carry {
+		if col >= len(cells) {
+			return false
+		}
+		v := strings.TrimSpace(content[cells[col].s:cells[col].e])
+		if v != "" && v != "(blank)" && v != "[unclear]" && !hasLetter(v) {
+			return false
+		}
+	}
+	return true
 }
 
 // columnLabels is the closed vocabulary of ordinary BOM/spec column labels. A
