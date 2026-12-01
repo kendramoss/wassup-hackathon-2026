@@ -89,6 +89,9 @@ type ScopeFirst struct {
 	// storeScoped marks a store that already namespaces its keys by the
 	// operation bound to ctx (tenant, case, source version, policy).
 	storeScoped bool
+	// storeTTL is how long a stored answer is kept; older ones miss.
+	storeTTL time.Duration
+	now      func() time.Time
 
 	mu      sync.Mutex
 	screens map[string][]bool
@@ -163,7 +166,7 @@ func (s *ScopeFirst) putRead(ctx context.Context, key string, v Reading) {
 
 // NewScopeFirst returns a check that asks modelID of m.
 func NewScopeFirst(m llm.Model, modelID string) (*ScopeFirst, error) {
-	s := &ScopeFirst{model: m, modelID: modelID, screens: map[string][]bool{}, reads: map[string]Reading{}}
+	s := &ScopeFirst{model: m, modelID: modelID, storeTTL: DefaultStoreTTL, screens: map[string][]bool{}, reads: map[string]Reading{}}
 	p := &s.prompts
 	if err := json.Unmarshal(scopeFirstPromptsJSON, p); err != nil || p.Screen.Version != ScreenPromptVersion || p.Reader.Version != ScopeReaderPromptVersion ||
 		p.Screen.System == "" || p.Screen.User == "" || p.Reader.System == "" || p.Reader.User == "" {
@@ -187,7 +190,20 @@ func (s *ScopeFirst) SetStore(st blob.Store) { s.store, s.storeScoped = st, fals
 func (s *ScopeFirst) SetScopedStore(st blob.Store) { s.store, s.storeScoped = st, true }
 
 // scopeFirstStoreVersion changes when the stored form of an answer changes.
-const scopeFirstStoreVersion = "1"
+const scopeFirstStoreVersion = "2"
+
+// DefaultStoreTTL is how long a stored answer is kept.
+const DefaultStoreTTL = 30 * 24 * time.Hour
+
+// SetStoreTTL sets how long a stored answer is kept; an older one misses and
+// the model is asked again.
+func (s *ScopeFirst) SetStoreTTL(d time.Duration) { s.storeTTL = d }
+
+// storedAnswer is what the store holds: the answer and when it was saved.
+type storedAnswer struct {
+	At int64           `json:"at"`
+	V  json.RawMessage `json:"v"`
+}
 
 func (s *ScopeFirst) storeKey(kind, prompt, key string) string {
 	h := sha256.Sum256([]byte(scopeFirstStoreVersion + "\x00" + prompt + "\x00" + s.modelID + "\x00" + key))
@@ -213,14 +229,35 @@ func (s *ScopeFirst) load(ctx context.Context, key string, v any) bool {
 		return false
 	}
 	b, ok, err := s.store.Get(ctx, key)
-	return err == nil && ok && json.Unmarshal(b, v) == nil
+	if err != nil || !ok {
+		return false
+	}
+	var w storedAnswer
+	if json.Unmarshal(b, &w) != nil || len(w.V) == 0 {
+		return false
+	}
+	if age := s.clock().Sub(time.Unix(w.At, 0)); age > s.storeTTL || age < -time.Minute {
+		return false
+	}
+	return json.Unmarshal(w.V, v) == nil
+}
+
+func (s *ScopeFirst) clock() time.Time {
+	if s.now != nil {
+		return s.now()
+	}
+	return time.Now()
 }
 
 func (s *ScopeFirst) save(ctx context.Context, key string, v any) {
 	if !s.usable() {
 		return
 	}
-	if b, err := json.Marshal(v); err == nil {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return
+	}
+	if b, err := json.Marshal(storedAnswer{At: s.clock().Unix(), V: raw}); err == nil {
 		_ = s.store.Put(ctx, key, b) // best effort: memory still holds it
 	}
 }
