@@ -1,0 +1,271 @@
+{
+ "date": "2026-12-01",
+ "list_total": 3601,
+ "retrieved_start_utc": "2026-12-01T05:42:24Z",
+ "retrieved_end_utc": "2026-12-01T06:49:09Z",
+ "parsed": 3601,
+ "new": 25,
+ "valid": 25,
+ "withdrawn_from_list": 74,
+ "withdrawn_ids": [
+  "1231385",
+  "1231386",
+  "1231407",
+  "1231419",
+  "1231420",
+  "1231421",
+  "1231424",
+  "1231425",
+  "1231426",
+  "1231428",
+  "1231442",
+  "1231443",
+  "1231445",
+  "1231446",
+  "1231447",
+  "1231448",
+  "1231449",
+  "1231450",
+  "1231451",
+  "1231452",
+  "1231453",
+  "1231454",
+  "1231455",
+  "1231456",
+  "1231457",
+  "1231458",
+  "1231459",
+  "1231460",
+  "1231461",
+  "1231462",
+  "1231463",
+  "1231464",
+  "1231465",
+  "1231466",
+  "1231467",
+  "1231470",
+  "1231471",
+  "1231472",
+  "1231474",
+  "1231475",
+  "1231476",
+  "1231477",
+  "1231478",
+  "1231479",
+  "1231480",
+  "1231482",
+  "1231483",
+  "1231484",
+  "1231485",
+  "1231486",
+  "1231487",
+  "1231489",
+  "1231490",
+  "1231491",
+  "1231496",
+  "1231497",
+  "1231498",
+  "1231499",
+  "1231500",
+  "1231502",
+  "1231503",
+  "1231506",
+  "1231507",
+  "1231508",
+  "1231509",
+  "1231511",
+  "1231512",
+  "1231515",
+  "1231516",
+  "1231521",
+  "1231522",
+  "1231526",
+  "1231527",
+  "1231528"
+ ],
+ "date_min": "2026-05-21",
+ "date_max": "2026-11-19",
+ "agreements": {
+  "CPTPP": 2,
+  "JP-EU EPA": 3,
+  "JP-US TA": 2,
+  "RCEP": 18
+ },
+ "items": [
+  {
+   "id": "1260379",
+   "date": "2026-05-21",
+   "agreement": "CPTPP",
+   "valid": true,
+   "reasons": []
+  },
+  {
+   "id": "1260627",
+   "date": "2026-11-16",
+   "agreement": "CPTPP",
+   "valid": true,
+   "reasons": []
+  },
+  {
+   "id": "1260821",
+   "date": "2026-11-18",
+   "agreement": "RCEP",
+   "valid": true,
+   "reasons": []
+  },
+  {
+   "id": "1260822",
+   "date": "2026-11-18",
+   "agreement": "RCEP",
+   "valid": true,
+   "reasons": []
+  },
+  {
+   "id": "1260823",
+   "date": "2026-11-18",
+   "agreement": "RCEP",
+   "valid": true,
+   "reasons": []
+  },
+  {
+   "id": "1260824",
+   "date": "2026-11-18",
+   "agreement": "RCEP",
+   "valid": true,
+   "reasons": []
+  },
+  {
+   "id": "1260825",
+   "date": "2026-11-18",
+   "agreement": "RCEP",
+   "valid": true,
+   "reasons": []
+  },
+  {
+   "id": "1260826",
+   "date": "2026-11-18",
+   "agreement": "RCEP",
+   "valid": true,
+   "reasons": []
+  },
+  {
+   "id": "1260827",
+   "date": "2026-11-18",
+   "agreement": "RCEP",
+   "valid": true,
+   "reasons": []
+  },
+  {
+   "id": "1260828",
+   "date": "2026-11-18",
+   "agreement": "RCEP",
+   "valid": true,
+   "reasons": []
+  },
+  {
+   "id": "1260829",
+   "date": "2026-11-18",
+   "agreement": "RCEP",
+   "valid": true,
+   "reasons": []
+  },
+  {
+   "id": "1260838",
+   "date": "2026-11-16",
+   "agreement": "RCEP",
+   "valid": true,
+   "reasons": []
+  },
+  {
+   "id": "1260839",
+   "date": "2026-11-16",
+   "agreement": "RCEP",
+   "valid": true,
+   "reasons": []
+  },
+  {
+   "id": "1260840",
+   "date": "2026-11-16",
+   "agreement": "RCEP",
+   "valid": true,
+   "reasons": []
+  },
+  {
+   "id": "1260841",
+   "date": "2026-11-16",
+   "agreement": "RCEP",
+   "valid": true,
+   "reasons": []
+  },
+  {
+   "id": "1260842",
+   "date": "2026-11-16",
+   "agreement": "RCEP",
+   "valid": true,
+   "reasons": []
+  },
+  {
+   "id": "1260843",
+   "date": "2026-11-16",
+   "agreement": "RCEP",
+   "valid": true,
+   "reasons": []
+  },
+  {
+   "id": "1260844",
+   "date": "2026-11-16",
+   "agreement": "RCEP",
+   "valid": true,
+   "reasons": []
+  },
+  {
+   "id": "1260845",
+   "date": "2026-11-16",
+   "agreement": "RCEP",
+   "valid": true,
+   "reasons": []
+  },
+  {
+   "id": "1260846",
+   "date": "2026-11-16",
+   "agreement": "RCEP",
+   "valid": true,
+   "reasons": []
+  },
+  {
+   "id": "1260850",
+   "date": "2026-11-16",
+   "agreement": "JP-EU EPA",
+   "valid": true,
+   "reasons": []
+  },
+  {
+   "id": "1260851",
+   "date": "2026-11-16",
+   "agreement": "JP-EU EPA",
+   "valid": true,
+   "reasons": []
+  },
+  {
+   "id": "1260862",
+   "date": "2026-11-18",
+   "agreement": "JP-US TA",
+   "valid": true,
+   "reasons": []
+  },
+  {
+   "id": "1260864",
+   "date": "2026-11-17",
+   "agreement": "JP-US TA",
+   "valid": true,
+   "reasons": []
+  },
+  {
+   "id": "1260897",
+   "date": "2026-11-19",
+   "agreement": "JP-EU EPA",
+   "valid": true,
+   "reasons": []
+  }
+ ]
+}
