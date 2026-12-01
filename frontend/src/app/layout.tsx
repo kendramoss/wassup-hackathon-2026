@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { Suspense } from "react";
 import { Instrument_Sans } from "next/font/google";
 import localFont from "next/font/local";
 import { SkipLink } from "@/components/op/skip-link";
@@ -42,7 +43,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <SkipLink />
         {children}
         <PageScroll />
-        <PageMotion />
+        <Suspense fallback={null}>
+          <PageMotion />
+        </Suspense>
       </body>
     </html>
   );

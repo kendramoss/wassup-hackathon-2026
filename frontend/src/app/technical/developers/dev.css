@@ -104,8 +104,8 @@
 /* Picker: a list on the left, the picked item in full on the right */
 /* The picker keeps one size while you search or pick (1 Dec): the list and
    the detail card share one fixed height; a long detail scrolls inside. */
-.dev-pick { --pick-h: min(720px, calc(100dvh - 32px)); display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 20px; align-items: start; }
-.dev-list { position: sticky; top: 16px; display: flex; flex-direction: column; height: var(--pick-h); overflow: hidden; }
+.dev-pick { --pick-h: min(720px, calc(100dvh - 99px)); display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 20px; align-items: start; }
+.dev-list { position: sticky; top: 83px; display: flex; flex-direction: column; height: var(--pick-h); overflow: hidden; }
 .dev-list .s { padding: 12px; border-bottom: 1px solid var(--hair); }
 .dev-list input { box-sizing: border-box; width: 100%; min-height: 40px; border-radius: 10px; border: 0; box-shadow: inset 0 0 0 1px var(--hair-2); background: #fff; padding: 0 14px; font: 15px var(--font-instrument), sans-serif; color: var(--ink); }
 .dev-list .sc { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 8px 10px; }
