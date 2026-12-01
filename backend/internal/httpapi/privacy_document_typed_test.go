@@ -591,7 +591,6 @@ func TestTypedXLSXAdjacentTablesDirectSourcePredictKeepsTheSecondTable(t *testin
 		t.Fatalf("upload %d", code)
 	}
 	c, out, sent := directPredict(t, run, up["source_id"].(string))
-	t.Logf("sent:\n%s", sent)
 	if c != 201 {
 		t.Fatalf("direct predict %d %v", c, out)
 	}
@@ -952,6 +951,9 @@ func TestLegacyRoutesNeverSendThePartyNameUnderAnUnreadablePartyHeader(t *testin
 	})
 }
 
+// "Customer Specific Coating" is asserted as a Process value, not a Part value: as a
+// Part cell the ordinary detector tokenizes "Specific" as a name on the typed path
+// (unchanged at 6747bbbc and before; no NER relaxation).
 // "Designer Hook" is left out of the kept values: the ordinary detector reads it
 // as a name on the typed path at b17dd69a as well (not a regression here).
 // A typed workbook whose data cells hold party words must keep its part and
@@ -963,7 +965,8 @@ func TestTypedXLSXDataCellsWithPartyWordsKeepPartsAndProcessesThroughDirectPredi
 		{"Contact Spring", "Casting", "Bellweather Ostrander", "Norway"},
 		{"Owner's Manual Holder", "Machining", "Oakhurst Lindgren", "Egypt"},
 		{"Designer Hook", "Stamping", "Cordelia Featherstone", "Serbia"},
-		{"Authority Plating", "Welding", "Montague Pennywhistle", "Greece"}}
+		{"Authority Plating", "Welding", "Montague Pennywhistle", "Greece"},
+		{"Rear Axle", "Customer Specific Coating", "Tarquin Oddleigh", "Vietnam"}}
 	code, up := postSourceFields(t, run.hs, run.key, []upload{{"d.xlsx", xlsxMIME, sheetWorkbook(t, map[string][][]any{"S": rows}, []string{"S"})}}, map[string]string{"family": "vehicle_parts"})
 	if code != 201 {
 		t.Fatalf("upload %d", code)
@@ -973,5 +976,5 @@ func TestTypedXLSXDataCellsWithPartyWordsKeepPartsAndProcessesThroughDirectPredi
 		t.Fatalf("direct predict %d %v", c, out)
 	}
 	assertNoFragments(t, "direct predict", sent+run.allRequests(), []string{"Bellweather", "Ostrander", "Oakhurst", "Lindgren", "Cordelia", "Featherstone", "Montague", "Pennywhistle"})
-	assertHasAll(t, "direct predict facts", sent, []string{"Contact Spring", "Owner's Manual Holder", "Authority Plating", "Casting", "Machining", "Stamping", "Welding", "Norway", "Egypt", "Serbia", "Greece"})
+	assertHasAll(t, "direct predict facts", sent, []string{"Contact Spring", "Owner's Manual Holder", "Authority Plating", "Customer Specific Coating", "Casting", "Machining", "Stamping", "Welding", "Norway", "Egypt", "Serbia", "Greece", "Vietnam"})
 }

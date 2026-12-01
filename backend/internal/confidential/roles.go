@@ -303,7 +303,6 @@ func ocrRoles(t string) ([]nspan, error) {
 	width, carryWidth := 0, 0
 	file, page := -1, -1
 	pending, carried, first := false, false, false
-	lead := true // the next table line is the first after a wrapper (or the text start)
 	pos := 0
 	for _, line := range strings.SplitAfter(t, "\n") {
 		start := pos
@@ -324,13 +323,11 @@ func ocrRoles(t string) ([]nspan, error) {
 			}
 			carry, carryWidth, pending, carried = next, nextWidth, next != nil, false
 			roles, file, page = nil, f, p
-			lead = true
 			continue
 		}
 		if reOCRSheetWrapper.MatchString(body) {
 			roles, carry, pending, carried, width, carryWidth = nil, nil, false, false, 0, 0
 			file, page = -1, -1
-			lead = true
 			continue
 		}
 		prefix := reOCRLine.FindString(body)
@@ -353,21 +350,17 @@ func ocrRoles(t string) ([]nspan, error) {
 		}
 		if len(cells) >= 2 {
 			isHeader := len(header) > 0 || knownColumnHeader(content, cells)
-			// A party word in any other header form (Vendor Details, Suppliers,
+			// A party header cell in any other form (Vendor Details, Suppliers,
 			// Supplier & Contact Country Code) protects its column too, as in
-			// the typed path, but only from a header row: the first table line
-			// after a wrapper (not a continuation page's first row) or a row the
-			// header detector reads as one. A data cell never adds a column role.
-			if (lead && !pending) || isHeader {
-				for i, c := range cells {
-					if _, set := header[i]; !set {
-						if cl, ok := partyHeaderRole(content[c.s:c.e]); ok {
-							header[i] = cl
-						}
+			// the typed path: by the cell's own shape, at any position. It never
+			// changes isHeader, so the continuation logic is as it was.
+			for i, c := range cells {
+				if _, set := header[i]; !set {
+					if cl, ok := partyHeaderRole(content[c.s:c.e]); ok {
+						header[i] = cl
 					}
 				}
 			}
-			lead = false
 			if pending {
 				pending, first = false, true
 				if isHeader {
@@ -410,7 +403,7 @@ func ocrRoles(t string) ([]nspan, error) {
 				// The defining party label is never a value; ordinary label
 				// words are exempt only in a row that reads as labels
 				// throughout (a proven header).
-				if _, party := tablePartyRole(raw); party || allLabels && columnLabel(raw) {
+				if _, party := tablePartyRole(raw); party || partyHeaderCell(raw) || allLabels && columnLabel(raw) {
 					continue
 				}
 			}

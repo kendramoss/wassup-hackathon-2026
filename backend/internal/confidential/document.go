@@ -114,7 +114,7 @@ func headerOf(cell string) (role colRole, label, known, ambiguous bool) {
 			closed = false
 		}
 	}
-	if party {
+	if party || partyHeaderCell(cell) {
 		return colRole{colParty, ClassCompany}, closed, true, origin
 	}
 	return colRole{kind: colFree}, false, false, false
@@ -168,11 +168,10 @@ var confusables = func() map[rune]rune {
 	return m
 }()
 
-// squash is the form party stems are matched on: NFKC, format characters
-// (zero-width, soft hyphen) removed, combining marks removed, lower case,
-// Cyrillic and Greek lookalikes folded to Latin, and every character that is
-// not a letter or digit removed, so intra-word spaces and punctuation do not
-// hide a word.
+// squash is the form party words are read on: NFKC, format characters
+// (zero-width, soft hyphen) and combining marks removed, lower case, the
+// bounded Cyrillic/Greek/Armenian lookalikes folded to Latin, and every
+// character that is not a letter or digit made a word break.
 func squash(s string) string {
 	s = norm.NFKC.String(s)
 	s = norm.NFD.String(s)
@@ -188,99 +187,132 @@ func squash(s string) string {
 		}
 		if unicode.IsLetter(r) || unicode.IsDigit(r) {
 			b.WriteRune(r)
+		} else {
+			b.WriteByte(' ')
 		}
 	}
 	return b.String()
 }
 
-// partyStems are the party words matched as substrings of the squashed cell,
-// so plurals, prefixes ("Subsupplier", "Tier 2 Suppliers") and split words are
-// caught. Over-protection is the accepted cost.
+// partyStems are the party words. A word that contains one is a party word
+// (plurals, "subsupplier").
 var partyStems = []string{
-	"supplier", "vendor", "manufacturer", "buyer", "seller", "customer", "company", "exporter", "importer",
+	"supplier", "vendor", "manufacturer", "maker", "buyer", "seller", "customer", "company", "exporter", "importer",
 	"consignee", "shipper", "soldto", "shipto", "billto", "notifyparty", "contact", "person", "representative",
 	"requester", "applicant", "submitter", "signatory", "signer", "recipient", "sender", "attention", "attn",
 	"author", "owner", "manager", "preparedby", "signedby", "fullname", "liaison", "partner",
 }
 
-func hasPartyStem(cell string) bool {
-	q := squash(TokenPattern.ReplaceAllString(cell, " "))
+// genericLabelWords is the closed list of header filler that may stand beside a
+// party word in one header cell.
+var genericLabelWords = map[string]bool{
+	"name": true, "names": true, "details": true, "detail": true, "info": true, "information": true, "address": true,
+	"contact": true, "code": true, "id": true, "no": true, "number": true, "country": true, "origin": true, "tier": true,
+	"ref": true, "reference": true, "of": true, "and": true, "the": true, "primary": true, "main": true,
+	"s": true, "e": true, "g": true,
+}
+
+var reTierN = regexp.MustCompile(`\btier\s+\d+\b`)
+
+func stemWord(w string) bool {
 	for _, st := range partyStems {
-		if strings.Contains(q, st) {
+		if strings.Contains(w, st) {
 			return true
 		}
 	}
 	return false
 }
 
-// partyHeaderRole is the role the legacy text path gives a table header cell,
-// read on the folded form: the legacy rules' own role when they read the cell
-// as a party header, else company for any cell that carries a party stem. It
-// is the rule the typed path applies (any party word in a header protects its
-// column), made robust to word form and lookalike letters. ok is false for
-// every other cell.
+// strictStem is a party word spelled without spaces, with at most a "sub"
+// prefix and a plural ending: the only shape a word rebuilt from fragments
+// ("Sup plier") may take.
+func strictStem(w string) bool {
+	for _, st := range partyStems {
+		for _, form := range []string{st, st + "s", st + "es", "sub" + st, "sub" + st + "s"} {
+			if w == form {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// partyHeaderCell is the one rule every path shares for "this cell is a party
+// header": the legacy table-header grammar reads it as a party label, or its
+// squashed words hold at least one party word and every word is a party word
+// or a generic label word (fragments of one word, "Sup plier", are joined
+// first). "Vendor Details", "Suppliers", "Supplier & Contact Country Code" and
+// "Vendor (Tier 1)" are party headers; "Contact Spring", "Owner's Manual
+// Holder" and "Customer Specific Coating" are not (a word outside the closed
+// lists). Position is never used.
+func partyHeaderCell(cell string) bool {
+	cell = TokenPattern.ReplaceAllString(cell, " ")
+	if _, ok := tablePartyRole(foldCell(cell)); ok {
+		return true
+	}
+	words := strings.Fields(reTierN.ReplaceAllString(squash(cell), " tier "))
+	n := len(words)
+	if n == 0 || n > 16 {
+		return false
+	}
+	// reach[i][k]: words[:i] can be read as units, k says a party word was used.
+	reach := make([][2]bool, n+1)
+	reach[0][0] = true
+	for i := 1; i <= n; i++ {
+		for j := i - 1; j >= 0 && i-j <= 12; j-- {
+			merged := strings.Join(words[j:i], "")
+			var isStem, isGeneric bool
+			if i-j == 1 {
+				isStem, isGeneric = stemWord(merged), genericLabelWords[merged]
+			} else {
+				isStem, isGeneric = strictStem(merged), genericLabelWords[merged]
+			}
+			if !isStem && !isGeneric {
+				continue
+			}
+			for k := 0; k < 2; k++ {
+				if reach[j][k] {
+					nk := k
+					if isStem {
+						nk = 1
+					}
+					reach[i][nk] = true
+				}
+			}
+		}
+	}
+	return reach[n][1]
+}
+
+// partyHeaderRole is the column role a party header cell gives: the legacy
+// rules' own role when they read the cell, else company.
 func partyHeaderRole(cell string) (Class, bool) {
 	if cl, ok := tablePartyRole(foldCell(cell)); ok {
 		return cl, true
 	}
-	if hasPartyStem(cell) {
+	if partyHeaderCell(cell) {
 		return ClassCompany, true
 	}
 	return "", false
 }
 
-// partyWordHeader reports whether one cell carries a party word that the
-// legacy column rules (as they read the unfolded cell) do not read as a party
-// header. Legacy text cannot protect such a column by position, so a raw
-// fallback line holding one is refused rather than sent.
-func partyWordHeader(cell string) bool {
-	if _, ok := partyHeaderRole(cell); !ok {
-		return false
-	}
-	_, legacy := tablePartyRole(strings.Trim(foldHeader(cell), " .:;*"))
-	return !legacy
-}
-
 // rawUnsafe reports whether legacy text (a file whose columns could not be
-// separated) holds a HEADER row with a party-word cell the legacy column rules
-// would not protect ("Supplier & Contact Country Code", "Vendor Details",
-// "Suppliers"). A header row is the first table line after a page or sheet
-// wrapper (or the text start), or a row the legacy header detector reads as
-// one. The legacy path would send the names under it, so the file is refused,
-// not read as text. A data cell with a party word ("Contact Spring") is not a
-// header and is not refused.
+// separated) holds, on any line anywhere, a party header cell the legacy
+// column rules do not read themselves ("Supplier & Contact Country Code",
+// "Vendor Details", "Suppliers"). The legacy path would send the names under
+// it, so the file is refused, not read as text. A cell that only contains a
+// party word beside other words ("Contact Spring") is not a party header.
 func rawUnsafe(text string) bool {
-	lead := true
 	for _, line := range strings.Split(text, "\n") {
-		body := strings.TrimRight(line, "\r")
-		if reOCRWrapper.MatchString(body) || reOCRSheetWrapper.MatchString(body) {
-			lead = true
-			continue
+		content := strings.TrimRight(line, "\r")
+		if loc := reOCRLine.FindStringIndex(content); loc != nil {
+			content = content[loc[1]:]
 		}
-		content := body
-		if loc := reOCRLine.FindStringIndex(body); loc != nil {
-			content = body[loc[1]:]
-		}
-		content = foldHeader(content)
-		cells := tableCells(content, '|')
-		if len(cells) < 2 {
-			continue
-		}
-		isHeader := lead || knownColumnHeader(content, cells)
-		if !isHeader {
-			for _, c := range cells {
-				if _, ok := tablePartyRole(content[c.s:c.e]); ok {
-					isHeader = true
-					break
-				}
+		for _, cell := range strings.Split(foldHeader(content), "|") {
+			if !partyHeaderCell(cell) {
+				continue
 			}
-		}
-		lead = false
-		if !isHeader {
-			continue
-		}
-		for _, c := range cells {
-			if partyWordHeader(content[c.s:c.e]) {
+			if _, legacy := tablePartyRole(strings.Trim(strings.TrimSpace(cell), " .:;*")); !legacy {
 				return true
 			}
 		}
