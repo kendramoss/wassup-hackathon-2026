@@ -54,10 +54,15 @@ type Band struct {
 // TCell is the words of one printed line that fall in one band.
 type TCell struct {
 	Band, Line int // Line is the 1-based printed line number used by Prepared.Text
-	X0, X1     int
-	Text       string // unclear words read "[unclear]", as in Prepared.Text
-	Unclear    bool
-	Boxes      []WordBox
+	// Span is how many bands to the right of Band the cell reaches. Zero for an
+	// ordinary cell. A wide cell is one printed run of words that crosses a
+	// column boundary; it holds the whole run and no other cell is in the
+	// bands it reaches.
+	Span    int
+	X0, X1  int
+	Text    string // unclear words read "[unclear]", as in Prepared.Text
+	Unclear bool
+	Boxes   []WordBox
 }
 
 // TableProv is the provenance of one table on one page of one file.
@@ -286,10 +291,15 @@ func (e evidence) ok(n int) bool {
 
 // validate scans each listed row once. For every anchor it counts rows with a
 // word starting within tol of it (gap-preceded unless it is the first word)
-// and records any word that straddles it. Linear in words x anchors (<=16).
+// and records any word that straddles it. A straddling word is not by itself a
+// reason to refuse the page: its printed run is one wide cell (see crossRuns)
+// when nothing else is in the bands the run reaches and the page does not
+// cross often. Only a straddle that cannot be placed that way is reported in
+// crossing. Linear in words x anchors (<=16).
 func validate(rows []row, idx []int, anchors []int, tol, gapMin int) evidence {
 	ev := evidence{hits: make([]int, len(anchors))}
 	crossed := make([]bool, len(anchors))
+	wide := 0
 	for _, ri := range idx {
 		ws := rows[ri].words
 		hit := make([]bool, len(anchors))
@@ -298,14 +308,23 @@ func validate(rows []row, idx []int, anchors []int, tol, gapMin int) evidence {
 				if abs(w.left-a) <= tol && (wi == 0 || w.left-(ws[wi-1].left+ws[wi-1].w) >= gapMin) {
 					hit[k] = true
 				}
-				if k > 0 && w.left < a-tol && w.left+w.w > a+tol {
-					crossed[k] = true
-				}
 			}
 		}
 		for k, h := range hit {
 			if h {
 				ev.hits[k]++
+			}
+		}
+		rs, bad := crossRuns(ws, anchors, tol)
+		wide += len(rs)
+		for _, k := range bad {
+			crossed[k] = true
+		}
+	}
+	if wide > max(1, len(idx)/3) {
+		for _, ri := range idx {
+			for _, k := range crossedAnchors(rows[ri].words, anchors, tol) {
+				crossed[k] = true
 			}
 		}
 	}
@@ -315,6 +334,80 @@ func validate(rows []row, idx []int, anchors []int, tol, gapMin int) evidence {
 		}
 	}
 	return ev
+}
+
+// crossedAnchors lists the anchors a word of the row straddles.
+func crossedAnchors(ws []word, anchors []int, tol int) []int {
+	var out []int
+	for k, a := range anchors {
+		if k == 0 {
+			continue
+		}
+		for _, w := range ws {
+			if w.left < a-tol && w.left+w.w > a+tol {
+				out = append(out, k)
+				break
+			}
+		}
+	}
+	return out
+}
+
+// wideRun is one printed run of words (split by the same gap rule as
+// splitCells) that straddles at least one anchor: words first..last of the
+// row, placed in bands lo..hi.
+type wideRun struct{ first, last, lo, hi int }
+
+// crossRuns finds the wide runs of one row. bad lists the anchors a straddling
+// word crosses when its run cannot be one wide cell: another word of the row
+// starts in a band the run reaches, so the placement would be a guess.
+func crossRuns(ws []word, anchors []int, tol int) (runs []wideRun, bad []int) {
+	if len(ws) == 0 {
+		return nil, nil
+	}
+	hs := make([]int, len(ws))
+	for i, w := range ws {
+		hs[i] = w.h
+	}
+	gap := 1.5 * median(hs)
+	start := 0
+	for i := 1; i <= len(ws); i++ {
+		if i < len(ws) && float64(ws[i].left-(ws[i-1].left+ws[i-1].w)) <= gap {
+			continue
+		}
+		run := wideRun{first: start, last: i - 1}
+		start = i
+		right := 0
+		for _, w := range ws[run.first : run.last+1] {
+			right = max(right, w.left+w.w)
+		}
+		run.lo = bandIndex(anchors, tol, ws[run.first].left)
+		run.hi = run.lo
+		for k := run.lo + 1; k < len(anchors); k++ {
+			if anchors[k]+tol < right {
+				run.hi = k
+			}
+		}
+		if len(crossedAnchors(ws[run.first:run.last+1], anchors, tol)) == 0 {
+			continue
+		}
+		runs = append(runs, run)
+	}
+	for _, r := range runs {
+		clean := true
+		for wi, w := range ws {
+			if wi >= r.first && wi <= r.last {
+				continue
+			}
+			if b := bandIndex(anchors, tol, w.left); b >= r.lo && b <= r.hi {
+				clean = false
+			}
+		}
+		if !clean {
+			bad = append(bad, crossedAnchors(ws[r.first:r.last+1], anchors, tol)...)
+		}
+	}
+	return runs, bad
 }
 
 func headerWords(r row, cells []cellText) [][]string {
@@ -379,11 +472,28 @@ func fill(t *TableProv, rows []row, idx []int, anchors []int, b *provBudget) {
 			t.Reason = append(t.Reason, reasonTruncated)
 			return
 		}
-		for _, w := range rows[ri].words {
+		ws := rows[ri].words
+		runs, bad := crossRuns(ws, anchors, t.Tol)
+		if len(bad) > 0 {
+			t.Reason = append(t.Reason, reasonSkipped)
+			t.Partial = true
+			continue
+		}
+		inRun := map[int]*wideRun{}
+		for i := range runs {
+			for wi := runs[i].first; wi <= runs[i].last; wi++ {
+				inRun[wi] = &runs[i]
+			}
+		}
+		for wi, w := range ws {
 			k := bandIndex(anchors, t.Tol, w.left)
+			span := 0
+			if r := inRun[wi]; r != nil {
+				k, span = r.lo, r.hi-r.lo
+			}
 			c := per[k]
 			if c == nil {
-				c = &TCell{Band: k, Line: ri + 1, X0: w.left, X1: w.left + w.w}
+				c = &TCell{Band: k, Span: span, Line: ri + 1, X0: w.left, X1: w.left + w.w}
 				per[k] = c
 				order = append(order, k)
 			}

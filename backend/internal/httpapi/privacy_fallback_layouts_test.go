@@ -91,10 +91,12 @@ func TestMultiLineCSVReachesPredictionWithNoPartyNameSent(t *testing.T) {
 }
 
 // A PDF whose second page repeats the header but prints a cell across a
-// column (a name running from the process column into the party column) cannot
-// be read as columns. It stays refused before any model call, and no party
-// name is sent.
-func TestOverprintedRepeatedHeaderPDFStaysRefusedWithNoPartyNameSent(t *testing.T) {
+// column (a name running from the process column into the party column) is
+// read as a typed table. The run that crosses the boundary is one party value
+// and is tokenized whole, so the row's process is lost with the name; the rest
+// of the page stays typed. It reaches prediction and no party name, first name
+// or surname fragment is sent anywhere.
+func TestOverprintedRepeatedHeaderPDFReachesPredictionWithNoPartyNameSent(t *testing.T) {
 	for _, bin := range []string{"tesseract", "pdftoppm", "pdfinfo"} {
 		if _, err := exec.LookPath(bin); err != nil {
 			t.Skipf("native OCR tool %s missing", bin)
@@ -107,8 +109,10 @@ func TestOverprintedRepeatedHeaderPDFStaysRefusedWithNoPartyNameSent(t *testing.
 	var prep extract.Preparer = ocr
 	cf, lb := fallbackCase(t, "pdf-continuation-repeated-header")
 	r := runCohortCase(t, "document-input-v1", cf, lb, prep, "native", "")
-	if s := r.Stages["upload"]; s.Code != 422 || s.Calls != 0 {
-		t.Errorf("upload: code %d, model calls %d; want a refusal with no model call", s.Code, s.Calls)
+	for _, k := range []string{"upload_201", "http_extract_200", "http_predict_201", "http_predict_provider_request", "mcp_extract_ok", "mcp_predict_ok", "saved_case_reloaded"} {
+		if !r.Coverage[k] {
+			t.Errorf("stage %s did not succeed: %+v", k, r.Stages)
+		}
 	}
 	if l := leaksOf(r); len(l) > 0 {
 		t.Errorf("private values reached a channel: %v", l)

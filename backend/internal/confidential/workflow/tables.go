@@ -38,7 +38,7 @@ func projectTables(p *confidential.Projector, v any) (any, error) {
 	for i, t := range ts {
 		rows := make([]confidential.DocRow, len(t.Rows))
 		for j, r := range t.Rows {
-			rows[j] = confidential.DocRow{Row: r.Row, Kind: r.Kind, Cells: r.Cells, Text: r.Text}
+			rows[j] = confidential.DocRow{Row: r.Row, Kind: r.Kind, Cells: r.Cells, Span: r.Span, Text: r.Text}
 		}
 		pr, reasons, err := p.DocRows(rows)
 		if err != nil {
@@ -55,7 +55,7 @@ func projectTables(p *confidential.Projector, v any) (any, error) {
 			}
 		}
 		for _, r := range pr {
-			nt.Rows = append(nt.Rows, extract.RowFact{Row: r.Row, Kind: r.Kind, Cells: r.Cells, Text: r.Text})
+			nt.Rows = append(nt.Rows, extract.RowFact{Row: r.Row, Kind: r.Kind, Cells: r.Cells, Span: r.Span, Text: r.Text})
 		}
 		out[i] = nt
 	}
