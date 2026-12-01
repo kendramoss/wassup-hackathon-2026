@@ -14,13 +14,6 @@ export default function Loading() {
       <div className="biz" aria-busy="true">
         <BusinessBar />
         <div className="biz-shell side-closed">
-          <nav aria-hidden="true" className="biz-rail">
-            {[1, 2, 3, 4, 5, 6, 7].map((n) => (
-              <a key={n} aria-current={n === 1 ? "step" : undefined}>
-                <span className="mono">0{n}</span>
-              </a>
-            ))}
-          </nav>
           <main className="biz-story biz-skel-page" aria-label="Loading">
             <div className="sk-text">
               <span className="sk" style={{ width: 120, height: 14 }} />
