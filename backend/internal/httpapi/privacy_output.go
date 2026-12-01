@@ -187,7 +187,7 @@ func (a *api) privacyResponseValue(r *http.Request, v any) (any, error) {
 				for _, row := range cases {
 					c, e := a.privacyResponseValue(r, row)
 					if e != nil {
-						if status, _, _ := a.errorFor(r, e); status != http.StatusUnprocessableEntity {
+						if status, _, _ := a.errorFor(r, e); status != http.StatusUnprocessableEntity && status != http.StatusNotFound {
 							return nil, e
 						}
 						a.d.Logger.WarnContext(r.Context(), "list row without a safe view", "request_id", requestRef(r.Context()), "err", logsafe.Err(e))
