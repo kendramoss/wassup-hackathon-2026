@@ -421,6 +421,7 @@ export function Landing() {
           <Link href="/technical/developers/quickstart">{copy.nav.api}</Link>
           <Link href="/privacy">{copy.legal.footer.privacy}</Link>
           <Link href="/terms">{copy.legal.footer.terms}</Link>
+          <Link href="/status">{copy.status.footer}</Link>
         </nav>
       </footer>
     </div>

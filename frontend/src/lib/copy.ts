@@ -266,6 +266,36 @@ export const copy = {
   // /method, "How it's built and tested" (review follow-up).
   method: { footer: "How it's built and tested" },
 
+  // /status (#1115): the last health snapshot from /api/v1/status. No uptime
+  // figure and no promise: the SLA waits for 30 days of measured data.
+  status: {
+    footer: "Status",
+    title: "Status",
+    loading: "Checking status…",
+    retry: "Try again",
+    recheck: "Check again",
+    overall: {
+      operational: "All systems operational",
+      degraded: "Some systems are degraded",
+      unknown: "Status not known yet",
+    },
+    overallNote: {
+      operational: "The last check passed.",
+      degraded: "The last check found a problem.",
+      unknown: "The current status could not be confirmed.",
+    },
+    error: { title: "Status unavailable", note: "We could not read the status. This does not mean the service is down." },
+    componentsTitle: "Components",
+    component: {
+      operational: "Operational",
+      degraded: "Degraded",
+      unknown: "Not known yet",
+    },
+    names: { case_store: "Case storage", model: "Prediction model" } as Record<string, string>,
+    checkedAt: (when: string) => `Last checked ${when}`,
+    refreshNote: "Showing the latest available health check.",
+  },
+
   legal: {
     contact: "anasqumhiyeh@gmail.com",
     updated: "18 October 2026",
