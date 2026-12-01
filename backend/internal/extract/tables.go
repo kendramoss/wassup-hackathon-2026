@@ -44,11 +44,13 @@ const (
 	TableOCR   = "ocr"
 )
 
-// Bounds. A table set over any of them is not built at all and the source
-// keeps its legacy text.
+// Bounds. A table set over any of them is not built, and the upload is
+// refused. The cell bound is the workbook reader's own aggregate cap (64000
+// scanned cells), so a file the reader accepts fits; rows add the title,
+// column and merge rows the reader's 1000 scanned rows do not count.
 const (
-	MaxTableRows     = 2000
-	MaxTableCells    = 8000
+	MaxTableRows     = 4096
+	MaxTableCells    = 64000
 	MaxTableCellRune = 300
 	MaxTableCols     = 64
 	maxRawRunes      = 400_000

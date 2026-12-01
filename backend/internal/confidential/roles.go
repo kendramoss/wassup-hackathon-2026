@@ -343,6 +343,11 @@ func ocrRoles(t string) ([]nspan, error) {
 			label := content[c.s:c.e]
 			if cl, ok := tablePartyRole(label); ok {
 				header[i] = cl
+			} else if cl, ok := partyHeaderRole(label); ok && len(cells) >= 2 {
+				// A party word in any other header form (Vendor Details,
+				// Supplier & Contact Country Code) protects its column too,
+				// as it does in the typed path.
+				header[i] = cl
 			}
 			if !headerCell(label) {
 				allLabels = false
@@ -393,6 +398,9 @@ func ocrRoles(t string) ([]nspan, error) {
 				// words are exempt only in a row that reads as labels
 				// throughout (a proven header).
 				if _, party := tablePartyRole(raw); party || allLabels && columnLabel(raw) {
+					continue
+				}
+				if _, party := partyHeaderRole(raw); party && len(cells) >= 2 && header[col] != "" {
 					continue
 				}
 			}

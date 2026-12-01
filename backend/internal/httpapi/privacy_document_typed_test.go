@@ -1,7 +1,10 @@
 package httpapi
 
 import (
+	"bytes"
+	"encoding/json"
 	"github.com/xuri/excelize/v2"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -574,6 +577,9 @@ func TestTypedXLSXDirectSourcePredictKeepsCountriesAndProcessesIntoANewCase(t *t
 	assertHasAll(t, "direct predict facts", sent, []string{"Norway", "Greece", "Casting", "Machining"})
 }
 
+// Also pins the sheet-wrapper reset in confidential/roles.go ocrRoles: without
+// it the second table inherits the first table's supplier column and "Casting"
+// and "Machining" are tokenized (RED log fix2-red-wrapper-http).
 func TestTypedXLSXAdjacentTablesDirectSourcePredictKeepsTheSecondTable(t *testing.T) {
 	run := typedHarness(t, nil)
 	data := sheetWorkbook(t, map[string][][]any{"Costs": {
@@ -597,14 +603,14 @@ func TestTypedXLSXAdjacentTablesDirectSourcePredictKeepsTheSecondTable(t *testin
 
 func providerCalls(run typedRun) int { return len(run.raw.Calls()) }
 
-// A workbook whose typed tables exceed the bound (here 9000 cells) with a
-// merged party header is refused whole at upload: nothing is sealed, nothing
-// reaches a provider, and the error carries no value.
+// A workbook over the reader's own caps (1000 scanned rows) with a merged
+// party header is refused whole at upload: nothing is sealed, nothing reaches a
+// provider, and the error carries no value.
 func TestTypedOversizeWorkbookIsRefusedBeforeAnySendNotReadAsLegacyText(t *testing.T) {
 	run := typedHarness(t, nil)
-	rows := [][]any{{"Part", "Supplier & Contact Country", "A", "B", "C", "D", "E", "F", "G", "H"}}
-	for i := 0; i < 899; i++ {
-		rows = append(rows, []any{"Housing", "Bellweather Ostrander", 1, 2, 3, 4, 5, 6, 7, 8})
+	rows := [][]any{{"Part", "Supplier & Contact Country", "A", "B"}}
+	for i := 0; i < 1100; i++ {
+		rows = append(rows, []any{"Housing", "Bellweather Ostrander", 1, 2})
 	}
 	data := sheetWorkbook(t, map[string][][]any{"S": rows}, []string{"S"})
 	code, up := postSourceFields(t, run.hs, run.key, []upload{{"big.xlsx", xlsxMIME, data}}, nil)
@@ -616,37 +622,80 @@ func TestTypedOversizeWorkbookIsRefusedBeforeAnySendNotReadAsLegacyText(t *testi
 	}
 }
 
-// A real PDF page with a merged party header and a wrapped one-cell line in
-// the table cannot be read as columns; the legacy text would send the party
-// names, so the upload is refused with no provider call.
+// A large workbook the reader accepts (900 rows, 20 columns, 18000 cells: over the old 8000-cell bound) with
+// a party column is not refused for size: names never reach the provider and
+// the validated countries survive.
+func TestTypedLargeValidWorkbookWithAPartyColumnIsAcceptedNamesAbsentCountriesKept(t *testing.T) {
+	logs := useLogger(t, plainJSON)
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Log(logs.String())
+		}
+	})
+	run := typedHarness(t, nil)
+	hdr := []any{"Part", "Supplier", "Country"}
+	for i := 0; i < 17; i++ {
+		hdr = append(hdr, "Qty "+strings.Repeat("x", 1)+string(rune('A'+i%26))+string(rune('a'+i/26)))
+	}
+	rows := [][]any{hdr}
+	countries := []string{"Norway", "Greece", "Egypt", "Serbia"}
+	names := []string{"Bellweather Ostrander", "Oakhurst Lindgren", "Cordelia Featherstone", "Montague Pennywhistle"}
+	for i := 0; i < 899; i++ {
+		r := []any{"Housing", names[i%4], countries[i%4]}
+		for j := 0; j < 17; j++ {
+			r = append(r, i+j)
+		}
+		rows = append(rows, r)
+	}
+	data := sheetWorkbook(t, map[string][][]any{"S": rows}, []string{"S"})
+	_, _, sent := uploadAndExtract(t, run, "large.xlsx", xlsxMIME, data, map[string]string{"family": "vehicle_parts"})
+	assertNoFragments(t, "large extract", run.allRequests(), []string{"Bellweather", "Ostrander", "Oakhurst", "Lindgren", "Cordelia", "Featherstone", "Montague", "Pennywhistle"})
+	assertHasAll(t, "large extract", sent, countries)
+}
+
+// A real PDF page whose party header is one the legacy column rules cannot
+// read ("Vendor Details"), with a wrapped one-cell line in the table, reaches
+// the legacy fallback. Either the upload is refused, or no private name appears
+// in ANY recorded provider request across extract and predict. The assertion on
+// the provider record is the discriminating one: without the header rule the
+// names are sent.
 func TestTypedWrappedPDFWithMergedPartyHeaderIsRefusedOrSafe(t *testing.T) {
-	col := []float64{40, 120, 330, 530}
-	hdr := []string{"Part", "Process", "Supplier & Contact Country", "Qty"}
-	p1, y := pdfRows(714, col, hdr, [][]string{
-		{"Frame Rail", "Stamping", "Kestrelmoor Holdings", "4"},
-		{"Axle Plate", "Welding", "Kestrelmoor Holdings", "5"},
-	})
-	p1 = append(p1, pdfText{40, y, "Shipped together under one invoice dated in the spring"})
-	more, _ := pdfRows(y-24, col, nil, [][]string{
-		{"Bracket Arm", "Painting", "Ainsworth Pryce", "6"},
-		{"Hub Cap", "Assembly", "Ainsworth Pryce", "7"},
-	})
-	p1 = append(p1, more...)
-	run := typedHarness(t, nativeOCRFor(t))
-	code, up := postSourceFields(t, run.hs, run.key, []upload{{"w.pdf", "application/pdf", multiPagePDF([][]pdfText{p1})}}, map[string]string{"family": "vehicle_parts"})
-	t.Logf("upload status %d", code)
-	if code == 201 {
-		// Accepted only if every later send is clean.
-		c, d := run.hs.doAs(t, "POST", "/v1/sources/"+up["source_id"].(string)+"/extract", `{}`, map[string]string{"X-API-Key": run.key})
-		t.Logf("extract status %d", c)
-		assertNoFragments(t, "extract", run.allRequests()+stringMustJSON(d), []string{"Kestrelmoor", "Ainsworth", "Pryce"})
-		return
-	}
-	if code != 422 && code != 400 {
-		t.Fatalf("unexpected status %d %v", code, up)
-	}
-	if providerCalls(run) != 0 || strings.Contains(stringMustJSON(up), "Kestrelmoor") {
-		t.Fatalf("a refusal must precede any send and carry no value: calls=%d %v", providerCalls(run), up)
+	for _, header := range []string{"Vendor Details", "Supplier & Contact Country Code", "Supplier & Contact Country"} {
+		t.Run(header, func(t *testing.T) {
+			col := []float64{40, 120, 330, 530}
+			hdr := []string{"Part", "Process", header, "Qty"}
+			p1, y := pdfRows(714, col, hdr, [][]string{
+				{"Frame Rail", "Stamping", "Bellweather Ostrander", "4"},
+				{"Axle Plate", "Welding", "Bellweather Ostrander", "5"},
+			})
+			p1 = append(p1, pdfText{40, y, "Shipped together under one invoice dated in the spring"})
+			more, _ := pdfRows(y-24, col, nil, [][]string{
+				{"Bracket Arm", "Painting", "Cordelia Featherstone", "6"},
+				{"Hub Cap", "Assembly", "Cordelia Featherstone", "7"},
+			})
+			p1 = append(p1, more...)
+			run := typedHarness(t, nativeOCRFor(t))
+			code, up := postSourceFields(t, run.hs, run.key, []upload{{"w.pdf", "application/pdf", multiPagePDF([][]pdfText{p1})}}, map[string]string{"family": "vehicle_parts"})
+			frags := []string{"Bellweather", "Ostrander", "Cordelia", "Featherstone"}
+			t.Logf("upload status %d", code)
+			if code != 201 {
+				if code != 422 {
+					t.Fatalf("unexpected status %d %v", code, up)
+				}
+				if providerCalls(run) != 0 || up["source_id"] != nil || strings.Contains(stringMustJSON(up), "Bellweather") {
+					t.Fatalf("a refusal must precede any send and carry no value: calls=%d %v", providerCalls(run), up)
+				}
+				return
+			}
+			c, d := run.hs.doAs(t, "POST", "/v1/sources/"+up["source_id"].(string)+"/extract", `{}`, map[string]string{"X-API-Key": run.key})
+			t.Logf("extract status %d, provider calls %d", c, providerCalls(run))
+			assertNoFragments(t, "extract", run.allRequests()+stringMustJSON(d), frags)
+			if c == 200 {
+				pc, out := predictOn(t, run.hs, run.key, up["source_id"].(string), map[string]any{"product": editableProduct(t, d)})
+				t.Logf("predict status %d", pc)
+				assertNoFragments(t, "predict", run.allRequests()+stringMustJSON(out), frags)
+			}
+		})
 	}
 }
 
@@ -737,8 +786,12 @@ func TestTypedModelResponseMetadataIsNeverSourceFacts(t *testing.T) {
 	before := providerCalls(run)
 	product := editableProduct(t, draft)
 	pc, saved := predictOn(t, run.hs, run.key, ref, map[string]any{"product": product})
-	t.Logf("predict %d", pc)
-	_ = saved
+	if pc != 201 {
+		t.Fatalf("predict %d %v", pc, saved)
+	}
+	if providerCalls(run) <= before {
+		t.Fatal("predict made no provider call, so the later-send check below proves nothing")
+	}
 	all := run.userTexts(before)
 	if strings.Contains(all, "INJECTED") || strings.Contains(all, "Quillfeather") {
 		t.Fatalf("model metadata reached a later send: %s", all)
@@ -761,7 +814,7 @@ func TestTypedSupplierNamedLikeATaxonomyWordIsProtectedAndInstructionsStayReadab
 	c, _ := run.hs.doAs(t, "POST", "/v1/sources/"+up["source_id"].(string)+"/extract", `{}`, map[string]string{"X-API-Key": run.key})
 	calls := run.raw.Calls()[before:]
 	if c != 200 || len(calls) == 0 {
-		t.Skipf("extract refused safely (%d): availability cost, no leak", c)
+		t.Fatalf("a supplier named like a group word must still extract: status %d calls %d", c, len(calls))
 	}
 	doc := cohortUserText(calls[0])
 	if strings.Contains(doc, "Machining Holdings") {
@@ -770,6 +823,13 @@ func TestTypedSupplierNamedLikeATaxonomyWordIsProtectedAndInstructionsStayReadab
 	if !strings.Contains(calls[0].System, "components") {
 		t.Fatalf("the instructions were damaged: %q", calls[0].System)
 	}
+	if !strings.Contains(doc, "Norway") || len(tokenRE.FindAllString(doc, -1)) == 0 {
+		t.Fatalf("the document must keep the country and tokenize the supplier: %s", doc)
+	}
+	instr := strings.TrimSuffix(calls[0].Messages[0].Content, doc)
+	if n := strings.Count(strings.ToLower(instr+calls[0].System), "machin"); n == 0 {
+		t.Fatalf("the instruction text lost its machining vocabulary (poisoned by the supplier name): %q", instr)
+	}
 	full := stringMustJSON(calls[0])
 	for _, line := range strings.Split(calls[0].Messages[0].Content, "\n") {
 		if strings.HasPrefix(line, "- ") && strings.Contains(strings.ToLower(line), "machin") {
@@ -777,4 +837,84 @@ func TestTypedSupplierNamedLikeATaxonomyWordIsProtectedAndInstructionsStayReadab
 		}
 	}
 	t.Logf("operation-group names with 'machin' as sent: %v; company tokens in request: %d", strings.Contains(strings.ToLower(full), "machin"), len(tokenRE.FindAllString(full, -1)))
+}
+
+// ---- fix2: legacy routes read OCR text through the legacy projector -------
+
+const legacyLeakNames = "Bellweather Ostrander"
+
+func legacyOCRText(header string) string {
+	return "=== FILE 1 PAGE 1 ===\nL1: Part | " + header + " | Qty\nL2: Housing | " + legacyLeakNames + " | 4\n"
+}
+
+func postMediaKeyed(t *testing.T, run typedRun) (int, map[string]any) {
+	t.Helper()
+	body, ct := mediaBody(t, []upload{{"b.pdf", "application/pdf", testPDF(1)}}, nil)
+	req := httptest.NewRequest("POST", "/v1/products/extract-media", bytes.NewReader(body))
+	req.Header.Set("Content-Type", ct)
+	req.Header.Set("X-API-Key", run.key)
+	rec := httptest.NewRecorder()
+	run.hs.h.ServeHTTP(rec, req)
+	var out map[string]any
+	_ = json.Unmarshal(rec.Body.Bytes(), &out)
+	return rec.Code, out
+}
+
+// A party header the legacy column rules cannot read, in OCR text sent through
+// extract-media, /v1/products/extract and a JSON facts source. Each route
+// either refuses before any provider call, or sends the text with the name
+// protected: the recorded provider requests never hold it. With a header the
+// legacy rules read, extract-media still answers.
+func TestLegacyRoutesNeverSendThePartyNameUnderAnUnreadablePartyHeader(t *testing.T) {
+	headers := []string{"Vendor Details", "Supplier Address", "Manufacturer Info", "Vendor (Tier 1)", "Supplier & Contact Country Code",
+		"\uff33\uff55\uff50\uff50\uff4c\uff49\uff45\uff52 & \uff23\uff4f\uff4e\uff54\uff41\uff43\uff54 \uff23\uff4f\uff55\uff4e\uff54\uff52\uff59",
+		"Supp\u200blier & Contact Country"}
+	frags := []string{"Bellweather", "Ostrander"}
+	check := func(t *testing.T, route string, run typedRun, code int, out map[string]any) {
+		t.Helper()
+		switch {
+		case code >= 400 && code < 500:
+			if providerCalls(run) != 0 {
+				t.Fatalf("%s refused (%d) after %d provider calls", route, code, providerCalls(run))
+			}
+		case code == 200 || code == 201:
+			if providerCalls(run) == 0 {
+				t.Fatalf("%s answered %d with no provider call; the check below proves nothing", route, code)
+			}
+		default:
+			t.Fatalf("%s: unexpected status %d %v", route, code, out)
+		}
+		assertNoFragments(t, route, run.allRequests()+stringMustJSON(out), frags)
+	}
+	for _, h := range headers {
+		text := legacyOCRText(h)
+		t.Run("media/"+h, func(t *testing.T) {
+			run := typedHarness(t, &simulatedOCR{text: text})
+			code, out := postMediaKeyed(t, run)
+			check(t, "extract-media", run, code, out)
+		})
+		t.Run("extract/"+h, func(t *testing.T) {
+			run := typedHarness(t, nil)
+			code, out := run.hs.doAs(t, "POST", "/v1/products/extract", stringMustJSON(map[string]any{"facts": text, "family": "vehicle_parts"}), map[string]string{"X-API-Key": run.key})
+			check(t, "extract", run, code, out)
+		})
+		t.Run("jsonsource/"+h, func(t *testing.T) {
+			run := typedHarness(t, nil)
+			code, up := run.hs.doAs(t, "POST", "/v1/sources", stringMustJSON(map[string]any{"facts": text, "family": "vehicle_parts"}), map[string]string{"X-API-Key": run.key})
+			if code != 201 {
+				check(t, "source upload", run, code, up)
+				return
+			}
+			c, out := run.hs.doAs(t, "POST", "/v1/sources/"+up["source_id"].(string)+"/extract", `{}`, map[string]string{"X-API-Key": run.key})
+			check(t, "source extract", run, c, out)
+		})
+	}
+	t.Run("a header the legacy rules read still answers with the name protected", func(t *testing.T) {
+		run := typedHarness(t, &simulatedOCR{text: legacyOCRText("Supplier")})
+		code, out := postMediaKeyed(t, run)
+		if code != 200 || providerCalls(run) == 0 {
+			t.Fatalf("extract-media with a protected header: %d calls %d %v", code, providerCalls(run), out)
+		}
+		assertNoFragments(t, "extract-media", run.allRequests()+stringMustJSON(out), frags)
+	})
 }

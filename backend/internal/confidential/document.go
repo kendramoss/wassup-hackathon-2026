@@ -4,6 +4,9 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // Document table rows are the typed form of a parsed spreadsheet or printed
@@ -117,28 +120,87 @@ func headerOf(cell string) (role colRole, label, known, ambiguous bool) {
 	return colRole{kind: colFree}, false, false, false
 }
 
+// foldHeader is the form every header check reads: NFKC (full-width letters
+// fold), format characters such as zero-width spaces removed, whitespace
+// folded to single spaces.
+func foldHeader(s string) string {
+	s = norm.NFKC.String(s)
+	s = strings.Map(func(r rune) rune {
+		if unicode.Is(unicode.Cf, r) {
+			return -1
+		}
+		return r
+	}, s)
+	return strings.Join(strings.Fields(s), " ")
+}
+
+// foldCell is a header cell as every header check reads it: the guard's own
+// tokens (such as [COMPANY_x]) are not header words, and trailing format
+// punctuation is not part of the label.
+func foldCell(cell string) string {
+	return strings.Trim(foldHeader(TokenPattern.ReplaceAllString(cell, " ")), " .:;*")
+}
+
+// partyHeaderRole is the role the legacy text path gives a table header cell,
+// read on the folded form: the legacy rules' own role when they read the cell
+// as a party header, else company for any cell that carries a party word. It
+// is the rule the typed path applies (any party word in a header protects its
+// column). ok is false for every other cell.
+func partyHeaderRole(cell string) (Class, bool) {
+	cell = foldCell(cell)
+	if cl, ok := tablePartyRole(cell); ok {
+		return cl, true
+	}
+	for _, w := range reHeaderWord.FindAllString(strings.ToLower(cell), -1) {
+		if _, ok := partyRole(w); ok {
+			return ClassCompany, true
+		}
+	}
+	return "", false
+}
+
+// partyWordHeader reports whether one cell carries a party word that the
+// legacy column rules (as they read the unfolded cell) do not read as a party
+// header. Legacy text cannot protect such a column by position, so a raw
+// fallback line holding one is refused rather than sent.
+func partyWordHeader(cell string) bool {
+	if _, ok := partyHeaderRole(cell); !ok {
+		return false
+	}
+	_, legacy := tablePartyRole(strings.Trim(cell, " .:;*"))
+	return !legacy
+}
+
+// unsafeHeaderLine reports whether one table line (cells split on " | ")
+// holds a cell for which partyWordHeader is true.
+func unsafeHeaderLine(content string) bool {
+	content = foldHeader(content)
+	cells := tableCells(content, '|')
+	if len(cells) < 2 {
+		return false
+	}
+	for _, c := range cells {
+		if partyWordHeader(content[c.s:c.e]) {
+			return true
+		}
+	}
+	return false
+}
+
 // rawUnsafe reports whether legacy text (a file whose columns could not be
-// separated) holds a header made only of header words that names a party in a
-// form the legacy column rules do not read as one ("Supplier & Contact
-// Country"). The legacy path would send the names under it, so the file is
-// refused, not read as text.
+// separated) holds a table line with a party-word cell the legacy column rules
+// would not protect ("Supplier & Contact Country Code", "Vendor Details").
+// The legacy path would send the names under it, so the file is refused, not
+// read as text. A data cell that merely contains such a word is refused too:
+// legacy text cannot tell a header from a value, and the cost is availability.
 func rawUnsafe(text string) bool {
 	for _, line := range strings.Split(text, "\n") {
 		content := line
 		if loc := reOCRLine.FindStringIndex(line); loc != nil {
 			content = line[loc[1]:]
 		}
-		cells := tableCells(content, '|')
-		if len(cells) < 2 {
-			continue
-		}
-		for _, c := range cells {
-			cell := strings.TrimSpace(content[c.s:c.e])
-			if role, label, known, _ := headerOf(cell); known && label && role.kind == colParty {
-				if _, legacy := tablePartyRole(cell); !legacy {
-					return true
-				}
-			}
+		if unsafeHeaderLine(content) {
+			return true
 		}
 	}
 	return false

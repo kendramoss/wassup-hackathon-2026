@@ -2,6 +2,8 @@ package confidential_test
 
 import (
 	"context"
+	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -230,17 +232,31 @@ var _ = context.Background
 
 func TestDocRowsRawLegacyTextWithAnUnreadablePartyHeaderIsRefused(t *testing.T) {
 	e := newEnv(t)
-	for i, text := range []string{
-		"=== FILE 1 PAGE 1 ===\nL1: Part | Supplier & Contact Country\nL2: Housing | Bellweather Ostrander\n",
-		"=== FILE 1 PAGE 1 ===\nL1: Part | Contact Person Country\nL2: Housing | Tarquin Oddleigh\n",
-	} {
-		grantAll(e, "t1", "r"+string(rune('a'+i)))
-		_, err := e.svc.Compile(context.Background(), alice("t1"), scope("t1", "r"+string(rune('a'+i)), 1), confidential.PurposeCustomerWorkflow, func(p *confidential.Projector) error {
-			_, _, err := p.DocRows([]confidential.DocRow{{Kind: confidential.DocRaw, Text: text}})
-			return err
-		})
-		if err == nil {
-			t.Errorf("raw text %d with an unreadable party header was accepted", i)
+	headers := []string{
+		"Supplier & Contact Country", "Contact Person Country", "Supplier&Contact Country", "Supplier + Contact Country",
+		"Supplier, Contact & Country", "Supplier (Contact) Country", "SUPPLIER   &  CONTACT  COUNTRY", "Supplier & Contact Country *",
+		"Supplier & Contact Country Code", "Supplier Address", "Vendor Details", "Manufacturer Info", "Vendor (Tier 1)",
+		"\uff33\uff55\uff50\uff50\uff4c\uff49\uff45\uff52 & \uff23\uff4f\uff4e\uff54\uff41\uff43\uff54 \uff23\uff4f\uff55\uff4e\uff54\uff52\uff59",
+		"Supp\u200blier & Contact Country", "Supplier\u00a0Address", "Vendor\u2060 Details",
+	}
+	for i, h := range headers {
+		for j, layout := range []string{
+			"=== FILE 1 PAGE 1 ===\nL1: Part | %s | Qty\nL2: Housing | Bellweather Ostrander | 4\n",
+			"L1: Part | %s | Qty\nL2: Housing | Bellweather Ostrander | 4\n",
+			"=== FILE 1 PAGE 1 ===\nL1: %s | Part | Qty\nL2: Bellweather Ostrander | Housing | 4\n",
+		} {
+			id := "r" + strconv.Itoa(i) + "x" + strconv.Itoa(j)
+			grantAll(e, "t1", id)
+			var out []confidential.DocRow
+			text := fmt.Sprintf(layout, h)
+			_, err := e.svc.Compile(context.Background(), alice("t1"), scope("t1", id, 1), confidential.PurposeCustomerWorkflow, func(p *confidential.Projector) error {
+				var err error
+				out, _, err = p.DocRows([]confidential.DocRow{{Kind: confidential.DocRaw, Text: text}})
+				return err
+			})
+			if err == nil {
+				t.Errorf("header %q layout %d was accepted: %+v", h, j, out)
+			}
 		}
 	}
 }
@@ -256,5 +272,50 @@ func TestDocRowsRawLegacyTextWithAHeaderTheLegacyRulesProtectStays(t *testing.T)
 	})
 	if err != nil || strings.Contains(out[0].Text, "Ostrander") || !strings.Contains(out[0].Text, "Norway") {
 		t.Fatalf("%v %+v", err, out)
+	}
+}
+
+func projectLegacy(t *testing.T, id, text string) (string, error) {
+	t.Helper()
+	e := newEnv(t)
+	grantAll(e, "t1", id)
+	var out string
+	_, err := e.svc.Compile(context.Background(), alice("t1"), scope("t1", id, 1), confidential.PurposeCustomerWorkflow, func(p *confidential.Projector) error {
+		var err error
+		out, err = p.Text(confidential.FieldFree, text)
+		return err
+	})
+	return out, err
+}
+
+// The legacy projector reads OCR text for the routes that do not use typed
+// tables (extract-media, extract, a JSON facts source). A party word in any
+// header form protects its column, read on the folded form, exactly as in the
+// typed path.
+func TestLegacyOCRTextWithAPartyWordHeaderProtectsItsColumnOnTheFoldedForm(t *testing.T) {
+	for i, h := range []string{
+		"Supplier & Contact Country Code", "Supplier Address", "Vendor Details", "Manufacturer Info", "Vendor (Tier 1)",
+		"\uff33\uff55\uff50\uff50\uff4c\uff49\uff45\uff52 & \uff23\uff4f\uff4e\uff54\uff41\uff43\uff54 \uff23\uff4f\uff55\uff4e\uff54\uff52\uff59",
+		"Supp\u200blier & Contact Country", "Supplier & Contact Country", "Supplier\u00a0Address",
+	} {
+		text := fmt.Sprintf("=== FILE 1 PAGE 1 ===\nL1: Part | %s | Qty\nL2: Housing | Bellweather Ostrander | 4\n", h)
+		out, err := projectLegacy(t, "l"+strconv.Itoa(i), text)
+		if err == nil && (strings.Contains(out, "Bellweather") || strings.Contains(out, "Ostrander")) {
+			t.Errorf("header %q: the party name was sent: %q", h, out)
+		}
+		if err != nil {
+			t.Logf("header %q refused: %v", h, err)
+		}
+	}
+}
+
+func TestLegacyOCRTextWithProtectedOrPlainHeadersStaysAvailable(t *testing.T) {
+	out, err := projectLegacy(t, "ok1", "=== FILE 1 PAGE 1 ===\nL1: Part | Supplier | Country\nL2: Housing | Bellweather Ostrander | Norway\n")
+	if err != nil || strings.Contains(out, "Ostrander") || !strings.Contains(out, "Norway") {
+		t.Fatalf("%v %q", err, out)
+	}
+	out, err = projectLegacy(t, "ok2", "=== FILE 1 PAGE 1 ===\nL1: Part | Process | Country\nL2: Housing | Casting | Norway\n")
+	if err != nil || !strings.Contains(out, "Casting") || !strings.Contains(out, "Norway") {
+		t.Fatalf("%v %q", err, out)
 	}
 }

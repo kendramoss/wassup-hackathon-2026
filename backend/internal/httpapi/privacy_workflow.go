@@ -302,8 +302,55 @@ func (a *api) beginPrivacy(r *http.Request, body any) (*http.Request, func(), an
 	ctx = store.WithPrivacyWrite(ctx, caseID, base, func(ctx context.Context) error {
 		return auth.Authorize(ctx, cp, scope, confidential.PurposeCustomerWorkflow)
 	})
-	return r.WithContext(ctx), op.End, out["body"], nil
+	return r.WithContext(ctx), op.End, withoutHandlerTables(source, out["body"]), nil
 }
+
+// withoutHandlerTables drops the rows of the projected typed tables from the
+// body an extraction handler reads, keeping each table's file, part, source and
+// fixed reasons (the draft warns from those). The facts were already
+// regenerated from the rows, the draft never carries them, and they would
+// double the body the handler's size limit counts, halving the size of
+// document that can be extracted.
+func withoutHandlerTables(source string, body any) any {
+	m, ok := body.(map[string]any)
+	if !ok || source != "extract" {
+		return body
+	}
+	sf, ok := m["sheet_facts"].(map[string]any)
+	if !ok {
+		return body
+	}
+	tables, ok := sf["tables"].([]any)
+	if !ok {
+		return body
+	}
+	slim := make([]any, 0, len(tables))
+	for _, t := range tables {
+		tm, ok := t.(map[string]any)
+		if !ok {
+			return body
+		}
+		keep := map[string]any{}
+		for _, k := range []string{"file", "part", "source", "reason"} {
+			if v, has := tm[k]; has {
+				keep[k] = v
+			}
+		}
+		slim = append(slim, keep)
+	}
+	cp := make(map[string]any, len(m))
+	for k, v := range m {
+		cp[k] = v
+	}
+	scp := make(map[string]any, len(sf))
+	for k, v := range sf {
+		scp[k] = v
+	}
+	scp["tables"] = slim
+	cp["sheet_facts"] = scp
+	return cp
+}
+
 func (a *api) privacyAccess(r *http.Request, initial principal) func(context.Context, store.PrivacyHeader, confidential.Purpose) error {
 	secret := r.Header.Get("X-API-Key")
 	return func(ctx context.Context, h store.PrivacyHeader, purpose confidential.Purpose) error {
