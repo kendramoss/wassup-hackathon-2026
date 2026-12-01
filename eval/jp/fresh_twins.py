@@ -1,6 +1,6 @@
 """Near-duplicate precedents for the D919 fresh rulings.
 
-Usage: python3 -I -B eval/jp/fresh_twins.py <repo> [--check]
+Usage: python3 -I -B eval/jp/fresh_twins.py <repo> [--data data/jp/fresh-MMDD] [--check]
 
 Many rulings published after the 22 Nov snapshot are repeat requests for goods
 already ruled on. For each fresh ruling this records every earlier ruling in
@@ -38,8 +38,14 @@ def build(old, fresh):
 def main():
     repo = sys.argv[1]
     load = lambda p: [json.loads(l) for l in open(os.path.join(repo, p), encoding="utf-8")]
-    out = json.dumps(build(load("data/jp/rulings.jsonl"), load("data/jp/fresh-1126/rulings.jsonl")), indent=1, sort_keys=True) + "\n"
-    p = os.path.join(repo, "data/jp/fresh-1126/twins.json")
+    data = "data/jp/fresh-1126"
+    if "--data" in sys.argv:
+        i = sys.argv.index("--data") + 1
+        if i >= len(sys.argv):
+            sys.exit("--data needs a directory")
+        data = sys.argv[i]
+    out = json.dumps(build(load("data/jp/rulings.jsonl"), load(data + "/rulings.jsonl")), indent=1, sort_keys=True) + "\n"
+    p = os.path.join(repo, data, "twins.json")
     if "--check" in sys.argv:
         if open(p, encoding="utf-8").read() != out:
             sys.exit(p + " differs from fresh_twins.py")

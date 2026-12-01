@@ -138,6 +138,7 @@ reproduce: ## recompute every published number from committed files: no model ca
 	python3 -I -B eval/jp/answer_oracle.py . --check
 	python3 -I -B eval/jp/test_answer_oracle.py
 	python3 -I -B eval/jp/test_refresh.py
+	python3 -I -B eval/jp/test_fresh_data.py
 	python3 -I -B eval/rescore/test_build_split.py
 	python3 -I -B eval/rescore/test_summarize.py
 	python3 -I -B eval/rescore/summarize.py . --month 2026-11 --check

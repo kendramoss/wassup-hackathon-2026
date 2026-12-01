@@ -1,0 +1,216 @@
+{
+ "source": "Japan Customs, 事前教示回答事例（原産地関係）",
+ "search_url": "https://www.customs.go.jp/searchao/jaosv001.jsp",
+ "index_url": "https://www.customs.go.jp/zeikan/seido/origin/kaitoujirei.htm",
+ "licence": "PDL1.0 (https://www.digital.go.jp/resources/open_data/public_data_license_v1.0)",
+ "list_retrieved_start_utc": "2026-12-01T05:42:24Z",
+ "list_retrieved_end_utc": "2026-12-01T06:49:09Z",
+ "user_agent": "rulings-research-crawler/1.0",
+ "search_result_count": 3601,
+ "previous_search_result_count": 3599,
+ "retrieval": "third retrieval (D980): list re-read on 1 Dec 2026 by eval/jp/refresh.py (D931); only rulings absent from data/jp/rulings.jsonl and data/jp/fresh-1126 are kept here. Detail-page fetch times and byte sizes were not recorded; sha256 is the raw_sha256 the parser stored in rulings.jsonl.",
+ "absent_from_this_list": [
+  "1231385",
+  "1231386",
+  "1231407",
+  "1231419",
+  "1231420",
+  "1231421",
+  "1231424",
+  "1231425",
+  "1231426",
+  "1231428",
+  "1231442",
+  "1231443",
+  "1231445",
+  "1231446",
+  "1231447",
+  "1231448",
+  "1231449",
+  "1231450",
+  "1231451",
+  "1231452",
+  "1231453",
+  "1231454",
+  "1231455",
+  "1231456",
+  "1231457",
+  "1231458",
+  "1231459",
+  "1231460",
+  "1231461",
+  "1231462",
+  "1231463",
+  "1231464",
+  "1231465",
+  "1231466",
+  "1231467",
+  "1231470",
+  "1231471",
+  "1231472",
+  "1231474",
+  "1231475",
+  "1231476",
+  "1231477",
+  "1231478",
+  "1231479",
+  "1231480",
+  "1231482",
+  "1231483",
+  "1231484",
+  "1231485",
+  "1231486",
+  "1231487",
+  "1231489",
+  "1231490",
+  "1231491",
+  "1231496",
+  "1231497",
+  "1231498",
+  "1231499",
+  "1231500",
+  "1231502",
+  "1231503",
+  "1231506",
+  "1231507",
+  "1231508",
+  "1231509",
+  "1231511",
+  "1231512",
+  "1231515",
+  "1231516",
+  "1231521",
+  "1231522",
+  "1231526",
+  "1231527",
+  "1231528"
+ ],
+ "new_ids": 25,
+ "pages": [
+  {
+   "id": "1260379",
+   "url": "https://www.customs.go.jp/tetsuzuki_search/origin/J2/26/J226060.htm",
+   "sha256": "40e9064aa5848d576eaa90eec863cc7f30d0b55e0926636c54cef38410d292dc"
+  },
+  {
+   "id": "1260627",
+   "url": "https://www.customs.go.jp/tetsuzuki_search/origin/J1/26/J126341.htm",
+   "sha256": "af26e0a74be9700af05c3441f7f8cd24e9def16b1399f26bb60c87cda74beb6f"
+  },
+  {
+   "id": "1260821",
+   "url": "https://www.customs.go.jp/tetsuzuki_search/origin/J1/26/J126456.htm",
+   "sha256": "70f2cd57e85a625dae05d63ce376f535650d5c58aae53dce078890bc2b3d75ef"
+  },
+  {
+   "id": "1260822",
+   "url": "https://www.customs.go.jp/tetsuzuki_search/origin/J1/26/J126457.htm",
+   "sha256": "1a235791aff7ca33ac19347fe057b83e8e6a8ca18dc9f7df4b9ac96dded65cd9"
+  },
+  {
+   "id": "1260823",
+   "url": "https://www.customs.go.jp/tetsuzuki_search/origin/J1/26/J126458.htm",
+   "sha256": "52d24f0a7e0b530913678d384424c32c2a6ff1a630ce23620659407219dcc477"
+  },
+  {
+   "id": "1260824",
+   "url": "https://www.customs.go.jp/tetsuzuki_search/origin/J1/26/J126459.htm",
+   "sha256": "293744a0d2c01363778f4e85c550c23ddf0ed0a1fd6fef2b9336184215c3d254"
+  },
+  {
+   "id": "1260825",
+   "url": "https://www.customs.go.jp/tetsuzuki_search/origin/J1/26/J126460.htm",
+   "sha256": "4d83d11bea476788a3c3fe6ef0d6ed0e5598173493891e2a9fee50a54edfa73d"
+  },
+  {
+   "id": "1260826",
+   "url": "https://www.customs.go.jp/tetsuzuki_search/origin/J1/26/J126461.htm",
+   "sha256": "85ea9f2c186b07209a083769b39efabe9a876eb39cc278ef0d1585d76418c344"
+  },
+  {
+   "id": "1260827",
+   "url": "https://www.customs.go.jp/tetsuzuki_search/origin/J1/26/J126462.htm",
+   "sha256": "e52a4fcc007ea0dc84e1ae2133aeb94907ab250e83e1e86e10a2aa2f542b78a3"
+  },
+  {
+   "id": "1260828",
+   "url": "https://www.customs.go.jp/tetsuzuki_search/origin/J1/26/J126463.htm",
+   "sha256": "798d45249acf23b70a844dff0bbdd820f5896877d56c6e2189779f0ae7480ce7"
+  },
+  {
+   "id": "1260829",
+   "url": "https://www.customs.go.jp/tetsuzuki_search/origin/J1/26/J126464.htm",
+   "sha256": "1ca098f5a1865e40b2c3c0f81bfa22dac0455b3ff4189cb5ad567cab231daeb4"
+  },
+  {
+   "id": "1260838",
+   "url": "https://www.customs.go.jp/tetsuzuki_search/origin/J1/26/J126473.htm",
+   "sha256": "0b940175c4ebc63f281a50647953b931d5a9ab2d60993f34245b21d30c760bb2"
+  },
+  {
+   "id": "1260839",
+   "url": "https://www.customs.go.jp/tetsuzuki_search/origin/J1/26/J126474.htm",
+   "sha256": "0c6639e046981fec0514595ea7228f55b39e6a89648496ac90310bc16567c003"
+  },
+  {
+   "id": "1260840",
+   "url": "https://www.customs.go.jp/tetsuzuki_search/origin/J1/26/J126475.htm",
+   "sha256": "661e32946791081e2a2fbce4fe598b751b4184335dc10e95ba359047788639c2"
+  },
+  {
+   "id": "1260841",
+   "url": "https://www.customs.go.jp/tetsuzuki_search/origin/J1/26/J126476.htm",
+   "sha256": "24aaa58339419eeff468b99043470c6d25ff4d7fe50d39beb15c2d3bf8c2441f"
+  },
+  {
+   "id": "1260842",
+   "url": "https://www.customs.go.jp/tetsuzuki_search/origin/J1/26/J126477.htm",
+   "sha256": "68dead516af59300d50166471fceddbfb233cd3f3c95720e95e4500125509213"
+  },
+  {
+   "id": "1260843",
+   "url": "https://www.customs.go.jp/tetsuzuki_search/origin/J1/26/J126478.htm",
+   "sha256": "655a5817478b3686cab4c26af73d6755a1cfa1b647088538b5b2fddff0de3181"
+  },
+  {
+   "id": "1260844",
+   "url": "https://www.customs.go.jp/tetsuzuki_search/origin/J1/26/J126479.htm",
+   "sha256": "2aff32c03bf377aab2e4e4912ebdb7e81fd90b053e7e7ab67c6731346302521d"
+  },
+  {
+   "id": "1260845",
+   "url": "https://www.customs.go.jp/tetsuzuki_search/origin/J1/26/J126480.htm",
+   "sha256": "3ac3123c8692b24c19cf44823fd25aadd4448b5c27c13ef4c538f61481380828"
+  },
+  {
+   "id": "1260846",
+   "url": "https://www.customs.go.jp/tetsuzuki_search/origin/J1/26/J126481.htm",
+   "sha256": "bf4afc36c326a0ffd17485ad5ded65ef4bce53cbfb7de351aac37da5d7a75318"
+  },
+  {
+   "id": "1260850",
+   "url": "https://www.customs.go.jp/tetsuzuki_search/origin/J2/26/J226095.htm",
+   "sha256": "e992c9cde142d700eb8141223209a7a2d44de02305f0d1b7c84abbb1147496ca"
+  },
+  {
+   "id": "1260851",
+   "url": "https://www.customs.go.jp/tetsuzuki_search/origin/J2/26/J226096.htm",
+   "sha256": "28ead892a9dce1242599220233cdcda9b71dc31b2d9c8f147b65581e09ebb668"
+  },
+  {
+   "id": "1260862",
+   "url": "https://www.customs.go.jp/tetsuzuki_search/origin/J4/26/J426124.htm",
+   "sha256": "7c5656e0bcd94c188e5dea7c315278e0ffef47204d29c9c606f159809e963de2"
+  },
+  {
+   "id": "1260864",
+   "url": "https://www.customs.go.jp/tetsuzuki_search/origin/J2/26/J226097.htm",
+   "sha256": "06e8e1da9216bd27f91237f4b4be4deca62a0da50041bce4c113b8185cdddac2"
+  },
+  {
+   "id": "1260897",
+   "url": "https://www.customs.go.jp/tetsuzuki_search/origin/J2/26/J226098.htm",
+   "sha256": "dcdfb08ab78e1881bcecb2fe9e1511d232313e72dbf32881e3ddf0bcc4c01e5c"
+  }
+ ]
+}
