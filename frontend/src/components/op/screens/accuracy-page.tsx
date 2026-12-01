@@ -650,7 +650,7 @@ export function AccuracyPage() {
   return (
     <Main>
       <header>
-        <h1 className="text-[clamp(2.25rem,5vw,3.75rem)] font-semibold leading-tight tracking-[-0.06em]">How accurate is it?</h1>
+        <h1 className="text-[clamp(36px,3.4vw,48px)] font-medium leading-[1.05] tracking-[-0.03em]">How accurate is it?</h1>
         <p className="read mt-2 max-w-[65ch] text-base text-dim">U.S. origin predictions compared with 377 real CBP rulings, Jan–Sep 2026. Covers single-origin U.S. rulings under{" "}
           <Term explain="Substantial transformation: the origin is the last country where the product became a new article, with a new name, character or use.">CBP’s main origin test</Term> only, not every market or rule set.</p>
         {/* #685: the pretraining caveat is visible without a click; the full

@@ -15,8 +15,9 @@
 .mi [data-tone="evidence"] { --mi-tone: var(--mi-evidence); --mi-tone-wash: var(--mi-evidence-wash); }
 
 .mi h1, .mi h2, .mi h3, .mi h4 { color: var(--ink); }
-.mi-hero { padding: clamp(16px, 4vw, 52px) 0 28px; border-bottom: 1px solid var(--edge); }
-.mi-hero h1 { max-width: 25ch; margin-top: 12px; font-size: clamp(32px, 5.2vw, 68px); font-weight: 600; line-height: 1.07; letter-spacing: -.065em; }
+.mi-hero { padding: 0 0 28px; border-bottom: 1px solid var(--edge); }
+/* Same heading as Examples (1 Dec). */
+.mi-hero h1 { margin: 0; font-size: clamp(36px, 3.4vw, 48px); font-weight: 500; line-height: 1.05; letter-spacing: -0.03em; }
 .mi-lead { max-width: 65ch; margin-top: 16px; color: var(--body); font-size: clamp(15px, 2vw, 18px); }
 .mi-stack { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 12px; }
 .mi-stack span, .mi-badge {

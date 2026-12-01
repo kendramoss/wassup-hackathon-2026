@@ -65,8 +65,7 @@ export function MethodPage() {
   return (
     <Main className="mi">
       <header id="model" className="mi-hero">
-        <p className="eyebrow">Method</p>
-        <h1>How an answer is made and checked</h1>
+        <h1>Method</h1>
         {/* Canvas 10 (1 Dec): the caveats stay on screen under the title. */}
         <p className="read mi-lead">Six steps, each with a guardrail. The live service uses Gemini without fine-tuning. Each answer retrieves only CBP rulings dated before the case.</p>
         <p className="mt-3 flex flex-wrap gap-x-5 gap-y-1.5 text-[13px] text-dim">
