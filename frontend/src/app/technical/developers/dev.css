@@ -154,3 +154,10 @@
 /* Quickstart: no empty band under the last line, so a screen that shows all
    of it does not scroll (1 Dec). */
 .dev-main:has(> .dev-quick) { padding-bottom: 40px; }
+
+/* The REST and tool pickers (1 Dec): scrolling down settles with both panels
+   centred below the top bar, and a panel that reaches its end does not pass
+   the scroll on to the page. */
+html:has(.dev-pick) { scroll-snap-type: y proximity; }
+.dev-pick { scroll-snap-align: center; scroll-margin-top: 67px; }
+.dev-det, .dev-list .sc { overscroll-behavior: contain; }
