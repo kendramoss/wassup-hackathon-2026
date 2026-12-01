@@ -426,28 +426,33 @@ func (w *rewriter) schema(v any, key string) (any, bool, error) {
 // strings calls fn on every string a request carries (text, arguments,
 // schemas, descriptions) for the final backstop checks.
 func requestStrings(req llm.Request, fn func(string) error) error {
-	return requestStringsOutsideLiterals(req, nil, fn)
+	return requestStringsOutsideLiterals(req, nil, func(s string, _ bool) error { return fn(s) })
 }
-func requestStringsOutsideLiterals(req llm.Request, literals promptLiterals, fn func(string) error) error {
-	selective := func(location int, s string) error {
-		_, _, err := projectLiteralSegments(s, literals[location], func(part string) (string, error) { return part, fn(part) })
+
+// requestStringsOutsideLiterals calls fn on every string a request carries;
+// server is true for the instruction, tool and schema text the server wrote.
+func requestStringsOutsideLiterals(req llm.Request, literals promptLiterals, fn func(s string, server bool) error) error {
+	user := func(s string) error { return fn(s, false) }
+	server := func(s string) error { return fn(s, true) }
+	selective := func(location int, s string, f func(string) error) error {
+		_, _, err := projectLiteralSegments(s, literals[location], func(part string) (string, error) { return part, f(part) })
 		return err
 	}
 	walk := func(s string) error {
 		if s == "" {
 			return nil
 		}
-		return fn(s)
+		return server(s)
 	}
-	if err := selective(-1, req.System); err != nil {
+	if err := selective(-1, req.System, server); err != nil {
 		return err
 	}
 	for i, m := range req.Messages {
-		if err := selective(i, m.Content); err != nil {
+		if err := selective(i, m.Content, user); err != nil {
 			return err
 		}
 		for _, c := range m.ToolCalls {
-			if err := jsonStrings(c.Args, fn); err != nil {
+			if err := jsonStrings(c.Args, user); err != nil {
 				return err
 			}
 		}
@@ -458,14 +463,14 @@ func requestStringsOutsideLiterals(req llm.Request, literals promptLiterals, fn 
 		}
 		if t.Parameters != nil {
 			b, _ := json.Marshal(t.Parameters)
-			if err := jsonStrings(b, fn); err != nil {
+			if err := jsonStrings(b, server); err != nil {
 				return err
 			}
 		}
 	}
 	if req.JSONSchema != nil {
 		b, _ := json.Marshal(req.JSONSchema)
-		return jsonStrings(b, fn)
+		return jsonStrings(b, server)
 	}
 	return nil
 }
