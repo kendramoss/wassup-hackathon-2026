@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/adcvd"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/blob"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/llm"
 )
 
@@ -328,6 +329,11 @@ func TestADCVDScopeFirstOnACase(t *testing.T) {
 // caseScopeHarness is a scope-first harness whose model waits on gate (when
 // set) and fails while fail is set.
 func caseScopeHarness(t *testing.T, calls *atomic.Int64, gate chan struct{}, fail *atomic.Bool) harness {
+	return caseScopeHarnessIn(t, calls, gate, fail, nil)
+}
+
+// caseScopeHarnessIn is caseScopeHarness with the readings kept in st too.
+func caseScopeHarnessIn(t *testing.T, calls *atomic.Int64, gate chan struct{}, fail *atomic.Bool, st blob.Store) harness {
 	m := &llm.Fake{Respond: func(req llm.Request) (llm.Response, error) {
 		calls.Add(1)
 		if gate != nil {
@@ -344,6 +350,9 @@ func caseScopeHarness(t *testing.T, calls *atomic.Int64, gate chan struct{}, fai
 	sf, err := adcvd.NewScopeFirst(m, "gemini-4-argon")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if st != nil {
+		sf.SetStore(st)
 	}
 	return newHarnessWith(t, "substantial_transformation", func(d *Deps) {
 		d.ADCVD = adcvd.NewTable("test-v1", "2026-11-27", []adcvd.Order{
@@ -518,5 +527,67 @@ func TestADCVDCaseReadWaitsOnlyWhenItStartsTheCheck(t *testing.T) {
 	}
 	if st, why := caseADCVDStatus(t, out, 0); st != "not_checked" || why != adcvdCasePending {
 		t.Errorf("part 0 = %s %q", st, why)
+	}
+}
+
+// After a restart (a new scope reader over the same store), a case checked
+// before shows its answer at once, with no model call (#1077).
+func TestADCVDCaseAnswerSurvivesARestart(t *testing.T) {
+	shortCaseScope(t, time.Second, time.Hour)
+	st := blob.Dir{Dir: t.TempDir()}
+	var calls atomic.Int64
+	hs := caseScopeHarnessIn(t, &calls, nil, nil, st)
+	code, got := hs.do(t, "POST", "/v1/cases/predict", adcvdCaseBody())
+	if code != http.StatusCreated {
+		t.Fatalf("predict = %d %v", code, got)
+	}
+	if st, _ := caseADCVDStatus(t, got, 0); st != "possible_exposure" {
+		t.Fatalf("first check = %s", st)
+	}
+	if calls.Load() == 0 {
+		t.Fatal("the first check asked no model")
+	}
+
+	var after atomic.Int64
+	gate := make(chan struct{}) // a model call would block: the answer must come from the store
+	defer close(gate)
+	hs2 := caseScopeHarnessIn(t, &after, gate, nil, st)
+	start := time.Now()
+	code, got = hs2.do(t, "POST", "/v1/cases/predict", adcvdCaseBody())
+	if code != http.StatusCreated {
+		t.Fatalf("predict after restart = %d %v", code, got)
+	}
+	if st, why := caseADCVDStatus(t, got, 0); st != "possible_exposure" {
+		t.Errorf("after a restart part 0 = %s %q, want the stored answer", st, why)
+	}
+	if d := time.Since(start); d > 900*time.Millisecond {
+		t.Errorf("read after a restart took %s", d)
+	}
+	if n := after.Load(); n != 0 {
+		t.Errorf("%d model calls after a restart, want 0", n)
+	}
+}
+
+// A stored answer is shown even while the case's own check waits behind
+// another case's.
+func TestADCVDQueuedCaseShowsStoredAnswers(t *testing.T) {
+	t.Skip("cache-only reads use the tenant-scoped memo alone; a persisted scoped memo is #1131")
+	shortCaseScope(t, time.Second, time.Hour)
+	st := blob.Dir{Dir: t.TempDir()}
+	var calls atomic.Int64
+	hs := caseScopeHarnessIn(t, &calls, nil, nil, st)
+	hs.do(t, "POST", "/v1/cases/predict", adcvdCaseBody())
+
+	var after atomic.Int64
+	gate := make(chan struct{})
+	defer close(gate)
+	hs2 := caseScopeHarnessIn(t, &after, gate, nil, st)
+	other := strings.Replace(adcvdCaseBody(), "diamond blade", "diamond saw blade", 1)
+	if _, first := hs2.do(t, "POST", "/v1/cases/predict", other); first == nil {
+		t.Fatal("no first case")
+	}
+	_, got := hs2.do(t, "POST", "/v1/cases/predict", adcvdCaseBody())
+	if st, why := caseADCVDStatus(t, got, 0); st != "possible_exposure" {
+		t.Errorf("queued case with a stored answer = %s %q", st, why)
 	}
 }

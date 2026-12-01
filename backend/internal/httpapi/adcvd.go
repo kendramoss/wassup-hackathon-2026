@@ -399,8 +399,9 @@ func caseScopeRun(ctx context.Context, t *adcvd.Table, sf *adcvd.ScopeFirst, in 
 }
 
 // caseScopePending is the answer while the check runs: with no model call
-// allowed, a part that needs no reading gets its answer and every other part
-// is marked as still being checked.
+// allowed, a part that needs no reading, or whose readings the scope reader
+// already keeps (in memory or its store), gets its answer and every other
+// part is marked as still being checked.
 func caseScopePending(t *adcvd.Table, sf *adcvd.ScopeFirst, in adcvd.Input) adcvd.Result {
 	res := t.CheckScopeFirstCtx(context.Background(), in, sf, 0)
 	for i := range res.Parts {
