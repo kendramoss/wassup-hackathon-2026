@@ -29,6 +29,31 @@
      0.9299
     ]
    }
+  },
+  {
+   "series": "japan",
+   "month": "2026-12",
+   "status": "ok",
+   "alert": false,
+   "p_value": 0.784214,
+   "this_month": {
+    "correct": 22,
+    "cases": 25,
+    "accuracy": 0.88,
+    "ci95": [
+     0.7004,
+     0.9583
+    ]
+   },
+   "baseline": {
+    "correct": 37,
+    "cases": 44,
+    "accuracy": 0.8409,
+    "ci95": [
+     0.7063,
+     0.9207
+    ]
+   }
   }
  ]
 }

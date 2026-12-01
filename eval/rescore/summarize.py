@@ -55,7 +55,10 @@ def build(repo, month):
     else:
         out["cbp"].update(figure(0, 0))
         out["cbp"]["note"] = "no new rulings passed the D150 rule; nothing scored"
-    jp = sorted(glob.glob(os.path.join(repo, "eval/jp", f"jp-fresh_*{tag}-metrics.json")))
+    jp = sorted(set(glob.glob(os.path.join(repo, "eval/jp", f"jp-fresh_*{tag}-metrics.json")))
+                | set(glob.glob(os.path.join(repo, "eval/jp", f"jp-fresh_*{tag}-jp-metrics.json"))))
+    if len(jp) > 1:
+        raise SystemExit(f"want one Japan metrics file for {tag}, found {len(jp)}: " + ", ".join(os.path.basename(p) for p in jp))
     if jp:
         m = json.load(open(jp[0], encoding="utf-8"))
         cm = m.get("criterion_match", {})
