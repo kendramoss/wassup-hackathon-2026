@@ -50,6 +50,9 @@ import { html } from "./render-support.mjs";
 // 1 Dec re-captured scenarios once, on purpose (canvas 06): each card has one
 // chip, the yearly saving and one sentence; the plan banner and per-card
 // rulers are gone; money and how-sure fold below. Money figures unchanged.
+// 1 Dec re-captured plan, planBelow, planNone, compare and scenarios once, on
+// purpose: the case steps row sticks below the always-visible top bar
+// (sm:top-[67px]). No other markup changed.
 globalThis.window = new EventTarget();
 globalThis.document = Object.assign(new EventTarget(), { body: { style: {} }, activeElement: null });
 stubNavigation({ id: "c1", search: "target=Thailand" });
