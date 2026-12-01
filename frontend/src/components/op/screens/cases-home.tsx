@@ -588,11 +588,11 @@ export function YourCases({ cases, onChange }: { cases: CaseSummary[]; onChange:
                 );
               return (
                 <tr key={c.id} className="border-b border-line last:border-0 hover:bg-paper max-sm:relative max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] max-sm:gap-x-3 max-sm:gap-y-2 max-sm:px-3.5 max-sm:py-3">
-                  <td className="px-3.5 py-3 max-sm:col-span-2 max-sm:p-0 max-sm:pr-10">
+                  <td className="min-w-0 px-3.5 py-3 max-sm:col-span-2 max-sm:p-0 max-sm:pr-10">
                     {renaming === c.id ? (
                       <RenameField value={c.display_name} onDone={(v) => (v === null ? setRenaming(null) : rename(c.id, v))} />
                     ) : (
-                      <Link href={caseHref(c)} className="block font-medium hover:underline max-sm:flex max-sm:min-h-11 max-sm:items-center">
+                      <Link href={caseHref(c)} className="block font-medium [overflow-wrap:anywhere] hover:underline max-sm:flex max-sm:min-h-11 max-sm:items-center">
                         {c.display_name}
                       </Link>
                     )}

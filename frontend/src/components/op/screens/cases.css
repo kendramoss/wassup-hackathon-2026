@@ -39,6 +39,8 @@
 a.cs-card:hover, .cs-card:has(> .cs-cover:hover) { box-shadow: 0 12px 28px rgba(19, 33, 58, 0.09), inset 0 0 0 1px var(--hair-2); }
 .cs-card h3, .cs-card .cs-title { margin: 0; font-size: 16px; line-height: 22px; font-weight: 600; color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
 .cs-card .cs-what { margin: 4px 0 0; font-size: 13px; line-height: 19px; color: var(--dim); overflow-wrap: anywhere; }
+/* The title block is a flex child: let it shrink so a long word wraps (#1152). */
+.cs-card > div, .cs-card > div > div { min-width: 0; }
 /* A card holding its own links: the title link covers the card. */
 .cs-cover::after { content: ""; position: absolute; inset: 0; border-radius: 16px; }
 .cs-country { display: inline-flex; align-items: center; gap: 10px; font-size: 28px; line-height: 1.1; font-weight: 500; letter-spacing: -0.02em; }
