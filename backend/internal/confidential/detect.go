@@ -296,7 +296,7 @@ func (d *Detector) detect(ctx context.Context, text string, inv *Inventory, tain
 		return Detection{}, ocrErr
 	}
 	found = append(found, ocr...)
-	found = append(found, sheetRoles(n)...)
+	found = append(found, sheetRoles(n, inv, taint)...)
 	for _, m := range reTitled.FindAllStringIndex(t, -1) {
 		add(m[0], m[1], ClassPerson)
 	}

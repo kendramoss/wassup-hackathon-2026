@@ -164,7 +164,7 @@ func (rt *Runtime) prepareCustomer(ctx context.Context, op *Operation, req llm.R
 		return prepared{req: out, view: fr.view, op: op, ns: ns}, nil
 	}
 	sc, principal, purpose := op.ref.Scope, op.principal, op.purpose
-	taintText, groups := op.taintText, append([]string(nil), op.groups...)
+	groups := append([]string(nil), op.groups...)
 	op.mu.Unlock()
 
 	ns := scopeNamespace(sc)
@@ -172,9 +172,6 @@ func (rt *Runtime) prepareCustomer(ctx context.Context, op *Operation, req llm.R
 	var projectedLiterals promptLiterals
 	prep, err := rt.svc.Prepare(ctx, principal, sc, purpose, func(pr *confidential.Projector) error {
 		pr.AllowFunctionalIDs(groups...)
-		if taintText {
-			pr.TaintTables()
-		}
 		// Project from the ORIGINAL request until the vocabulary stops
 		// growing: a value found in one string is then replaced in every
 		// other string, whichever order the detector met them in.

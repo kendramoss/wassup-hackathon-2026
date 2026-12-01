@@ -26,9 +26,6 @@ func CompileValue(ctx context.Context, rt *enforce.Runtime, p confidential.Princ
 	var out any
 	c, err := rt.Service().Compile(ctx, p, scope, purpose, func(pr *confidential.Projector) error {
 		pr.AllowFunctionalIDs(groups...)
-		if TextTaintFrom(ctx) {
-			pr.TaintTables()
-		}
 		if err := rt.Service().RebaseCase(ctx, p, scope, pr); err != nil {
 			return err
 		}
@@ -59,9 +56,6 @@ func PrepareValue(ctx context.Context, rt *enforce.Runtime, groups []string, inp
 	var out any
 	_, err := rt.Service().Prepare(ctx, op.Principal(), op.Scope(), op.Purpose(), func(pr *confidential.Projector) error {
 		pr.AllowFunctionalIDs(groups...)
-		if TextTaintFrom(ctx) {
-			pr.TaintTables()
-		}
 		if err := rt.Service().RebaseCase(ctx, op.Principal(), op.Scope(), pr); err != nil {
 			return err
 		}
@@ -261,45 +255,4 @@ func regenerateFacts(x, out map[string]any) error {
 	}
 	out["facts"] = facts
 	return nil
-}
-
-type textTaintKey struct{}
-
-// WithTextTaint marks ctx: the values a compile or prepare under it projects
-// are text of unknown origin (OCR of an upload, a JSON facts string), so table
-// regions with a party word are tainted.
-func WithTextTaint(ctx context.Context) context.Context {
-	return context.WithValue(ctx, textTaintKey{}, true)
-}
-
-// TextTaintFrom reports whether ctx was marked by WithTextTaint.
-func TextTaintFrom(ctx context.Context) bool {
-	v, _ := ctx.Value(textTaintKey{}).(bool)
-	return v
-}
-
-// CarriesTypedText reports whether a value holds typed tables: a "sheet_facts"
-// object with tables, at any depth. Such text was projected cell by cell from
-// authenticated parsed bytes and is not tainted.
-func CarriesTypedText(v any) bool {
-	switch x := v.(type) {
-	case map[string]any:
-		if sf, ok := x["sheet_facts"].(map[string]any); ok {
-			if t, ok := sf["tables"].([]any); ok && len(t) > 0 {
-				return true
-			}
-		}
-		for _, c := range x {
-			if CarriesTypedText(c) {
-				return true
-			}
-		}
-	case []any:
-		for _, c := range x {
-			if CarriesTypedText(c) {
-				return true
-			}
-		}
-	}
-	return false
 }

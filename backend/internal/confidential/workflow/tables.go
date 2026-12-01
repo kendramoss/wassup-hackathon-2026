@@ -72,6 +72,18 @@ func factsFromTables(projected any, notes any) (string, error) {
 	}
 	var b strings.Builder
 	b.WriteString(extract.RenderTables(ts))
+	var typed strings.Builder
+	for _, u := range ts {
+		// The rendering of projected typed cells is the one text this process
+		// can prove is typed; a raw unit was projected as legacy text and is not.
+		if len(u.Rows) == 1 && u.Rows[0].Kind == extract.RowRaw {
+			continue
+		}
+		one := extract.RenderTable(u)
+		confidential.RegisterTypedText(one)
+		typed.WriteString(one)
+	}
+	confidential.RegisterTypedText(typed.String())
 	list, _ := notes.([]any)
 	for _, n := range list {
 		m, ok := n.(map[string]any)

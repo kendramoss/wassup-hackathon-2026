@@ -56,11 +56,9 @@ type Operation struct {
 	closed    bool
 	frozen    map[[32]byte]frozenRequest
 	order     [][32]byte
-	// taintText: the operation sends text of unknown origin that may hold
-	// tables (OCR, a JSON facts string), so the guard taints table regions;
-	// groups are the registered process ids it may keep there.
-	taintText bool
-	groups    []string
+	// groups are the registered process ids the guard may keep in a tainted
+	// table region.
+	groups []string
 }
 
 type frozenRequest struct {
@@ -68,24 +66,24 @@ type frozenRequest struct {
 	view confidential.View
 }
 
-// SetTextPolicy records whether the guard taints table regions of the text
-// this operation sends, and the registered process ids it may keep there.
-func (o *Operation) SetTextPolicy(taint bool, groups []string) {
+// SetTextGroups records the registered process ids the guard may keep in a
+// tainted table region.
+func (o *Operation) SetTextGroups(groups []string) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	o.taintText, o.groups = taint, append([]string(nil), groups...)
+	o.groups = append([]string(nil), groups...)
 }
 
-// InheritTextPolicy copies the text policy of another operation (a child
-// operation for background work on the same request).
-func (o *Operation) InheritTextPolicy(from *Operation) {
+// InheritTextGroups copies them from another operation (a child operation for
+// background work on the same request).
+func (o *Operation) InheritTextGroups(from *Operation) {
 	if from == nil {
 		return
 	}
 	from.mu.Lock()
-	taint, groups := from.taintText, append([]string(nil), from.groups...)
+	groups := append([]string(nil), from.groups...)
 	from.mu.Unlock()
-	o.SetTextPolicy(taint, groups)
+	o.SetTextGroups(groups)
 }
 
 // Principal is the authenticated caller.

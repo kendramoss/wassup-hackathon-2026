@@ -292,7 +292,6 @@ func projectLegacy(t *testing.T, id, text string) (string, error) {
 	var out string
 	_, err := e.svc.Compile(context.Background(), alice("t1"), scope("t1", id, 1), confidential.PurposeCustomerWorkflow, func(p *confidential.Projector) error {
 		p.AllowFunctionalIDs("casting", "machining", "stamping", "welding")
-		p.TaintTables()
 		var err error
 		out, err = p.Text(confidential.FieldFree, text)
 		return err

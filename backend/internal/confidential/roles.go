@@ -301,7 +301,7 @@ func ocrRoles(t string, inv *Inventory, taint *tableTaint) ([]nspan, error) {
 	var out []nspan
 	var tainted []bool
 	if taint != nil {
-		tainted = taintedLines(strings.SplitAfter(t, "\n"), false)
+		tainted = taintedLines(strings.SplitAfter(t, "\n"), false, true)
 	}
 	lineNo := -1
 	var roles, carry map[int]Class
@@ -555,25 +555,24 @@ func knownColumnHeader(content string, cells []atomSpan) bool {
 // has always used it.
 type tableTaint struct{ groups map[string]bool }
 
-// taintedLines marks, per line, whether the line belongs to a tainted table
-// region. A region is a maximal run of table lines (two or more cells) plus the
-// one-cell lines immediately before it, since the last blank line or wrapper.
-// It is tainted when ANY of its cells holds a party word, whatever the cell is
-// (a header, a data cell, a title). No header or position is read. With
-// anyLine every non-blank line counts, with or without the row prefix (the raw
-// fallback's text).
-func taintedLines(lines []string, anyLine bool) []bool {
-	out := make([]bool, len(lines))
+// tableRegion is a maximal run of table lines plus the one-cell lines directly
+// before it (since the last blank line or wrapper): the indexes of its lines,
+// in order, and whether any cell of it holds a party word.
+type tableRegion struct {
+	lines []int
+	stem  bool
+}
+
+// tableRegions splits lines into table regions. With anyLine every non-blank
+// line counts, with or without the row prefix (the raw fallback's text); else
+// only "L<k>: " lines count and other lines are transparent.
+func tableRegions(lines []string, anyLine bool) []tableRegion {
+	var out []tableRegion
 	var pre, run []int
 	stem := false
 	flush := func() {
-		if stem {
-			for _, i := range pre {
-				out[i] = true
-			}
-			for _, i := range run {
-				out[i] = true
-			}
+		if len(pre)+len(run) > 0 {
+			out = append(out, tableRegion{lines: append(append([]int{}, pre...), run...), stem: stem})
 		}
 		pre, run, stem = nil, nil, false
 	}
@@ -605,6 +604,30 @@ func taintedLines(lines []string, anyLine bool) []bool {
 		stem = stem || lineStem
 	}
 	flush()
+	return out
+}
+
+// taintedLines marks, per line, whether the line belongs to a tainted table
+// region: a region with a party word anywhere in it (a header, a data cell, a
+// title), whatever the cell is. No header or position is read. With anyLine
+// every non-blank line counts, with or without the row prefix (the raw
+// fallback's text). A region that this process rendered itself from typed
+// tables (RegisterTypedText) is exempt: its provenance is proven in-process,
+// and nothing in the text can claim it.
+func taintedLines(lines []string, anyLine bool, exemptTyped bool) []bool {
+	out := make([]bool, len(lines))
+	for _, rg := range tableRegions(lines, anyLine) {
+		if !rg.stem {
+			continue
+		}
+		if exemptTyped && typedRegions.has(regionSig(lines, rg.lines)) {
+			continue
+		}
+
+		for _, i := range rg.lines {
+			out[i] = true
+		}
+	}
 	return out
 }
 

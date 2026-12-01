@@ -393,7 +393,7 @@ func partyHeaderRow(cells []string) (cols []int, header bool) {
 // rules do not read themselves, or an ambiguous row (a party-word cell, no
 // value cell, no header reading), refuses.
 func rawUnsafe(text string) bool {
-	for _, tainted := range taintedLines(strings.SplitAfter(text, "\n"), true) {
+	for _, tainted := range taintedLines(strings.SplitAfter(text, "\n"), true, false) {
 		if tainted {
 			return true
 		}

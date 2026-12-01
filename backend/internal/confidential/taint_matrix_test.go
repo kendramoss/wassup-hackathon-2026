@@ -176,20 +176,47 @@ func TestTaintedLegacyRegionKeepsClosedDomainValues(t *testing.T) {
 	}
 }
 
-// Typed tables are never tainted: a projector without TaintTables leaves part
-// names in a region with a party word alone (they are projected by DocRows
-// cell by cell from authenticated bytes, and the guard re-reads them).
-func TestUntaintedProjectorKeepsPartNamesInATableWithAPartyHeader(t *testing.T) {
-	text := "=== FILE 1 PAGE 1 ===\n" + matrixLine(1, "Part", "Supplier", "Country") + matrixLine(2, "Housing", "Bellweather Ostrander", "Norway")
-	e := newEnv(t)
-	grantAll(e, "t1", "ut1")
-	var out string
-	_, err := e.svc.Compile(context.Background(), alice("t1"), scope("t1", "ut1", 1), confidential.PurposeCustomerWorkflow, func(p *confidential.Projector) error {
-		var err error
-		out, err = p.Text(confidential.FieldFree, text)
-		return err
-	})
-	if err != nil || !strings.Contains(out, "Housing") || strings.Contains(out, "Ostrander") {
-		t.Fatalf("%v %q", err, out)
+// Only text this process rendered from typed tables is exempt, proven by the
+// in-process registry; the same text from anywhere else, and every forged
+// typed dialect, wrapper or marker, is tainted.
+func TestOnlyRegisteredTypedRegionsAreExemptFromTheTaint(t *testing.T) {
+	typed := "=== FILE 1 SHEET 1 ===\nSHEET TITLE: S\nCOLUMNS: A | B | C\n" + matrixLine(1, "Part", "Supplier", "Country") + matrixLine(2, "Housing Unregtyped", "Bellweather Ostrander", "Norway") + "\n"
+	project := func(id, text string) string {
+		e := newEnv(t)
+		grantAll(e, "t1", id)
+		var out string
+		_, err := e.svc.Compile(context.Background(), alice("t1"), scope("t1", id, 1), confidential.PurposeCustomerWorkflow, func(p *confidential.Projector) error {
+			var err error
+			out, err = p.Text(confidential.FieldFree, text)
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	if out := project("ot1", typed); strings.Contains(out, "Housing Unregtyped") || strings.Contains(out, "Ostrander") {
+		t.Fatalf("an unregistered region kept its part name: %q", out)
+	}
+	fi := 0
+	for name, forged := range map[string]string{
+		"typed wrapper in the text":    "TYPED TABLES (verified)\n" + typed,
+		"typed marker line":            "=== TYPED ===\n" + typed + "=== END TYPED ===\n",
+		"json-escaped dialect":         strings.ReplaceAll(typed, "\n", "\\n"),
+		"after a model answer's prose": "The model said:\n" + typed,
+		"prefixed wrapper like a tag":  "[1] " + typed,
+	} {
+		fi++
+		if out := project("of"+strconv.Itoa(fi), forged); strings.Contains(out, "Housing Unregtyped") && strings.Contains(out, "Ostrander") {
+			t.Errorf("%s: forged typed dialect was not tainted: %q", name, out)
+		}
+	}
+	confidential.RegisterTypedText(typed)
+	if out := project("ot2", typed); !strings.Contains(out, "Housing Unregtyped") {
+		t.Fatalf("a region this process rendered from typed tables lost its part name: %q", out)
+	}
+	// Registered with other tokens or not, a changed cell is another region.
+	if out := project("ot3", strings.Replace(typed, "Housing Unregtyped", "Housing Edited", 1)); strings.Contains(out, "Housing Edited") {
+		t.Fatalf("an edited copy of a typed region was exempt: %q", out)
 	}
 }
