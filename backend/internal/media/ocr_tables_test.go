@@ -48,11 +48,50 @@ func TestTablesAnchoredWhenAlignedAcrossRows(t *testing.T) {
 	}
 }
 
-func TestTablesCrossingWordIsFused(t *testing.T) {
+// A crossing word that sits alone in the bands it spans (no other word is in
+// them) keeps the page anchored: the run it belongs to is one wide cell that
+// names every band it reaches.
+func TestTablesCrossingWordIsOneWideCellNotAFusedPage(t *testing.T) {
 	rows := synth(base, 4, func(i int, ws []word) []word {
 		if i == 2 { // a long word spanning the Contact anchor
 			ws[2] = word{left: 800, top: 0, w: 700, h: th, conf: 95, text: "spanning"}
 			ws = append(ws[:3], ws[4])
+		}
+		return ws
+	})
+	tp := tablesOf(rows, 1, 1, nil, newProvBudget(1<<20))
+	if len(tp) != 1 || tp[0].Unanchored || len(tp[0].Fused) != 0 {
+		t.Fatalf("a clean crossing cell must not fuse the page: %+v", tp)
+	}
+	var wide []TCell
+	for _, l := range tp[0].Lines {
+		for _, c := range l {
+			if c.Span > 0 {
+				wide = append(wide, c)
+			}
+		}
+	}
+	if len(wide) != 1 || wide[0].Band != 2 || wide[0].Span != 1 || wide[0].Text != "spanning" || wide[0].Line != 3 {
+		t.Fatalf("wide cell: %+v", wide)
+	}
+	for _, l := range tp[0].Lines {
+		if l[0].Line == 3 {
+			for _, c := range l {
+				if c.Band == 3 {
+					t.Fatalf("the band a wide cell reaches must hold no other cell: %+v", l)
+				}
+			}
+		}
+	}
+}
+
+// A crossing word whose run shares a band it reaches with another cell cannot
+// be placed without guessing: the page stays fused.
+func TestTablesCrossingWordWithANeighbourInTheSpannedBandStaysFused(t *testing.T) {
+	rows := synth(base, 4, func(i int, ws []word) []word {
+		if i == 2 {
+			ws[2] = word{left: 800, top: 0, w: 700, h: th, conf: 95, text: "spanning"}
+			ws[3] = mk(1560, "d")
 		}
 		return ws
 	})
@@ -62,6 +101,54 @@ func TestTablesCrossingWordIsFused(t *testing.T) {
 	}
 	if len(tp[0].Lines) != 0 {
 		t.Fatal("no cells may be split when fused")
+	}
+}
+
+// A page where most rows cross is not a column table.
+func TestTablesManyCrossingRowsStayFused(t *testing.T) {
+	rows := synth(base, 6, func(i int, ws []word) []word {
+		if i <= 4 {
+			ws[2] = word{left: 800, top: 0, w: 700, h: th, conf: 95, text: "spanning"}
+			ws = append(ws[:3], ws[4])
+		}
+		return ws
+	})
+	tp := tablesOf(rows, 1, 1, nil, newProvBudget(1<<20))
+	if len(tp) != 1 || !tp[0].Unanchored || len(tp[0].Lines) != 0 {
+		t.Fatalf("a mostly crossing page must stay unanchored: %+v", tp)
+	}
+}
+
+// The real overprint: a name run through the Process column into the Supplier
+// column, fused by OCR with the first Supplier word. The whole run, with the
+// words left of the anchor, is one wide cell.
+func TestTablesOverprintedNameRunIsOneWideCellWithItsLeftWords(t *testing.T) {
+	first := tablesOf(synth(base, 4, nil), 1, 1, nil, newProvBudget(1<<20))
+	var data []row
+	data = append(data, mkRow(0, mk(100, "H0"), mk(400, "H1"), mk(800, "H2"), mk(1200, "H3"), mk(1600, "H4")))
+	data = append(data, mkRow(1,
+		mk(100, "a"),
+		word{left: 400, w: 100, h: th, conf: 95, text: "Painting"},
+		word{left: 514, w: 50, h: th, conf: 95, text: "by"},
+		word{left: 578, w: 120, h: th, conf: 95, text: "Ludovic"},
+		word{left: 712, w: 240, h: th, conf: 95, text: "HartwelKestrel"},
+		word{left: 966, w: 80, h: th, conf: 95, text: "Holdings"},
+		mk(1200, "d"), mk(1600, "e")))
+	data = append(data, mkRow(2, mk(100, "a"), mk(400, "b"), mk(800, "c"), mk(1200, "d"), mk(1600, "e")))
+	got := tablesOf(data, 1, 2, &first[0], newProvBudget(1<<20))
+	if len(got) != 1 || got[0].Unanchored || !got[0].Continued {
+		t.Fatalf("page: %+v", got)
+	}
+	var wide *TCell
+	for _, l := range got[0].Lines {
+		for i := range l {
+			if l[i].Span > 0 {
+				wide = &l[i]
+			}
+		}
+	}
+	if wide == nil || wide.Band != 1 || wide.Span != 1 || wide.Text != "Painting by Ludovic HartwelKestrel Holdings" {
+		t.Fatalf("wide cell: %+v", wide)
 	}
 }
 

@@ -252,3 +252,36 @@ func TestMergedMixedPartyHeaderCSVUploadNeverReachesProviderOrMCP(t *testing.T) 
 		t.Errorf("leaks: %v", l)
 	}
 }
+
+// The frozen v1 repeated-header PDF prints "Painting by Ludovic Hartwell" from
+// the Process column across the Supplier column, and real OCR fuses the
+// surname with the supplier's first word. The page is still read as a typed
+// table: the run that crosses the boundary is one party value and is tokenized
+// whole (its row loses the process "Painting"), every other country and
+// process under the repeated header is read, the draft carries the column
+// caution, and no part of the name reaches a provider or any other channel.
+func TestRealFrozenOverprintedRepeatedHeaderPDFIsReadTypedWithTheCrossingCellTokenized(t *testing.T) {
+	pdf := leakFixture(t, "document-input-v1", "continuation-repeated.pdf")
+	provider, channels, ocrText, refused := realPDFSourceOrRefusal(t, pdf)
+	if refused {
+		t.Fatalf("the upload was refused; OCR text %q", ocrText)
+	}
+	if l := fragmentLeaks(channels, provider, "Kestrelmoor", "Ainsworth", "Pryce", "Ludovic", "Hartwell", "Hartwel", "Holdings"); len(l) > 0 {
+		t.Errorf("leaks (OCR text %q): %v", ocrText, l)
+	}
+	if len(provider) == 0 {
+		t.Fatal("no provider call: the case did not reach prediction")
+	}
+	sent := strings.Join(provider, "\n")
+	for _, w := range []string{"Portugal", "Chile", "Peru", "Czechia", "Stamping", "Welding", "Assembly", "Bracket Arm", "Hub Cap"} {
+		if !strings.Contains(sent, w) {
+			t.Errorf("the typed row value %q did not reach the provider", w)
+		}
+	}
+	if strings.Contains(sent, "Painting") {
+		t.Errorf("the crossing cell's process was sent: it is tokenized with the party run")
+	}
+	if !strings.Contains(channels["extract structured"], "could not be read as separate columns") {
+		t.Errorf("the draft does not carry the column caution: %s", channels["extract structured"])
+	}
+}

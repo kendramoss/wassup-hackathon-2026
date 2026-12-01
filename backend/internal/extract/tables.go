@@ -68,7 +68,11 @@ type RowFact struct {
 	Row   int      `json:"row"`
 	Kind  string   `json:"kind,omitempty"`
 	Cells []string `json:"cells,omitempty"`
-	Text  string   `json:"text,omitempty"`
+	// Span, when present, is parallel to Cells: Span[i] is how many columns to
+	// the right of column i the text of cell i reaches. The cells it reaches
+	// are blank. Only a data row can carry it.
+	Span []int  `json:"span,omitempty"`
+	Text string `json:"text,omitempty"`
 }
 
 // TableFact is the rows of one sheet or one page, or (kind raw) the legacy
@@ -110,19 +114,29 @@ func ValidateTables(ts []TableFact) error {
 			}
 			switch r.Kind {
 			case RowData, RowCarry:
-				if r.Text != "" {
+				if r.Text != "" || len(r.Span) != 0 && (r.Kind != RowData || len(r.Span) != len(r.Cells)) {
 					return ErrTables
 				}
+				for i, n := range r.Span {
+					if n < 0 || i+n >= len(r.Cells) {
+						return ErrTables
+					}
+					for j := i + 1; j <= i+n; j++ {
+						if r.Cells[j] != "" {
+							return ErrTables
+						}
+					}
+				}
 			case RowBreak:
-				if len(r.Cells) != 0 || r.Text != "" || r.Row != 0 {
+				if len(r.Cells) != 0 || len(r.Span) != 0 || r.Text != "" || r.Row != 0 {
 					return ErrTables
 				}
 			case RowText, RowTitle, RowColumns, RowMerge:
-				if len(r.Cells) != 0 {
+				if len(r.Cells) != 0 || len(r.Span) != 0 {
 					return ErrTables
 				}
 			case RowRaw:
-				if len(r.Cells) != 0 || len(t.Rows) != 1 || i != 0 || utf8.RuneCountInString(r.Text) > maxRawRunes {
+				if len(r.Cells) != 0 || len(r.Span) != 0 || len(t.Rows) != 1 || i != 0 || utf8.RuneCountInString(r.Text) > maxRawRunes {
 					return ErrTables
 				}
 			default:
@@ -428,16 +442,36 @@ func ocrUnits(file int, pages []pageBody, tables []media.TableProv) ([]TableFact
 				continue
 			}
 			cells := make([]string, len(tp.Bands))
+			var span []int
 			for _, c := range l {
-				if c.Band < 0 || c.Band >= len(cells) {
+				if c.Band < 0 || c.Band >= len(cells) || c.Span < 0 || c.Band+c.Span >= len(cells) {
 					return []TableFact{fallbackUnit(file, pages, reasons)}, true
+				}
+				if c.Span > 0 {
+					if cells[c.Band] != "" {
+						return []TableFact{fallbackUnit(file, pages, reasons)}, true
+					}
+					if span == nil {
+						span = make([]int, len(cells))
+					}
+					span[c.Band] = c.Span
 				}
 				if cells[c.Band] != "" {
 					cells[c.Band] += " "
 				}
 				cells[c.Band] += c.Text
 			}
-			u.Rows = append(u.Rows, RowFact{Row: n, Cells: cells})
+			for i, n := range span {
+				for j := i + 1; j <= i+n; j++ {
+					if cells[j] != "" {
+						return []TableFact{fallbackUnit(file, pages, reasons)}, true
+					}
+				}
+			}
+			if span != nil {
+				u.Reason = dedupe(append(u.Reason, "ambiguous_party_region"))
+			}
+			u.Rows = append(u.Rows, RowFact{Row: n, Cells: cells, Span: span})
 			if first && !tp.Continued {
 				first = false
 				headers = make([]string, len(tp.Bands))

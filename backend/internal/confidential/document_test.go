@@ -381,3 +381,97 @@ func TestDataCellsWithPartyWordsDoNotProtectTheirColumnRawFallback(t *testing.T)
 		t.Fatal("raw fallback accepted a tainted region")
 	}
 }
+
+func spanRow(n int, span []int, cells ...string) confidential.DocRow {
+	return confidential.DocRow{Row: n, Cells: cells, Span: span}
+}
+
+// A cell that runs from the Process column into the Supplier column touches a
+// party column: the whole cell, including the words left of the boundary, is
+// one party value and is tokenized whole. The Country column is untouched.
+func TestDocRowsAWideCellTouchingAPartyColumnIsTokenizedWhole(t *testing.T) {
+	out, reasons := docProject(t, []confidential.DocRow{
+		row(1, "Part", "Process", "Supplier", "Contact", "Country"),
+		spanRow(2, []int{0, 1, 0, 0, 0}, "Bracket Arm", "Painting by Ludovic HartwelKestrel Holdings", "", "Ainsworth Pryce", "Peru"),
+	})
+	got := strings.Join(out[1].Cells, "|")
+	for _, w := range []string{"Painting", "Ludovic", "Hartwel", "Kestrel", "Holdings", "Ainsworth", "Pryce"} {
+		if strings.Contains(got, w) {
+			t.Fatalf("%q survived: %v", w, out[1].Cells)
+		}
+	}
+	if !strings.HasPrefix(out[1].Cells[1], "[COMPANY_") || out[1].Cells[2] != "" || out[1].Cells[4] != "Peru" || out[1].Cells[0] != "Bracket Arm" {
+		t.Fatalf("cells: %v", out[1].Cells)
+	}
+	found := false
+	for _, r := range reasons {
+		found = found || r == "ambiguous_party_region"
+	}
+	if !found {
+		t.Fatalf("a wide cell must be reported: %v", reasons)
+	}
+}
+
+// Forged geometry: a party name printed into the Country column is never kept
+// as a country, wherever the cell starts.
+func TestDocRowsAPartyNameExtendingIntoACountryColumnIsNotKeptAsACountry(t *testing.T) {
+	out, _ := docProject(t, []confidential.DocRow{
+		row(1, "Part", "Supplier", "Country"),
+		spanRow(2, []int{0, 1, 0}, "Hub", "Kestrelmoor Holdings Peru", ""),
+		spanRow(3, []int{0, 0, 0}, "Cap", "Kestrelmoor Holdings", "Chile"),
+	})
+	if strings.Contains(strings.Join(out[1].Cells, "|"), "Kestrelmoor") || strings.Contains(strings.Join(out[1].Cells, "|"), "Peru") {
+		t.Fatalf("the name or its country survived: %v", out[1].Cells)
+	}
+	if !strings.HasPrefix(out[1].Cells[1], "[COMPANY_") {
+		t.Fatalf("cells: %v", out[1].Cells)
+	}
+	if out[2].Cells[2] != "Chile" {
+		t.Fatalf("an ordinary country cell must survive: %v", out[2].Cells)
+	}
+}
+
+// A wide cell between two columns that are not party columns is released to
+// neither of them as a typed value: the ordinary detector reads it as free
+// text, so a country, quantity or process list is never kept from it, and the
+// page is reported.
+func TestDocRowsAWideCellBetweenNonPartyColumnsIsNeverKeptAsATypedValue(t *testing.T) {
+	out, reasons := docProject(t, []confidential.DocRow{
+		row(1, "Part", "Process", "Country"),
+		spanRow(2, []int{0, 1, 0}, "Hub", "Casting Norway", ""),
+		spanRow(3, []int{0, 0, 0}, "Cap", "Casting", "Norway"),
+	})
+	if out[1].Cells[2] != "" || out[1].Cells[1] != "Casting Norway" {
+		t.Fatalf("wide cell: %v", out[1].Cells)
+	}
+	if out[2].Cells[1] != "Casting" || out[2].Cells[2] != "Norway" {
+		t.Fatalf("ordinary row must keep typed cells: %v", out[2].Cells)
+	}
+	found := false
+	for _, r := range reasons {
+		found = found || r == "ambiguous_party_region"
+	}
+	if !found {
+		t.Fatalf("a wide cell must be reported: %v", reasons)
+	}
+
+	out, _ = docProject(t, []confidential.DocRow{
+		row(1, "Part", "Process", "Country"),
+		spanRow(2, []int{0, 1, 0}, "Hub", "Coating by Cordelia Featherstone", ""),
+	})
+	if strings.Contains(strings.Join(out[1].Cells, "|"), "Featherstone") {
+		t.Fatalf("a person in a wide cell survived: %v", out[1].Cells)
+	}
+}
+
+// A row that carries a span is never read as a header row.
+func TestDocRowsARowWithASpanIsNeverAHeader(t *testing.T) {
+	out, _ := docProject(t, []confidential.DocRow{
+		row(1, "Part", "Supplier", "Country"),
+		spanRow(2, []int{0, 1, 0}, "Part", "Supplier Country", ""),
+		row(3, "Hub", "Kestrelmoor Holdings", "Peru"),
+	})
+	if out[2].Cells[1] == "Kestrelmoor Holdings" || strings.Contains(strings.Join(out[2].Cells, "|"), "Kestrelmoor") {
+		t.Fatalf("party survived after a spanning row: %v", out[2].Cells)
+	}
+}

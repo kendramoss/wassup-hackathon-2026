@@ -34,6 +34,7 @@ type DocRow struct {
 	Row   int
 	Kind  string
 	Cells []string
+	Span  []int
 	Text  string
 }
 
@@ -500,7 +501,7 @@ func (p *Projector) DocRows(rows []DocRow) ([]DocRow, []string, error) {
 			if released && r.Kind == DocData && (len(out) == 0 || out[len(out)-1].Kind != DocBreak) {
 				out = append(out, DocRow{Kind: DocBreak})
 			}
-			o.Cells = cells
+			o.Cells, o.Span = cells, r.Span
 		default:
 			return nil, nil, ErrAmbiguousEntity
 		}
@@ -514,7 +515,7 @@ func (p *Projector) DocRows(rows []DocRow) ([]DocRow, []string, error) {
 // starts a new table for the text the model reads.
 func (p *Projector) docRow(r DocRow, roles *[]colRole, cols []int, merges []mergeBox, boundary bool, note func(string)) ([]string, bool, error) {
 	released := false
-	isHeader := p.headerRow(r.Cells)
+	isHeader := len(r.Span) == 0 && p.headerRow(r.Cells)
 	out := make([]string, len(r.Cells))
 	deferred := make([]bool, len(r.Cells))
 	if isHeader {
@@ -595,6 +596,15 @@ func (p *Projector) docRow(r DocRow, roles *[]colRole, cols []int, merges []merg
 		if i < len(*roles) {
 			role = (*roles)[i]
 		}
+		if i < len(r.Span) && r.Span[i] > 0 {
+			note("ambiguous_party_region")
+			v, d, err := p.wideCell(c, *roles, i, r.Span[i])
+			if err != nil {
+				return nil, false, err
+			}
+			out[i], deferred[i] = v, d
+			continue
+		}
 		v, d, err := p.docCell(c, role)
 		if err != nil {
 			return nil, false, err
@@ -602,6 +612,45 @@ func (p *Projector) docRow(r DocRow, roles *[]colRole, cols []int, merges []merg
 		out[i], deferred[i] = v, d
 	}
 	return out, false, p.detectInRow(out, deferred)
+}
+
+// wideCell validates one data cell whose printed run crosses a column
+// boundary and reaches columns i..i+span. The run cannot be told apart by
+// column, so it takes the most protective role of the columns it reaches: when
+// any of them is a party column the whole run is one party value and is
+// tokenized, whatever else it holds. With no party column among them it is free
+// text for the ordinary detector; no typed role (country, process, quantity)
+// ever keeps it.
+func (p *Projector) wideCell(c string, roles []colRole, i, span int) (string, bool, error) {
+	v := strings.TrimSpace(c)
+	if blankCell(c) || v == "[unclear]" {
+		return c, false, nil
+	}
+	if hasToken(v) {
+		return c, true, nil
+	}
+	var party *colRole
+	for j := i; j <= i+span && j < len(roles); j++ {
+		if roles[j].kind != colParty {
+			continue
+		}
+		if party == nil || roles[j].class == ClassCompany {
+			party = &roles[j]
+		}
+	}
+	if party == nil {
+		return c, true, nil
+	}
+	val := strings.Trim(v, `"'`)
+	if !hasLetter(val) {
+		return c, true, nil
+	}
+	class := party.class
+	if class != ClassCompany && digitCount(val) != 0 {
+		class = ClassCompany
+	}
+	t, err := p.Token(class, val)
+	return t, false, err
 }
 
 // detectInRow runs the ordinary detector over the cells that no closed domain
