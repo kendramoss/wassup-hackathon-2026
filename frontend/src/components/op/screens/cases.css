@@ -64,10 +64,10 @@ a.cs-card:hover, .cs-card:has(> .cs-cover:hover) { box-shadow: 0 12px 28px rgba(
   .cases *, .cases *::after { transition: none !important; }
 }
 
-/* Examples load a few at a time, so each card fades up as it arrives instead
-   of popping in (1 Dec). */
-@keyframes cs-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-.cs-grid > .cs-card { animation: cs-in 420ms var(--ease) both; }
+/* Each card eases in and up as its turn comes (cases-home.tsx shows them in
+   reading order, about 110 ms apart) instead of popping in (1 Dec). */
+@keyframes cs-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+.cs-grid > .cs-card { animation: cs-in 520ms cubic-bezier(.45, 0, .25, 1) both; }
 @media (prefers-reduced-motion: reduce) { .cs-grid > .cs-card { animation: none; } }
 
 /* The full story (canvas 01): two columns wide, a blue ring, the two
