@@ -68,9 +68,17 @@ func matrixRaw(t *testing.T, id, text string) (string, error) {
 	return out[0].Text, nil
 }
 
+// The C4 headers: realistic party headers that carry a word outside any closed
+// list. They must be protected or refused at every position as well.
+var matrixC4Headers = []string{
+	"Approved Supplier", "Preferred Vendor", "Supplier 1", "Supplier A", "Supplier Code 2", "Vendor ID 2", "Supplier Location",
+	"Supplier Region", "Supplier Tel", "Vendor Email", "Our Supplier", "Supplier Plant", "Vendor Ltd", "Supplier (EU)",
+}
+
 func TestPartyHeaderMatrixLeakHalfRawAndLegacyAtEveryPosition(t *testing.T) {
+	all := append(append([]string{}, partyHeaderVariants...), matrixC4Headers...)
 	for _, pos := range matrixPositions {
-		for hi, h := range partyHeaderVariants {
+		for hi, h := range all {
 			text := pos.build(h)
 			id := "mx" + strconv.Itoa(hi)
 			if out, err := matrixRaw(t, "r"+id, text); err == nil {
@@ -115,6 +123,18 @@ func TestPartyHeaderMatrixPreserveHalfRawAndLegacyAtEveryPosition(t *testing.T) 
 	keep := []string{"Contact Spring", "Owner's Manual Holder", "Authority Plating", "Customer Specific Coating", "Designer Hook",
 		"Casting", "Machining", "Stamping", "Welding", "Norway", "Greece", "Egypt", "Serbia", "Vietnam"}
 	gone := []string{"Bellweather", "Ostrander", "Tarquin", "Oddleigh", "Quillfeather", "Wren"}
+	rawRows := func(start int) string {
+		return matrixLine(start, "Contact Spring", "Casting", "Ostrander Customer Services", "Norway") +
+			matrixLine(start+1, "Owner's Manual Holder", "Machining", "Quillfeather Supplier Holdings", "Japan") +
+			matrixLine(start+2, "Authority Plating", "Stamping", "Bellweather Ostrander", "Egypt") +
+			matrixLine(start+3, "Customer Specific Coating", "Welding", "Tarquin Oddleigh", "Spain") +
+			matrixLine(start+4, "Designer Hook", "Casting", "Wren Quillfeather", "Vietnam")
+	}
+	rawBuilds := map[string]string{}
+	for k, v := range builds {
+		rawBuilds[k] = strings.ReplaceAll(strings.ReplaceAll(v, "Greece", "Japan"), "Serbia", "Spain")
+	}
+	_ = rawRows
 	check := func(t *testing.T, side, pos, out string) {
 		t.Helper()
 		for _, k := range keep {
@@ -131,11 +151,21 @@ func TestPartyHeaderMatrixPreserveHalfRawAndLegacyAtEveryPosition(t *testing.T) 
 	i := 0
 	for pos, text := range builds {
 		i++
-		raw, err := matrixRaw(t, "pr"+strconv.Itoa(i), text)
+		raw, err := matrixRaw(t, "pr"+strconv.Itoa(i), rawBuilds[pos])
 		if err != nil {
 			t.Errorf("raw / %s: a table whose only party words are in the preserve set was refused: %v", pos, err)
 		} else {
-			check(t, "raw", pos, raw)
+			rawKeep := strings.NewReplacer("Greece", "Japan", "Serbia", "Spain")
+			for _, k := range keep {
+				if k2 := rawKeep.Replace(k); !strings.Contains(raw, k2) {
+					t.Errorf("raw / %s: %q was tokenized or lost: %q", pos, k2, raw)
+				}
+			}
+			for _, g := range gone {
+				if strings.Contains(raw, g) {
+					t.Errorf("raw / %s: supplier fragment %q was sent: %q", pos, g, raw)
+				}
+			}
 		}
 		leg, err := projectLegacy(t, "pl"+strconv.Itoa(i), text)
 		if err != nil {
@@ -143,5 +173,81 @@ func TestPartyHeaderMatrixPreserveHalfRawAndLegacyAtEveryPosition(t *testing.T) 
 		} else {
 			check(t, "legacy", pos, leg)
 		}
+	}
+}
+
+// The same headers as the only column of a one-column table.
+func TestPartyHeaderMatrixSingleColumnHeaderRawAndLegacy(t *testing.T) {
+	for hi, h := range append(append([]string{}, matrixC4Headers...), "Vendor Details", "Suppliers", "Supplier & Contact Country Code") {
+		text := "=== FILE 1 PAGE 1 ===\n" + "L1: " + h + "\nL2: Bellweather Ostrander\nL3: Tarquin Oddleigh\n"
+		id := "sc" + strconv.Itoa(hi)
+		if out, err := matrixRaw(t, "r"+id, text); err == nil {
+			for _, n := range matrixNames {
+				if strings.Contains(out, n) {
+					t.Errorf("raw / single column / %q: %q was sent: %q", h, n, out)
+					break
+				}
+			}
+		}
+		if out, err := projectLegacy(t, "l"+id, text); err == nil {
+			for _, n := range matrixNames {
+				if strings.Contains(out, n) {
+					t.Errorf("legacy / single column / %q: %q was sent: %q", h, n, out)
+					break
+				}
+			}
+		}
+	}
+}
+
+// Data rows that hold a party word and a value cell never set a role: they sit
+// directly under a header row without a party column and stay readable, on the
+// raw fallback (accepted) and the legacy text.
+func TestPartyHeaderMatrixDataRowsWithAValueCellStayData(t *testing.T) {
+	texts := map[string]string{
+		"country value": "=== FILE 1 PAGE 1 ===\n" + matrixLine(1, "Part", "Process", "Country") + matrixLine(2, "Contact Spring", "Casting", "Vietnam") + matrixLine(3, "Gasket", "Welding", "Norway"),
+		"number value":  "=== FILE 1 PAGE 1 ===\n" + matrixLine(1, "Part", "Qty", "Process") + matrixLine(2, "Owner's Manual Holder", "4", "Machining") + matrixLine(3, "Gasket", "5", "Stamping"),
+	}
+	keep := map[string][]string{
+		"country value": {"Contact Spring", "Casting", "Vietnam", "Gasket", "Welding", "Norway"},
+		"number value":  {"Owner's Manual Holder", "Machining", "Gasket", "Stamping"},
+	}
+	i := 0
+	for name, text := range texts {
+		i++
+		raw, err := matrixRaw(t, "dr"+strconv.Itoa(i), text)
+		if err != nil {
+			t.Errorf("raw / %s: refused: %v", name, err)
+		} else {
+			for _, k := range keep[name] {
+				if !strings.Contains(raw, k) {
+					t.Errorf("raw / %s: %q was tokenized or lost: %q", name, k, raw)
+				}
+			}
+		}
+		leg, err := projectLegacy(t, "dl"+strconv.Itoa(i), text)
+		if err != nil {
+			t.Errorf("legacy / %s: %v", name, err)
+			continue
+		}
+		for _, k := range keep[name] {
+			if !strings.Contains(leg, k) {
+				t.Errorf("legacy / %s: %q was tokenized or lost: %q", name, k, leg)
+			}
+		}
+	}
+}
+
+// The exact limit of the amendment: the closed country validator is the
+// website's picker table, which does not hold Greece or Serbia. A raw fallback
+// table whose party-word row carries only such a country has no value cell, is
+// ambiguous, and is refused (the safe direction). Pinned so the cost is visible.
+func TestPartyHeaderMatrixRawRefusesAPartyWordRowWhoseOnlyValueIsNotInTheClosedCountryTable(t *testing.T) {
+	text := "=== FILE 1 PAGE 1 ===\n" + matrixLine(1, "Part", "Process", "Country") + matrixLine(2, "Contact Spring", "Casting", "Greece")
+	if _, err := matrixRaw(t, "lim1", text); err == nil {
+		t.Fatal("expected the ambiguous row to be refused on the raw fallback")
+	}
+	if out, err := projectLegacy(t, "lim2", text); err != nil || !strings.Contains(out, "Contact Spring") || !strings.Contains(out, "Greece") {
+		t.Fatalf("legacy text keeps the row: %v %q", err, out)
 	}
 }

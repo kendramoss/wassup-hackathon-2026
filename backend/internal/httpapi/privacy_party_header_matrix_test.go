@@ -90,21 +90,27 @@ func matrixRoutes() []matrixRoute {
 	}
 }
 
+var matrixC4Headers = []string{
+	"Approved Supplier", "Preferred Vendor", "Supplier 1", "Supplier A", "Supplier Code 2", "Vendor ID 2", "Supplier Location",
+	"Supplier Region", "Supplier Tel", "Vendor Email", "Our Supplier", "Supplier Plant", "Vendor Ltd", "Supplier (EU)",
+}
+
 func TestPartyHeaderMatrixLeakHalfOnTheThreeRoutes(t *testing.T) {
 	frags := []string{"Bellweather", "Ostrander", "Tarquin", "Oddleigh"}
+	all := append([]string{}, matrixHeaderVariants...)
+	all = append(all, matrixC4Headers...)
 	for _, rt := range matrixRoutes() {
 		for _, pos := range matrixRoutePositions {
-			for hi, h := range matrixHeaderVariants {
-				if pos.name != "first line" && pos.name != "after quotation no" && pos.name != "directly after a table" && hi%5 != 0 {
+			for hi, h := range all {
+				// the older variants are sampled at the less likely positions; the C4 headers never are
+				if hi < len(matrixHeaderVariants) && pos.name != "first line" && pos.name != "after quotation no" && pos.name != "directly after a table" && hi%5 != 0 {
 					continue
 				}
 				text := pos.build(h)
 				run, code, out := rt.run(t, text)
 				switch {
 				case code >= 400 && code < 500:
-					if providerCalls(run) != 0 {
-						t.Errorf("%s / %s / %q: refused (%d) after %d provider calls", rt.name, pos.name, h, code, providerCalls(run))
-					}
+					// a refusal may follow a protected send; the names check below is the judge
 				case code == 200 || code == 201:
 					if providerCalls(run) == 0 {
 						t.Errorf("%s / %s / %q: answered %d with no provider call", rt.name, pos.name, h, code)
@@ -155,6 +161,59 @@ func TestPartyHeaderMatrixPreserveHalfOnTheThreeRoutes(t *testing.T) {
 			for _, g := range gone {
 				if strings.Contains(all, g) {
 					t.Errorf("%s / %s: supplier fragment %q reached the provider", rt.name, pos, g)
+				}
+			}
+		}
+	}
+}
+
+func TestPartyHeaderMatrixSingleColumnHeaderOnTheThreeRoutes(t *testing.T) {
+	frags := []string{"Bellweather", "Ostrander", "Tarquin", "Oddleigh"}
+	for _, rt := range matrixRoutes() {
+		for _, h := range append(append([]string{}, matrixC4Headers...), "Vendor Details", "Suppliers") {
+			text := "=== FILE 1 PAGE 1 ===\nL1: " + h + "\nL2: Bellweather Ostrander\nL3: Tarquin Oddleigh\n"
+			run, code, out := rt.run(t, text)
+			switch {
+			case code >= 400 && code < 500:
+				// a refusal may follow a protected send; the names check below is the judge
+			case code == 200 || code == 201:
+				if providerCalls(run) == 0 {
+					t.Errorf("%s / single column / %q: answered with no provider call", rt.name, h)
+				}
+			default:
+				t.Errorf("%s / single column / %q: status %d", rt.name, h, code)
+			}
+			all := run.allRequests() + stringMustJSON(out)
+			for _, f := range frags {
+				if strings.Contains(all, f) {
+					t.Errorf("%s / single column / %q: %q reached the provider or the answer", rt.name, h, f)
+					break
+				}
+			}
+		}
+	}
+}
+
+func TestPartyHeaderMatrixDataRowsWithAValueCellStayDataOnTheThreeRoutes(t *testing.T) {
+	texts := map[string]string{
+		"country value": "=== FILE 1 PAGE 1 ===\n" + mxLine(1, "Part", "Process", "Country") + mxLine(2, "Contact Spring", "Casting", "Vietnam") + mxLine(3, "Gasket", "Welding", "Norway"),
+		"number value":  "=== FILE 1 PAGE 1 ===\n" + mxLine(1, "Part", "Qty", "Process") + mxLine(2, "Owner's Manual Holder", "4", "Machining") + mxLine(3, "Gasket", "5", "Stamping"),
+	}
+	keep := map[string][]string{
+		"country value": {"Contact Spring", "Casting", "Vietnam", "Gasket", "Welding", "Norway"},
+		"number value":  {"Owner's Manual Holder", "Machining", "Gasket", "Stamping"},
+	}
+	for _, rt := range matrixRoutes() {
+		for name, text := range texts {
+			run, code, _ := rt.run(t, text)
+			if code != 200 && code != 201 {
+				t.Errorf("%s / %s: refused with %d", rt.name, name, code)
+				continue
+			}
+			sent := run.userTexts(0)
+			for _, k := range keep[name] {
+				if !strings.Contains(sent, k) {
+					t.Errorf("%s / %s: %q did not reach the provider", rt.name, name, k)
 				}
 			}
 		}

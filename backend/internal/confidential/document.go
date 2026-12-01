@@ -296,25 +296,126 @@ func partyHeaderRole(cell string) (Class, bool) {
 	return "", false
 }
 
+var (
+	reDateCell    = regexp.MustCompile(`^(?:\d{4}-\d{2}-\d{2}|\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4})$`)
+	rePercentCell = regexp.MustCompile(`^\d+(?:\.\d+)?\s*%$`)
+)
+
+// stemCell reports whether a cell holds a party word: the squashed form (its
+// lookalikes folded, intra-word spaces closed) contains a party stem.
+func stemCell(cell string) bool {
+	q := strings.ReplaceAll(squash(TokenPattern.ReplaceAllString(cell, " ")), " ", "")
+	for _, st := range partyStems {
+		if strings.Contains(q, st) {
+			return true
+		}
+	}
+	return false
+}
+
+// valueCell reports whether a cell is a data value by the existing closed
+// validators: a known country, a number, quantity or money, a percent, a date,
+// an HTS code or edition, or a unit.
+func valueCell(cell string) bool {
+	v := strings.TrimSpace(cell)
+	if blankCell(v) || hasToken(v) {
+		return false
+	}
+	return validTyped(FieldCountry, v) || validTyped(FieldHTS, v) || validTyped(FieldEdition, v) || validTyped(FieldValueUnit, v) ||
+		plainNumber.MatchString(v) || rePercentCell.MatchString(v) || reDateCell.MatchString(v) || units[strings.ToLower(strings.Trim(v, ". "))]
+}
+
+// labelCell reports whether a cell is an existing known header label (the
+// legacy header vocabulary), or empty.
+func labelCell(cell string) bool {
+	v := strings.TrimSpace(cell)
+	return blankCell(v) || columnLabel(v)
+}
+
+// partyHeaderRow decides, from the cells of one row alone, whether the row is a
+// party header row, and returns the party columns when it is. A row needs a
+// party-word cell and then either a cell with the strict party-header shape
+// (partyHeaderCell), or no value cell and every other non-empty cell a known
+// header label. A one-cell row is a header when its cell has the strict shape,
+// or is short, carries a party word and is not a value ("Supplier 1"). A row
+// with a value cell and no strict shape is data and never sets a role.
+func partyHeaderRow(cells []string) (cols []int, header bool) {
+	strict, hasValue := false, false
+	var stems []int
+	nonEmpty := 0
+	for i, c := range cells {
+		if !blankCell(c) {
+			nonEmpty++
+		}
+		if valueCell(c) {
+			hasValue = true
+		}
+		if stemCell(c) {
+			stems = append(stems, i)
+			if partyHeaderCell(c) {
+				strict = true
+			}
+		}
+	}
+	if len(stems) == 0 {
+		return nil, false
+	}
+	switch {
+	case strict:
+		return stems, true
+	case nonEmpty <= 1:
+		c := cells[stems[0]]
+		// "Supplier: Jordan Steel" is a labelled value, not a header.
+		if headerCell(c) && !valueCell(c) && !strings.ContainsAny(strings.TrimRight(strings.TrimSpace(c), " :"), ":=") {
+			return stems, true
+		}
+		return nil, false
+	case !hasValue:
+		for i, c := range cells {
+			isStem := false
+			for _, s := range stems {
+				isStem = isStem || s == i
+			}
+			if !isStem && !labelCell(c) {
+				return nil, false
+			}
+		}
+		return stems, true
+	}
+	return nil, false
+}
+
 // rawUnsafe reports whether legacy text (a file whose columns could not be
-// separated) holds, on any line anywhere, a party header cell the legacy
-// column rules do not read themselves ("Supplier & Contact Country Code",
-// "Vendor Details", "Suppliers"). The legacy path would send the names under
-// it, so the file is refused, not read as text. A cell that only contains a
-// party word beside other words ("Contact Spring") is not a party header.
+// separated) holds, on any line anywhere, a party header row the legacy column
+// rules do not read themselves ("Supplier & Contact Country Code", "Vendor
+// Details", "Approved Supplier", "Supplier 1"), or an ambiguous row: a
+// party-word cell, no value cell, and no header reading. The legacy path would
+// send the names under such a header, so the file is refused, not read as
+// text. A row with a value cell and no strict header shape is data and never
+// refuses ("Contact Spring | Casting | Vietnam").
 func rawUnsafe(text string) bool {
 	for _, line := range strings.Split(text, "\n") {
 		content := strings.TrimRight(line, "\r")
 		if loc := reOCRLine.FindStringIndex(content); loc != nil {
 			content = content[loc[1]:]
 		}
-		for _, cell := range strings.Split(foldHeader(content), "|") {
-			if !partyHeaderCell(cell) {
-				continue
+		cells := strings.Split(foldHeader(content), "|")
+		cols, header := partyHeaderRow(cells)
+		if header {
+			for _, i := range cols {
+				if _, legacy := tablePartyRole(strings.Trim(strings.TrimSpace(cells[i]), " .:;*")); !legacy {
+					return true
+				}
 			}
-			if _, legacy := tablePartyRole(strings.Trim(strings.TrimSpace(cell), " .:;*")); !legacy {
-				return true
-			}
+			continue
+		}
+		hasStem, hasValue := false, false
+		for _, c := range cells {
+			hasStem = hasStem || stemCell(c)
+			hasValue = hasValue || valueCell(c)
+		}
+		if hasStem && !hasValue {
+			return true
 		}
 	}
 	return false

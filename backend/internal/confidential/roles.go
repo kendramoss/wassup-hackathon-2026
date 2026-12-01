@@ -303,6 +303,7 @@ func ocrRoles(t string) ([]nspan, error) {
 	width, carryWidth := 0, 0
 	file, page := -1, -1
 	pending, carried, first := false, false, false
+	singleOnly := false
 	pos := 0
 	for _, line := range strings.SplitAfter(t, "\n") {
 		start := pos
@@ -322,6 +323,7 @@ func ocrRoles(t string) ([]nspan, error) {
 				}
 			}
 			carry, carryWidth, pending, carried = next, nextWidth, next != nil, false
+			singleOnly = false
 			roles, file, page = nil, f, p
 			continue
 		}
@@ -338,6 +340,11 @@ func ocrRoles(t string) ([]nspan, error) {
 		}
 		content := body[len(prefix):]
 		cells := tableCells(content, '|')
+		if singleOnly && len(cells) >= 2 {
+			// Roles from one-cell lines alone (a title) do not carry into a
+			// real multi-column table.
+			roles, width, singleOnly = nil, 0, false
+		}
 		header, allLabels := map[int]Class{}, true
 		for i, c := range cells {
 			label := content[c.s:c.e]
@@ -350,17 +357,6 @@ func ocrRoles(t string) ([]nspan, error) {
 		}
 		if len(cells) >= 2 {
 			isHeader := len(header) > 0 || knownColumnHeader(content, cells)
-			// A party header cell in any other form (Vendor Details, Suppliers,
-			// Supplier & Contact Country Code) protects its column too, as in
-			// the typed path: by the cell's own shape, at any position. It never
-			// changes isHeader, so the continuation logic is as it was.
-			for i, c := range cells {
-				if _, set := header[i]; !set {
-					if cl, ok := partyHeaderRole(content[c.s:c.e]); ok {
-						header[i] = cl
-					}
-				}
-			}
 			if pending {
 				pending, first = false, true
 				if isHeader {
@@ -383,10 +379,34 @@ func ocrRoles(t string) ([]nspan, error) {
 		// ADDS its column to the protected ones, whatever the neighbouring
 		// cells hold; no row removes a column. Only a page or file wrapper
 		// does, never a single-cell line (a subtotal, a wrapped note).
+		// A party header ROW in any other form (Vendor Details, Approved
+		// Supplier, Supplier 1) protects every party column of the row, as in
+		// the typed path, whatever its position. Data rows never set a role.
+		// It never changes isHeader, so the continuation logic is as it was.
+		texts := make([]string, len(cells))
+		for i, c := range cells {
+			texts[i] = content[c.s:c.e]
+		}
+		definingCols := map[int]bool{}
+		if cols, isRow := partyHeaderRow(texts); isRow {
+			for _, i := range cols {
+				definingCols[i] = true
+				if _, set := header[i]; !set {
+					cl, _ := partyHeaderRole(texts[i])
+					if cl == "" {
+						cl = ClassCompany
+					}
+					header[i] = cl
+				}
+			}
+		}
 		candidate := len(header) > 0
 		if candidate {
 			if roles == nil {
 				roles = map[int]Class{}
+				singleOnly = len(cells) == 1
+			} else if len(cells) != 1 {
+				singleOnly = false
 			}
 			width = len(cells)
 			for col, cl := range header {
@@ -403,7 +423,7 @@ func ocrRoles(t string) ([]nspan, error) {
 				// The defining party label is never a value; ordinary label
 				// words are exempt only in a row that reads as labels
 				// throughout (a proven header).
-				if _, party := tablePartyRole(raw); party || partyHeaderCell(raw) || allLabels && columnLabel(raw) {
+				if _, party := tablePartyRole(raw); party || definingCols[col] || allLabels && columnLabel(raw) {
 					continue
 				}
 			}
