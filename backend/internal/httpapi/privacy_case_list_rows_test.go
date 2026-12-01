@@ -92,3 +92,32 @@ func TestCaseListSurvivesARowWithoutAPrivacyHeader(t *testing.T) {
 		t.Errorf("the readable case is missing: %v", out)
 	}
 }
+
+// The list builds its row views in parallel; the order must not change.
+func TestCaseListKeepsItsOrderWithParallelViews(t *testing.T) {
+	hs, _, _ := teamsHarness(t, func(d *Deps) {
+		d.StrictAuth, d.CaseOwnership = true, true
+		enableWorkflowPrivacy(t, d)
+	})
+	for i := 0; i < 2*listViewWorkers+3; i++ {
+		if code, out := hs.doAs(t, "POST", "/v1/cases/predict", heatGunBody(t), user("zoe")); code != 201 {
+			t.Fatalf("predict: %d %v", code, out)
+		}
+	}
+	code, out := hs.doAs(t, "GET", "/v1/cases", "", user("zoe"))
+	if code != 200 {
+		t.Fatalf("list: %d %v", code, out)
+	}
+	rows := out["cases"].([]any)
+	if len(rows) != 2*listViewWorkers+3 {
+		t.Fatalf("rows = %d", len(rows))
+	}
+	prev := ""
+	for _, raw := range rows {
+		at, _ := raw.(map[string]any)["created_at"].(string)
+		if prev != "" && at > prev {
+			t.Fatalf("not newest first: %s after %s", at, prev)
+		}
+		prev = at
+	}
+}
