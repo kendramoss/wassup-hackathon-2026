@@ -1,0 +1,36 @@
+name: Ruling refresh watch
+
+on:
+  schedule:
+    - cron: '30 6 2,16 * *'
+  workflow_dispatch:
+    inputs:
+      date:
+        description: Refresh date to check (YYYY-MM-DD, the 1st or 15th)
+        required: true
+
+concurrency:
+  group: ruling-refresh-watch
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+  actions: read
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: Check for the missed refresh
+        working-directory: backend
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          INPUT_DATE: ${{ inputs.date }}
+        run: go run ./cmd/refreshwatch ${INPUT_DATE:+-date "$INPUT_DATE"}

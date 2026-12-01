@@ -45,6 +45,7 @@ data/tuning/
 /backend/adcvdprec
 /backend/adcvdscope
 /backend/rcepeval
+/backend/refreshwatch
 /backend/ftachallenge
 /backend/originrules
 /backend/marketeval
