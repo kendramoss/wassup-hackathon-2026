@@ -33,3 +33,7 @@ Status: service-level objectives are defined and a status endpoint is shipped, o
 ## Not covered
 
 Multi-region failover, synthetic end-to-end prediction checks (they cost model calls), incident history on the status page, and latency measured at the user's browser.
+
+## Deployed (1 Dec 2026)
+
+Uptime check `op-status` (every 5 min, matches `"status":"operational"`) with an alert policy. Log-based metrics `op_v1_requests`, `op_v1_requests_5xx`, `op_case_read_latency`, `op_predict_latency` from the backend's request log (`jsonPayload.route`, `status`, `latency_ms`). Service `op-backend` in Service Monitoring with SLOs `availability`, `case-read-latency` and `prediction-latency`, each with a fast (14.4x over 1 h) and slow (12x over 6 h) burn-rate alert. The availability SLO counts every 5xx, including a 503 from the daily budget, because the request log does not carry the error code, so it is slightly stricter than the table above. The alerts have no notification channel yet (add one in Monitoring). Still open: the hosted status page (step 5) and the SLA (step 6, after 30 days of data).
