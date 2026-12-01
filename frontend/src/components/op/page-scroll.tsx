@@ -2,17 +2,17 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-// The page's scrollbar, drawn like the home page's chapter dots (1 Dec): a
-// column of small dots on the right edge, with the blue pill as the thumb.
-// Drag the pill or click a dot to scroll; the browser's own bar is hidden
+// The page's scrollbar, in the home page's dot-indicator style (1 Dec): the
+// blue pill slides along a hairline track on the right edge, no dots. Drag
+// the pill, or click the track to jump there; the browser's own bar is hidden
 // (globals.css). Keyboard, wheel and touch scrolling are the browser's own,
 // so this is a pointer aid and hidden from screen readers.
-const DOTS = 7;
-const STEP = 24; // px from one dot to the next
+const TRACK = 160; // px
 const PILL = 18;
 
 export function PageScroll() {
-  const [state, setState] = useState<{ on: boolean; p: number }>({ on: false, p: 0 });
+  // p: how far down (0-1); v: how much of the page is on screen (0-1).
+  const [state, setState] = useState<{ on: boolean; p: number; v: number }>({ on: false, p: 0, v: 1 });
   const track = useRef<HTMLDivElement>(null);
   const dragging = useRef(false);
 
@@ -23,7 +23,8 @@ export function PageScroll() {
     const own = Boolean(document.querySelector(".biz-dots"));
     const on = max > 8 && !own;
     const p = on ? Math.min(1, Math.max(0, window.scrollY / max)) : 0;
-    setState((s) => (s.on === on && Math.abs(s.p - p) < 0.001 ? s : { on, p }));
+    const v = Math.min(1, window.innerHeight / doc.scrollHeight);
+    setState((s) => (s.on === on && Math.abs(s.p - p) < 0.001 && Math.abs(s.v - v) < 0.001 ? s : { on, p, v }));
   }, []);
 
   useEffect(() => {
@@ -45,14 +46,17 @@ export function PageScroll() {
     const max = doc.scrollHeight - window.innerHeight;
     window.scrollTo({ top: Math.round(Math.min(1, Math.max(0, f)) * max), behavior: smooth ? "smooth" : "auto" });
   };
+  // The pill is as long as the share of the page on screen, so the track
+  // left below it shows how much more there is to scroll.
+  const pill = Math.max(PILL, Math.round(TRACK * state.v));
   const fractionAt = (clientY: number) => {
     const r = track.current?.getBoundingClientRect();
     if (!r) return 0;
-    return (clientY - r.top - PILL / 2) / (r.height - PILL);
+    return (clientY - r.top - pill / 2) / (r.height - pill);
   };
 
   if (!state.on) return null;
-  const height = (DOTS - 1) * STEP + PILL;
+  const height = TRACK;
   return (
     <div
       ref={track}
@@ -65,9 +69,8 @@ export function PageScroll() {
         dragging.current = true;
         e.currentTarget.setPointerCapture(e.pointerId);
         const t = e.target as HTMLElement;
-        // A dot jumps smoothly; anywhere else on the track (the pill) drags.
-        if (t.dataset.dot) scrollToFraction(Number(t.dataset.dot) / (DOTS - 1), true);
-        else scrollToFraction(fractionAt(e.clientY), false);
+        // The pill drags; a click on the track glides there.
+        scrollToFraction(fractionAt(e.clientY), !t.classList.contains("page-scroll-pill"));
       }}
       onPointerMove={(e) => {
         if (dragging.current && e.buttons) scrollToFraction(fractionAt(e.clientY), false);
@@ -75,10 +78,8 @@ export function PageScroll() {
       onPointerUp={() => (dragging.current = false)}
       onPointerCancel={() => (dragging.current = false)}
     >
-      {Array.from({ length: DOTS }, (_, i) => (
-        <span key={i} data-dot={i} className="page-scroll-dot" style={{ top: i * STEP + PILL / 2 - 3 }} />
-      ))}
-      <span className="page-scroll-pill" style={{ top: state.p * (height - PILL) }} />
+      <span className="page-scroll-track" />
+      <span className="page-scroll-pill" style={{ top: state.p * (height - pill), height: pill }} />
     </div>
   );
 }

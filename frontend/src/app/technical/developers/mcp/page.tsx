@@ -12,9 +12,6 @@ export default function Page() {
     <>
       <div className="dev-head">
         <h1>Connect your AI agent</h1>
-        <p className="dev-sub">
-          MCP is a standard way for AI agents to use outside tools. Add our server once, and your agent can use 22 UndeLabs tools by itself.
-        </p>
       </div>
       <div className="dev-two">
         <div className="dev-col">
