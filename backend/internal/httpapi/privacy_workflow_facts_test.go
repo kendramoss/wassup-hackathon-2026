@@ -128,3 +128,40 @@ func TestPrivacyScopeReaderReceivesTheDecisionFacts(t *testing.T) {
 	e.model.smu.Unlock()
 	checkProvider(t, "scope reader", calls, []string{"diamond blade", "China"})
 }
+
+// Public order names and scope text are not private: they must reach the
+// reader as written. "Diamond Sawblades and Parts Thereof" was sent as two
+// [PERSON_…] tokens.
+func TestPrivacyScopeReaderKeepsPublicOrderText(t *testing.T) {
+	withCaseTimes(t, 5*time.Second, 120*time.Second)
+	e := newPrivacyReadEnv(t)
+	close(e.model.gate)
+	c := e.newCase(t, "c1", "o1")
+	e.read(t, c, false)
+	e.await(t, e.finished, "the check to end")
+	e.model.smu.Lock()
+	calls := append([]llm.Request(nil), e.model.seen...)
+	e.model.smu.Unlock()
+	checkProvider(t, "scope reader", calls, []string{"Diamond Sawblades and Parts Thereof", "diamond sawblades and parts thereof", "A-570-900"})
+}
+
+// Marking the order text public must not open the customer's part text: a
+// name in the part description is still hidden.
+func TestPrivacyScopeReaderStillHidesNamesInThePartText(t *testing.T) {
+	withCaseTimes(t, 5*time.Second, 120*time.Second)
+	e := newPrivacyReadEnv(t)
+	close(e.model.gate)
+	c := store.Case{ID: "c1", Owner: "o1", Product: &domain.Product{
+		Name:       "Stone saw",
+		Components: []domain.Component{{Name: "diamond blade from Tarquin Oddleigh (buyer@example.test)", MadeIn: "China", HTS: "8202.39.00.00"}},
+	}}
+	if err := e.cs.Put(context.Background(), c); err != nil {
+		t.Fatal(err)
+	}
+	e.read(t, c, false)
+	e.await(t, e.finished, "the check to end")
+	e.model.smu.Lock()
+	calls := append([]llm.Request(nil), e.model.seen...)
+	e.model.smu.Unlock()
+	checkProvider(t, "scope reader", calls, []string{"diamond blade", "Diamond Sawblades and Parts Thereof"})
+}

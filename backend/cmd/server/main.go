@@ -975,6 +975,7 @@ func newDeps(cfg config.Config, model, engineModel llm.Model, cases store.Cases,
 				return httpapi.Deps{}, err
 			}
 			sf.WithMemo(rt.NewMemo("scope-reader", 4096, 24*time.Hour).For(enforce.AudienceModel))
+			sf.SetPublicBinder(enforce.BindPublicText)
 			if engineBlobs != nil {
 				sf.SetScopedStore(rt.ScopedBlobs(engineBlobs, "adcvd"))
 				sf.SetStoreTTL(adcvd.DefaultStoreTTL)
