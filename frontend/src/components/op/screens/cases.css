@@ -25,6 +25,8 @@
 .cs-btn.sm { min-height: 36px; padding: 0 16px; font-size: 14px; }
 
 .cs-sec { margin-top: 40px; display: flex; flex-direction: column; gap: 16px; }
+/* The examples note reads as part of the intro, so it sits close under it (1 Dec). */
+.cs-head + .cs-sec { margin-top: 12px; }
 .cs-sec-h { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .cs-sec-h h2 { margin: 0; font-size: 24px; font-weight: 500; letter-spacing: -0.02em; }
 .cs-sec-h h3 { margin: 0; font-size: 18px; font-weight: 500; letter-spacing: -0.01em; }
