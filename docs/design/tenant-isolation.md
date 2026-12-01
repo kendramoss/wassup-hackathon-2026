@@ -37,3 +37,9 @@ Names below are placeholders: `TENANT` (short id), `WS` (the workspace id), `REG
 ## Not covered
 
 Per-tenant model keys and spend caps, per-tenant encryption keys (see docs/design/cmek.md, which works per deployment), and moving an existing workspace's cases from the shared database into a dedicated one (an export and import script is needed).
+
+## Deployed (1 Dec 2026)
+
+One dedicated tenant, `demo`, as the reference setup: database `op-demo` (us-central1, TTL on `rate_limits.expires_at`), service accounts `op-demo-backend` (`roles/datastore.user` conditioned to `op-demo`, `aiplatform.user`, KMS `op-cache`) and `op-demo-frontend` (invoker on `backend-demo` only), secrets `op-demo-admin-token`, `op-demo-audit-actor-key`, `op-demo-webhooks-secret-key`, workspace `ws_demotenant01` seeded in `op-demo`, services `backend-demo` (private) and `frontend-demo` (public). `deploy.yml` job `satellites` keeps both on production's image and variables. Checked: `GET /health?deep=1` on `backend-demo` is `ok`, the guard logs `tier=dedicated`, and 40 shared cases tried on the tenant site all answered 401/403, none 200.
+
+Limits: `DAILY_SPEND_CAP_USD=5` (its own budget in `op-demo`), `max-instances 1` on both services, and production's rate limits (stored in `op-demo`). Still open: Google sign-in on the tenant origin needs it added to the OAuth client's authorised JavaScript origins (console); a tenant host name needs DNS; the shared `agent-backend` account's `datastore.user` is not yet conditioned to `(default)`.

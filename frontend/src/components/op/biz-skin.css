@@ -1,0 +1,86 @@
+/* The business look on the technical screens (30 Nov): an example's steps
+   1-4 and their optional tabs, Accuracy and Method, from the canvas mocks
+   "Technical pages, business look" (P2-Product, P2-Origin, P2-Plan,
+   P2-Accuracy, P2-Method). The screens keep their markup; this layer swaps
+   the blueprint look (Paper Mono everywhere, uppercase labels, sharp boxes
+   with offset shadows, dashed guides) for the business one: Instrument Sans,
+   sentence-case labels, 8-16 px corners, hairlines and soft shadows.
+   Numbers and codes that ask for a monospace (font-mono) keep Paper Mono. */
+.biz-skin {
+  --hair: rgba(19, 33, 58, 0.08);
+  --hair-2: rgba(19, 33, 58, 0.14);
+  --soft: 0 8px 24px rgba(19, 33, 58, 0.05);
+  font-family: var(--font-instrument), system-ui, sans-serif;
+  display: contents;
+}
+.biz-skin .read { font-family: inherit; }
+.biz-skin .duo { font-feature-settings: normal; }
+
+/* Labels: sentence case, no tracking. */
+.biz-skin .eyebrow,
+.biz-skin [class*="uppercase"][class*="tracking-"] {
+  font-size: 13px;
+  letter-spacing: 0;
+  text-transform: none;
+  font-weight: 400;
+}
+
+/* No dashed blueprint guides around the page column. */
+.biz-skin .column { border-left: 0; border-right: 0; }
+.biz-skin hr[class*="border-dashed"], .biz-skin [class*="border-guide"] { border-color: var(--hair-2); }
+
+/* Boxes: soft cards instead of sharp boxes with an offset shadow. */
+.biz-skin [class*="shadow-[4px_4px_0"],
+.biz-skin [class~="shadow-hard"],
+.biz-skin [class*="shadow-ask"] {
+  border-color: transparent !important;
+  border-radius: 16px;
+  box-shadow: var(--soft), inset 0 0 0 1px var(--hair) !important;
+}
+.biz-skin :not(img)[class*="rounded-[2px]"] { border-radius: 10px; }
+.biz-skin [class~="border-dashed"] { border-style: solid; }
+.biz-skin [class~="border-edge"] { border-color: var(--hair-2); }
+.biz-skin [class~="border-line"] { border-color: var(--hair); }
+.biz-skin [class*="border-l-"][class*="border-ink"] { border-color: var(--hair-2); }
+
+/* Buttons: 8 px corners, no offset shadow. */
+.biz-skin [class*="shadow-[3px_3px_0"],
+.biz-skin [class~="shadow-btn"] { box-shadow: none !important; }
+.biz-skin :is(button, a)[class*="min-h-10"][class*="rounded-[2px]"],
+.biz-skin :is(button, a)[class*="min-h-8"][class*="rounded-[2px]"] { border-radius: 8px; }
+.biz-skin :is(button, a)[class*="bg-ink"] { border-color: var(--ink); }
+
+/* Chips: round. */
+.biz-skin span[class*="rounded-[2px]"][class*="px-2"][class*="text-xs"] { border-radius: 999px; padding-left: 10px; padding-right: 10px; }
+
+/* The steps row: a quiet segmented control, like the mock. */
+.biz-skin nav[aria-label="Check"] ul { gap: 4px; padding: 4px; border-radius: 12px; background: var(--wash); width: fit-content; }
+.biz-skin nav[aria-label="Check"] li { border: 0 !important; margin: 0 !important; padding: 0 !important; }
+.biz-skin nav[aria-label="Check"] :is(a, span)[class*="min-h-8"] {
+  min-height: 36px; border: 0 !important; border-radius: 9px; background: transparent; font-size: 14px; font-weight: 500;
+}
+.biz-skin nav[aria-label="Check"] [aria-current="page"] { background: var(--sheet) !important; color: var(--ink); box-shadow: 0 1px 2px rgba(19, 33, 58, 0.08); }
+.biz-skin nav[aria-label="Check"] .font-mono { font-family: var(--font-paper-mono), monospace; }
+
+/* Method's stage inspector (method-inspector.css): the same soft look. */
+.biz-skin .mi-node { border-color: var(--hair-2); border-radius: 12px; }
+.biz-skin .mi-node-index { border-radius: 8px; border-color: var(--hair-2); }
+.biz-skin .mi-inspector { border-radius: 16px; border: 0 !important; box-shadow: var(--soft), inset 0 0 0 1px var(--hair) !important; }
+.biz-skin :is(.mi-schema, .mi-trace, .mi-evidence-pair div) { border-color: var(--hair); border-radius: 10px; }
+.biz-skin :is(.mi-enforced, .mi-experiment-result) { border-left: 0; border-radius: 10px; }
+.biz-skin .mi-card { border-radius: 16px; border-color: transparent; box-shadow: var(--soft), inset 0 0 0 1px var(--hair); }
+.biz-skin .mi-switch { border-radius: 10px; }
+.biz-skin .mi-switch button { border-radius: 8px; }
+.biz-skin .mi-hero { border-bottom-color: var(--hair-2); }
+
+/* Cards and chips for the pages rebuilt from the canvas "Every page,
+   proposed" (1 Dec). */
+.biz-skin .biz-card { background: var(--sheet); border-radius: 16px; box-shadow: 0 8px 24px rgba(19, 33, 58, 0.05), inset 0 0 0 1px rgba(19, 33, 58, 0.08); }
+.biz-skin .biz-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 26px; padding: 2px 10px; border: 0; border-radius: 999px; background: var(--wash); color: var(--body); font-size: 13px; font-weight: 500; }
+.biz-skin .biz-chip.ok { background: var(--ok-wash); color: var(--ok); }
+.biz-skin .biz-chip.ask { background: #fdf1dc; color: #8a5a00; }
+.biz-skin .biz-chip a { color: inherit; }
+.biz-skin .biz-chip.block { display: inline-block; line-height: 22px; }
+.biz-skin .biz-chip.block > * { vertical-align: middle; }
+/* The origin disclaimer is a footnote, not a box (canvas 03). */
+.biz-skin [data-review-note="origin"], .biz-skin [data-review-note="plan"] { margin: 0; padding: 0; border: 0; background: none; }

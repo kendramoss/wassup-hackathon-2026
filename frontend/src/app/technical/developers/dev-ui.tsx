@@ -1,13 +1,16 @@
 "use client";
 
-import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { slideIn } from "@/components/op/motion";
 
 // A dark code block. `marks` puts a numbered label beside a line (0-based
 // line index → number); the same numbers are explained in a <Legend>.
-export function CodeBlock({ label, value, marks = {}, json = false, copy = true }: {
+export function CodeBlock({ label, value, marks = {}, tags = {}, json = false, copy = true }: {
   label: string;
   value: string;
   marks?: Record<number, number>;
+  /** Plain words on a highlighted line, in place of a numbered mark (1 Dec). */
+  tags?: Record<number, string>;
   json?: boolean;
   copy?: boolean;
 }) {
@@ -43,10 +46,12 @@ export function CodeBlock({ label, value, marks = {}, json = false, copy = true 
       <pre ref={pre} tabIndex={0} aria-label={label}>
         {value.split("\n").map((line, i) => {
           const n = marks[i];
+          const tag = tags[i];
           return (
-            <span key={i} className={n ? "dev-ln on" : "dev-ln"}>
+            <span key={i} className={n || tag ? (tag ? "dev-ln on tagged" : "dev-ln on") : "dev-ln"}>
               <span className="g">{n ? <><span className="dev-dot" aria-hidden="true">{n}</span><span className="sr-only">Label {n}:</span></> : null}</span>
-              <span className="t">{json ? <Json line={line} /> : line}{"\n"}</span>
+              <span className="t">{json ? <Json line={line} /> : line}{tag ? null : "\n"}</span>
+              {tag ? <span className="dev-tag">{tag}{"\n"}</span> : null}
             </span>
           );
         })}
@@ -96,8 +101,22 @@ export function Tabs<K extends string>({ label, id, items, active, onSelect }: {
     onSelect(items[next].key);
     document.getElementById(`${id}-${items[next].key}-tab`)?.focus();
   }
+  // Canvas "Tab switching" C (1 Dec): the white pill slides to the picked tab
+  // and the panel slides in from the side you moved towards.
+  const row = useRef<HTMLDivElement>(null);
+  const [pill, setPill] = useState<{ left: number; width: number } | null>(null);
+  const was = useRef(active);
+  useLayoutEffect(() => {
+    const b = row.current?.querySelector<HTMLElement>(`#${CSS.escape(`${id}-${active}-tab`)}`);
+    if (b) setPill({ left: b.offsetLeft, width: b.offsetWidth });
+    const from = items.findIndex((i) => i.key === was.current);
+    const to = items.findIndex((i) => i.key === active);
+    if (was.current !== active) slideIn(document.getElementById(`${id}-panel`), to > from ? "fwd" : "back");
+    was.current = active;
+  }, [active, id, items]);
   return (
-    <div role="tablist" aria-label={label} className="dev-tabs">
+    <div ref={row} role="tablist" aria-label={label} className="dev-tabs">
+      {pill ? <span aria-hidden="true" className="tab-pill" style={{ left: pill.left, width: pill.width }} /> : null}
       {items.map((item, index) => (
         <button
           key={item.key}
@@ -134,3 +153,25 @@ export function marksFor(text: string, pairs: [string, number][]) {
   return marks;
 }
 
+
+// At the bottom of a picker page a light scroll up does nothing; a few quicker
+// scrolls up (about 3 wheel notches within half a second) leave (1 Dec).
+export function useHoldAtEnd() {
+  useEffect(() => {
+    let sum = 0;
+    let last = 0;
+    const onWheel = (e: WheelEvent) => {
+      const doc = document.scrollingElement ?? document.documentElement;
+      const atEnd = window.scrollY >= doc.scrollHeight - window.innerHeight - 2;
+      const inPanel = (e.target as HTMLElement | null)?.closest?.(".dev-det, .dev-list .sc");
+      if (!atEnd || e.deltaY >= 0 || inPanel) return;
+      const now = performance.now();
+      if (now - last > 500) sum = 0;
+      last = now;
+      sum += -e.deltaY;
+      if (sum < 300) e.preventDefault();
+    };
+    window.addEventListener("wheel", onWheel, { passive: false });
+    return () => window.removeEventListener("wheel", onWheel);
+  }, []);
+}

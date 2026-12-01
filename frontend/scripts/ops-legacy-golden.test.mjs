@@ -40,6 +40,19 @@ import { html } from "./render-support.mjs";
 // 30 Nov re-captured once, on purpose: copy only, "case" is "check" where it
 // means a person's own check (Ask about this check, Part 102 checks). No other
 // markup changed.
+// 1 Dec re-captured plan, planBelow and planNone once, on purpose (canvas
+// "Every page, proposed" 04): the band is a headline with the yearly money
+// card; the moves table has four columns and no per-row trail; the evidence
+// is five folds; no money or ops markup changed.
+// 1 Dec re-captured compare once, on purpose (canvas 07): a plain heading
+// and lead, the country picker in a card, the button says how many
+// countries, and the ranking fold is tagged Technical. No money markup changed.
+// 1 Dec re-captured scenarios once, on purpose (canvas 06): each card has one
+// chip, the yearly saving and one sentence; the plan banner and per-card
+// rulers are gone; money and how-sure fold below. Money figures unchanged.
+// 1 Dec re-captured plan, planBelow, planNone, compare and scenarios once, on
+// purpose: the case steps row sticks below the always-visible top bar
+// (sm:top-[67px]). No other markup changed.
 globalThis.window = new EventTarget();
 globalThis.document = Object.assign(new EventTarget(), { body: { style: {} }, activeElement: null });
 stubNavigation({ id: "c1", search: "target=Thailand" });
@@ -102,7 +115,7 @@ const legacyScenarios = () => [
 // ---- screens ------------------------------------------------------------------------------------------
 test("legacy plan screen (result, rejected rows, all moves open)", async () => {
   const app = await mount(PlanStep, legacyCase({ plan: legacyPlan() }));
-  await app.btn("more")?.props.onClick();
+  await app.btn("Show the other")?.props.onClick();
   await app.flush();
   got.plan = serialize(app);
 });

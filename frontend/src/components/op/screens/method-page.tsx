@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Main } from "../chrome";
-import { MethodArchitecture, MethodExperiments } from "../method-architecture";
+import { MethodArchitecture, MethodExperiments, MethodSchemas } from "../method-architecture";
+import { Fold } from "../ui";
 import { blob } from "@/lib/method";
 import { kobalt, kobaltSources } from "@/lib/method-inspector";
 
@@ -66,8 +67,16 @@ export function MethodPage() {
       <header id="model" className="mi-hero">
         <p className="eyebrow">Method</p>
         <h1>How an answer is made and checked</h1>
-        <p className="read mi-lead">The live service uses Gemini without fine-tuning. Each answer retrieves only CBP rulings dated before the case.</p>
-        <p className="read mi-note">Gemini may have seen some rulings in pretraining; we can’t measure how many.</p>
+        {/* Canvas 10 (1 Dec): the caveats stay on screen under the title. */}
+        <p className="read mi-lead">Six steps, each with a guardrail. The live service uses Gemini without fine-tuning. Each answer retrieves only CBP rulings dated before the case.</p>
+        <p className="mt-3 flex flex-wrap gap-x-5 gap-y-1.5 text-[13px] text-dim">
+          {["Gemini on Vertex AI, no fine-tuning", "Citations must come from the rulings it read", "Gemini may have seen some rulings in pretraining; we can’t measure how many."].map((t) => (
+            <span key={t} className="flex items-center gap-1.5">
+              <span aria-hidden="true" className="size-1.5 rounded-full bg-ok" />
+              {t}
+            </span>
+          ))}
+        </p>
         <details className="mi-limits">
           <summary>What this does not show</summary>
           <p className="read mi-note">Gemini’s pretraining exposure is unknown: we can’t tell which rulings it saw in training. The ruling search (BM25) weighs words by counts taken from every ruling, later ones included. Earlier test rulings can serve as precedents for later ones.</p>
@@ -75,9 +84,17 @@ export function MethodPage() {
       </header>
 
       <MethodArchitecture />
+      <MethodDropped />
       <MethodGuardrails />
-      <MethodExperiments />
 
+      <div>
+        <Fold title={<>Inputs and outputs of each step<Tech /></>} meta="the exact fields">
+          <MethodSchemas />
+        </Fold>
+        <Fold title={<>Every experiment<Tech /></>} meta="what failed and how it was fixed">
+          <MethodExperiments />
+        </Fold>
+        <Fold title={<>Sources<Tech /></>} meta="evaluations, records and figures">
       <section id="check" className="mi-section mi-sources" aria-labelledby="mi-sources">
         <header className="mi-section-title"><h2 id="mi-sources">Check the evidence</h2></header>
         <div className="mi-source-grid">
@@ -101,6 +118,37 @@ export function MethodPage() {
         </details>
         <p className="read mi-note">The Kobalt backtest helped shape the search. It was not a blind test.</p>
       </section>
+        </Fold>
+      </div>
     </Main>
+  );
+}
+
+function Tech() {
+  return <span className="ml-2 rounded-md bg-wash px-2 py-0.5 text-xs font-normal text-dim">Technical</span>;
+}
+
+// What was tried and dropped, on screen (canvas 10). Figures from
+// docs/DECISIONS.md (D153, rules-v1) and docs/NUMBERS.md (planner, held-out).
+const dropped = [
+  { tag: "Dropped", title: "Fine-tuning Gemini", text: "A tuned Gemini 3.5 Flash scored 87.9% against 91.1% for untuned Argon (development set): fixed 15, broke 30." },
+  { tag: "Dropped", title: "A stricter rules prompt", text: "90.9% to 91.1% on the development set: 10 fixed, 9 broken, no real gain, so the simpler prompt stayed." },
+  { tag: "Kept", title: "The 0.92 bar for moves", text: "On real later changes, every move shown at the bar was right: 8 of 8." },
+] as const;
+
+function MethodDropped() {
+  return (
+    <section id="dropped" className="mi-section" aria-labelledby="mi-dropped">
+      <header className="mi-section-title"><h2 id="mi-dropped">What we tried and dropped</h2></header>
+      <div className="mi-triple-grid">
+        {dropped.map((d) => (
+          <article key={d.title} className="mi-card">
+            <span className={d.tag === "Kept" ? "self-start rounded-full bg-ok-wash px-2.5 py-0.5 text-xs font-medium text-ok" : "self-start rounded-full bg-wash px-2.5 py-0.5 text-xs font-medium text-body"}>{d.tag}</span>
+            <h3>{d.title}</h3>
+            <p className="read mi-note">{d.text}</p>
+          </article>
+        ))}
+      </div>
+    </section>
   );
 }

@@ -4,10 +4,9 @@
 // so the Draft step shows the /review page itself, filled from the draft on
 // screen. No token exists, nothing is sent and no decision is recorded; the
 // same components render it, so it can't drift from the real page.
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import type { CaseResponse, ExportResponse, Plan } from "@/lib/api/client";
 import { DISCLAIMER, type BrokerPacket } from "@/lib/broker-review";
-import { Packet } from "./screens/broker-review-page";
 import { Button } from "./ui";
 
 // The packet the server would freeze for this draft, built from the case as
@@ -47,67 +46,49 @@ export function previewPacket(c: CaseResponse, draft: ExportResponse, plan: Plan
   };
 }
 
-export function BrokerPreview({ c, draft, plan, label }: { c: CaseResponse; draft: ExportResponse | null; plan: Plan | undefined; label: string }) {
-  const [open, setOpen] = useState(false);
-  const close = useRef<HTMLButtonElement>(null);
-  const opener = useRef<HTMLButtonElement>(null);
-  const panel = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    close.current?.focus();
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setOpen(false);
-        return;
-      }
-      if (e.key !== "Tab" || !panel.current) return;
-      // The same containment Drawer gives every other modal (#534): with
-      // aria-modal=true, Tab must not reach the page the overlay covers.
-      const f = [
-        ...panel.current.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'),
-      ];
-      if (f.length === 0) return;
-      if (!panel.current.contains(document.activeElement)) {
-        e.preventDefault();
-        f[0].focus();
-      } else if (e.shiftKey && document.activeElement === f[0]) {
-        e.preventDefault();
-        f[f.length - 1].focus();
-      } else if (!e.shiftKey && document.activeElement === f[f.length - 1]) {
-        e.preventDefault();
-        f[0].focus();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      document.body.style.overflow = overflow;
-    };
-  }, [open]);
-  useEffect(() => {
-    if (!open) opener.current?.focus({ preventScroll: true });
-  }, [open]);
+// "Preview what your broker sees" (1 Dec): the letter as a PDF in a new tab,
+// with the requester's details as filled in on screen. Made in the browser;
+// nothing is sent or recorded.
+export function BrokerPreview({ draft, letter, date, label }: { draft: ExportResponse | null; letter: string; date?: string; label: string }) {
+  const [busy, setBusy] = useState(false);
+  const [blocked, setBlocked] = useState<string | null>(null);
+  const open = async () => {
+    if (!draft) return;
+    // Open the tab inside the click, before any await, so it isn't blocked.
+    const tab = window.open("", "_blank");
+    setBusy(true);
+    try {
+      const { letterPdf } = await import("@/lib/letter-pdf");
+      const bytes = letterPdf({
+        title: `Draft ruling request · for ${label}`,
+        note: "What your broker gets to check, sign and file. A draft, not a ruling.",
+        date: /\[FILL IN: date\]/.test(letter) ? undefined : date,
+        letter,
+      });
+      const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/pdf" }));
+      if (tab) {
+        tab.location.href = url;
+        setBlocked(null);
+      } else setBlocked(url);
+      setTimeout(() => URL.revokeObjectURL(url), 10 * 60 * 1000);
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <div className="flex flex-col gap-1.5">
-      <Button ref={opener} variant="ghost" disabled={!draft} onClick={() => setOpen(true)}>
-        Preview what your broker sees
+      <Button variant="ghost" disabled={!draft || busy} onClick={open}>
+        {busy ? "Making the PDF…" : "Preview what your broker sees"}
       </Button>
-      {open && draft && (
-        <div ref={panel} role="dialog" aria-modal="true" aria-label="Preview of the broker review page" className="fixed inset-0 z-50 overflow-y-auto bg-paper">
-          <div className="sticky top-0 z-10 flex min-h-14 flex-wrap items-center gap-x-4 gap-y-1 border-b border-line bg-paper px-4 py-2 sm:px-10">
-            <span className="text-[13px] font-medium">Preview · what your broker sees</span>
-            <span className="text-xs text-dim">No link exists for this demo. Nothing here is sent or recorded.</span>
-            <Button ref={close} variant="ghost" className="ml-auto" onClick={() => setOpen(false)}>
-              Close preview
-            </Button>
-          </div>
-          <div className="mx-auto w-full max-w-[880px] px-4 pb-20 pt-8 sm:px-10">
-            <Packet p={previewPacket(c, draft, plan, label)} token="" preview onPacket={() => {}} onGone={() => {}} />
-          </div>
-        </div>
-      )}
+      <p className="text-xs text-dim">Opens the letter as a PDF in a new tab. Nothing is sent.</p>
+      {blocked ? (
+        <p role="status" className="text-xs">
+          Your browser blocked the new tab.{" "}
+          <a href={blocked} target="_blank" rel="noopener" className="text-ok underline underline-offset-2">
+            Open the PDF
+          </a>
+        </p>
+      ) : null}
     </div>
   );
 }

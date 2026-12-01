@@ -266,6 +266,36 @@ export const copy = {
   // /method, "How it's built and tested" (review follow-up).
   method: { footer: "How it's built and tested" },
 
+  // /status (#1115): the last health snapshot from /api/v1/status. No uptime
+  // figure and no promise: the SLA waits for 30 days of measured data.
+  status: {
+    footer: "Status",
+    title: "Status",
+    loading: "Checking status…",
+    retry: "Try again",
+    recheck: "Check again",
+    overall: {
+      operational: "All systems operational",
+      degraded: "Some systems are degraded",
+      unknown: "Status not known yet",
+    },
+    overallNote: {
+      operational: "The last check passed.",
+      degraded: "The last check found a problem.",
+      unknown: "The current status could not be confirmed.",
+    },
+    error: { title: "Status unavailable", note: "We could not read the status. This does not mean the service is down." },
+    componentsTitle: "Components",
+    component: {
+      operational: "Operational",
+      degraded: "Degraded",
+      unknown: "Not known yet",
+    },
+    names: { case_store: "Case storage", model: "Prediction model" } as Record<string, string>,
+    checkedAt: (when: string) => `Last checked ${when}`,
+    refreshNote: "Showing the latest available health check.",
+  },
+
   legal: {
     contact: "anasqumhiyeh@gmail.com",
     updated: "18 October 2026",
@@ -273,6 +303,12 @@ export const copy = {
     privacy: {
       title: "Privacy policy",
       intro: "This page says what UndeLabs stores when you use it, where that data goes, and how to remove it.",
+      short: [
+        "We keep the checks you make so you can come back to them.",
+        "Product facts go to Gemini on Google Cloud to make an answer.",
+        "Logs don't keep your product details, names or keys.",
+        "Delete a check and it's gone; clear cookies and a visitor's checks are hidden.",
+      ],
       sections: [
         {
           h: "Automatic privacy protection",
@@ -328,6 +364,12 @@ export const copy = {
     terms: {
       title: "Terms of service",
       intro: "These terms apply when you use UndeLabs, a tool that predicts the US country of origin CBP would likely assign to a product and searches for production moves that could change it.",
+      short: [
+        "Answers are likely results from past Customs decisions, not a ruling or legal advice.",
+        "Money figures are examples and depend on what you enter.",
+        "Use it lawfully. You keep the rights to what you enter.",
+        "It's a hackathon project, as is: it may change or stop without notice.",
+      ],
       sections: [
         {
           h: "Not a ruling or legal advice",
@@ -499,7 +541,7 @@ export const copy = {
   settings: {
     title: "Account settings",
     lead: "Manage the keys your integrations use with the UndeLabs API and MCP endpoint.",
-    signIn: "Sign in to manage your API keys. The demos stay open without signing in.",
+    signIn: "Sign in to manage your API keys. The examples stay open without signing in.",
     apiKeys: {
       menu: "Settings",
       heading: "Your API keys",

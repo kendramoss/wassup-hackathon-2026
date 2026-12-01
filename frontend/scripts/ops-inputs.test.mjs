@@ -547,7 +547,7 @@ test("an existing $2M case with typed operations: plan, PUT and scenarios all ca
   assert.equal(out.operations.horizon_years, 3);
 
   const sc = await mount(ScenariosView, F.caseJson({ step: "origin", economics: { ...base, operations: { horizon_years: 3 } }, scenarios: [{ label: "A", product, prediction: { origin_country: "Thailand" } }] }), serve);
-  await sc.btn("Edit scenarios").props.onClick();
+  await sc.btn("Edit setups").props.onClick();
   await sc.flush();
   await sc.btn("Run again").props.onClick();
   await sc.flush();

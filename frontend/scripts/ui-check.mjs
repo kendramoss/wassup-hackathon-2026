@@ -230,37 +230,13 @@ for (const scheme of ["light", "dark"]) {
         }
       }
 
-      // #534: the broker preview declares aria-modal=true, so Tab must not
-      // reach the page behind it. Check that real state, not just the base.
+      // 1 Dec: the broker preview opens the letter as a PDF in a new tab
+      // (it was an aria-modal overlay, #534).
       if (path === draftPath) {
-        await page.getByRole("button", { name: /Preview what your broker sees/i }).click();
-        const dialog = page.getByRole("dialog", { name: /Preview of the broker review page/i });
-        await dialog.waitFor();
-        await page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
-        await page.screenshot({ path: `${out}/draft-preview-modal-${vp}-${scheme}.png`, fullPage: true });
-        const { violations: modalViolations } = await new AxeBuilder({ page }).analyze();
-        for (const v of modalViolations) {
-          problems.push({ page: `${path} (modal)`, vp, scheme, axe: v.id, impact: v.impact, help: v.help, nodes: v.nodes.slice(0, 3).map((n) => n.target.join(" ")) });
-        }
-        for (let i = 0; i < 12; i++) {
-          await page.keyboard.press("Tab");
-          const active = await page.evaluate(() => {
-            const a = document.activeElement;
-            return { inside: Boolean(a?.closest?.('[role="dialog"]')), tag: a?.tagName?.toLowerCase(), text: (a?.textContent ?? "").trim().slice(0, 80) };
-          });
-          if (!active.inside) {
-            problems.push({ page: `${path} (modal)`, vp, scheme, focus: "Tab left the modal", ...active });
-            break;
-          }
-        }
-        await page.keyboard.press("Escape");
-        const restored = await page.evaluate(() => {
-          const a = document.activeElement;
-          return { tag: a?.tagName?.toLowerCase(), text: (a?.textContent ?? "").trim().slice(0, 80) };
-        });
-        if (!/Preview what your broker sees/.test(restored.text)) {
-          problems.push({ page: `${path} (modal)`, vp, scheme, focus: "Escape did not return focus to the opener", ...restored });
-        }
+        const [popup] = await Promise.all([page.waitForEvent("popup"), page.getByRole("button", { name: /Preview what your broker sees/i }).click()]);
+        await popup.waitForURL(/^blob:/, { timeout: 15000 }).catch(() => {});
+        if (!/^blob:/.test(popup.url())) problems.push({ page: `${path} (broker preview)`, vp, scheme, focus: `the PDF tab did not load (${popup.url()})` });
+        await popup.close();
       }
 
       // #539: a keyboard-opened popup must close when Tab carries focus out

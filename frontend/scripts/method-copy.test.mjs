@@ -12,8 +12,9 @@ const architecture = read("../src/components/op/method-architecture.tsx");
 
 test("Method uses a connected stage inspector and comparison cards without text dumps", () => {
   assert.doesNotMatch(markup, /<(?:ul|ol)\b/);
-  // Only two short disclosures on the page: the leakage limits and the figures' sources.
-  assert.equal((markup.match(/<details\b/g) || []).length, 2);
+  // Two short disclosures (the leakage limits and the figures' sources) and,
+  // since 1 Dec (canvas 10), three Technical folds: fields, experiments, sources.
+  assert.equal((markup.match(/<details\b/g) || []).length, 5);
   assert.match(markup, /<details class="mi-limits"><summary>What this does not show<\/summary><p[^>]*>[^<]*pretraining exposure is unknown[^<]*<\/p><\/details>/);
   assert.equal((architecture.match(/<details\b/g) || []).length, 0);
   assert.match(markup, /role="tablist"[^>]*aria-orientation="vertical"/);

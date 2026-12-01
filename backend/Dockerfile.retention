@@ -1,0 +1,13 @@
+# Image for the scheduled retention purge (#875): a Cloud Run job runs
+# /retention -apply daily (Cloud Scheduler op-retention-daily). Same build as
+# the server image; only the binary differs.
+FROM golang:1.27 AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /retention ./cmd/retention
+
+FROM gcr.io/distroless/static-debian12:nonroot
+COPY --from=build /retention /retention
+ENTRYPOINT ["/retention"]
