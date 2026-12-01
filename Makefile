@@ -2,7 +2,7 @@
 GO_DIR := backend
 STATICCHECK ?= $(shell command -v staticcheck 2>/dev/null || echo $(HOME)/go/bin/staticcheck)
 
-.PHONY: doctor demo-seed test lint fmt run smoke reproduce verify-data eval-dev eval-test eval-report eval-slice prompt-snapshot eval-summary bundle-corpus upload-corpus refresh rescore-build rescore-run
+.PHONY: doctor demo-seed test lint fmt run smoke reproduce verify-data eval-dev eval-test eval-report eval-slice prompt-snapshot eval-summary bundle-corpus upload-corpus refresh rescore-build promote-pool rescore-run
 
 test: ## unit tests, no network
 	cd $(GO_DIR) && go test ./...
@@ -176,18 +176,21 @@ refresh: ## find new CBP and Japan Customs rulings and check them (D931; network
 
 rescore-build: ## label and freeze the month's CBP re-scoring set from a refresh (D931; no model calls): make rescore-build MONTH=YYYY-MM REFRESH=YYYY-MM-DD FROZEN_AT=ISO
 	mkdir -p eval/rescore/$(MONTH)/facts
-	cd $(GO_DIR) && go run ./cmd/corpus final2-label -index ../eval/refresh/$(REFRESH)/cbp_probe.jsonl -since 2000-01-01 -existing ../eval/data/labels.jsonl,../eval/data/labels_usmca.jsonl,../eval/data/labels_final2.jsonl,../eval/data/labels_usmca_final2.jsonl -manual ../eval/rescore/$(MONTH)/manual.json -facts ../eval/rescore/$(MONTH)/facts -out ../eval/rescore/$(MONTH)/labels.jsonl
+	cd $(GO_DIR) && go run ./cmd/corpus final2-label -index ../eval/refresh/$(REFRESH)/cbp_probe.jsonl -since 2000-01-01 -existing ../eval/data/labels.jsonl,../eval/data/labels_usmca.jsonl,../eval/data/labels_final2.jsonl,../eval/data/labels_usmca_final2.jsonl -manual ../eval/rescore/$(MONTH)/manual.json -facts ../eval/rescore/$(MONTH)/facts -out ../eval/rescore/$(MONTH)/labels.jsonl -usmca-out ../eval/rescore/$(MONTH)/labels_usmca.jsonl
 	python3 -I -B eval/rescore/build_split.py . --month $(MONTH) --frozen-at $(FROZEN_AT)
+
+promote-pool: ## add frozen rulings to the production pool (#943; no model calls, no network): make promote-pool MONTH=YYYY-MM | BEFORE=YYYY-MM (every earlier frozen month) | FINAL2=1
+	python3 -I -B eval/rescore/promote_pool.py . $(if $(MONTH),--month $(MONTH)) $(if $(BEFORE),--before $(BEFORE)) $(if $(FINAL2),--final2)
 
 rescore-run: ## score production once on the month's frozen set, after its pre-registration is pushed (D931; gateway): make rescore-run MONTH=YYYY-MM
 	cd $(GO_DIR) && go run ./cmd/eval run -split monthly -confirm-final -router -tag rescore-$(MONTH) -splits ../eval/rescore/$(MONTH)/splits.json -labels data/labels.jsonl -case-labels ../eval/rescore/$(MONTH)/labels.jsonl -facts data/facts,../eval/rescore/$(MONTH)/facts
 	python3 -I -B eval/rescore/summarize.py . --month $(MONTH)
 	cd $(GO_DIR) && go run ./cmd/evaldrift record -month $(MONTH)
 
-verify-data: ## check committed eval data against eval/SHA256SUMS and the bundled corpus against it
+verify-data: ## check committed eval data against eval/SHA256SUMS; the shipped labels must start with the frozen eval labels (later rows are promotions)
 	cd eval && shasum -a 256 -c SHA256SUMS
-	cmp eval/data/labels.jsonl backend/data/labels.jsonl
-	cmp eval/data/labels_usmca.jsonl backend/data/labels_usmca.jsonl
+	head -c $$(wc -c < eval/data/labels.jsonl) backend/data/labels.jsonl | cmp - eval/data/labels.jsonl
+	head -c $$(wc -c < eval/data/labels_usmca.jsonl) backend/data/labels_usmca.jsonl | cmp - eval/data/labels_usmca.jsonl
 	@if [ -d data/corpus/facts ]; then diff -rq data/corpus/facts backend/data/facts --exclude=split_meta.jsonl --exclude=.generated_manifest.json --exclude=.bundle_manifest.json && echo "bundled facts match data/corpus/facts"; fi
 
 bundle-corpus: ## copy labels and the built facts corpus into backend/data (baked into the image); removes only bundled files whose source is gone (manifest-owned)
