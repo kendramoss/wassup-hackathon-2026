@@ -17,7 +17,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent } from "react";
-import { streamPredict, type Component, type ImportResponse, type PredictRequest, type PredictStage } from "@/lib/api/client";
+import { ApiError, streamPredict, type Component, type ImportResponse, type PredictRequest, type PredictStage } from "@/lib/api/client";
 import { predictBody } from "@/lib/product-facts-reconcile";
 import { isSigninRequired, canCreate } from "@/lib/roles";
 import { useWorkspaceRole } from "@/lib/use-role";
@@ -347,7 +347,9 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
       setProblem(
         isSigninRequired(err)
           ? "Sign in with Google to check a product. The button is at the top right."
-          : "The check did not finish. Nothing is lost. Try again in a moment.",
+          : err instanceof ApiError && err.code === "privacy_blocked"
+            ? err.message
+            : "The check did not finish. Nothing is lost. Try again in a moment.",
       );
       return;
     }

@@ -5,7 +5,7 @@
 Same rows as backend/testdata/heatgun_bom.csv (CBP ruling N328954's heat gun),
 laid out like a supplier BOM: line, part number and quantity columns (the
 importer ignores them), a document header, and the importer's real columns.
-The company and part numbers are made up; the file says so.
+The plant names and part numbers are made up; the file says so.
 """
 import csv
 import html
@@ -24,16 +24,16 @@ ROWS = [
     ("component", "HG-1001", "main housing", 1, "Thailand", "Rayong plant", "housing_moulding", CAPS_TH),
     ("component", "HG-1002", "front cover", 1, "Thailand", "Rayong plant", "housing_moulding", ""),
     ("component", "HG-2001", "heating element", 1, "Thailand", "Rayong plant", "heating_element", ""),
-    ("component", "HG-3001", "electric motor", 1, "China", "China suppliers", "motor_fan_assembly", CAPS_CN),
-    ("component", "HG-3002", "fan", 1, "China", "China suppliers", "motor_fan_assembly", ""),
-    ("component", "HG-3003", "motor support", 1, "China", "China suppliers", "motor_fan_assembly", ""),
-    ("component", "HG-4001", "printed circuit board assembly (PCBA)", 1, "China", "China suppliers", "pcba", ""),
-    ("component", "HG-5001", "switch", 1, "China", "China suppliers", "switch_cord_minor_parts", ""),
-    ("component", "HG-5002", "power cord", 1, "China", "China suppliers", "cord_knobs_covers", ""),
-    ("component", "HG-5003", "wiring", 4, "China", "China suppliers", "switch_cord_minor_parts", ""),
-    ("component", "HG-5004", "knob", 1, "China", "China suppliers", "cord_knobs_covers", ""),
-    ("component", "HG-5005", "back cover", 1, "China", "China suppliers", "cord_knobs_covers", ""),
-    ("component", "HG-5006", "support ring, heat insulator and fasteners", 1, "China", "China suppliers", "switch_cord_minor_parts", ""),
+    ("component", "HG-3001", "electric motor", 1, "China", "Ningbo plant", "motor_fan_assembly", CAPS_CN),
+    ("component", "HG-3002", "fan", 1, "China", "Ningbo plant", "motor_fan_assembly", ""),
+    ("component", "HG-3003", "motor support", 1, "China", "Ningbo plant", "motor_fan_assembly", ""),
+    ("component", "HG-4001", "printed circuit board assembly (PCBA)", 1, "China", "Ningbo plant", "pcba", ""),
+    ("component", "HG-5001", "switch", 1, "China", "Ningbo plant", "switch_cord_minor_parts", ""),
+    ("component", "HG-5002", "power cord", 1, "China", "Ningbo plant", "cord_knobs_covers", ""),
+    ("component", "HG-5003", "wiring", 4, "China", "Ningbo plant", "switch_cord_minor_parts", ""),
+    ("component", "HG-5004", "knob", 1, "China", "Ningbo plant", "cord_knobs_covers", ""),
+    ("component", "HG-5005", "back cover", 1, "China", "Ningbo plant", "cord_knobs_covers", ""),
+    ("component", "HG-5006", "support ring, heat insulator and fasteners", 1, "China", "Ningbo plant", "switch_cord_minor_parts", ""),
     ("operation", "OP-10", "press fit the fan to the motor spindle and attach the fan cover", "", "Thailand", "Rayong plant", "final_assembly", ""),
     ("operation", "OP-20", "crimp plugs to the heating element wires, add heat shrink tubing, solder wires to the switch and plug the heating element into the switch and PCBA", "", "Thailand", "Rayong plant", "final_assembly", ""),
     ("operation", "OP-30", "fasten the PCBA to the main housing, assemble the temperature knob, connect the PCBA to the motor, add the back cover and motor support", "", "Thailand", "Rayong plant", "final_assembly", ""),
@@ -41,7 +41,7 @@ ROWS = [
 ]
 TABLE = [[i + 1, r[1], r[0], r[2], r[3], r[4], r[5], r[6], r[7]] for i, r in enumerate(ROWS)]
 TITLE = "Bill of materials · 12.5-amp heat gun, two fan speeds, 1500 W"
-NOTE = "Example test file for Unde. Rows follow the facts of public CBP ruling N328954; company and part numbers are made up."
+NOTE = "Example test file for Unde. Rows follow the facts of public CBP ruling N328954; plant names and part numbers are made up."
 
 
 def write_csv():
@@ -105,7 +105,7 @@ footer {{ margin-top: 5mm; font-size: 8pt; color: #47566f; }}
 </style>
 <h1>{html.escape(TITLE)}</h1>
 <p>Northbay Tool Works (example) · Rayong plant, Thailand · Rev. C · 16 Oct 2026</p>
-<div class="meta"><div><b>Assembled in</b>Thailand</div><div><b>Plants</b>Rayong plant (TH), China suppliers (CN)</div><div><b>Family</b>motorised tools and small appliances</div></div>
+<div class="meta"><div><b>Assembled in</b>Thailand</div><div><b>Plants</b>Rayong plant (TH), Ningbo plant (CN)</div><div><b>Family</b>motorised tools and small appliances</div></div>
 <table><thead><tr>{"".join(f"<th>{h}</th>" for h in HEAD)}</tr></thead><tbody>{cells}</tbody></table>
 <footer>{html.escape(NOTE)}</footer>"""
     src = os.path.join(OUT, "_bom.html")
