@@ -3,6 +3,8 @@ package httpapi
 import (
 	"context"
 	"testing"
+
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/store"
 )
 
 // Live on undelabs.dev: a signed-in user's GET /v1/cases answered 422
@@ -42,5 +44,51 @@ func TestCaseListSurvivesARowWithoutAPrivacyView(t *testing.T) {
 	}
 	if !seen {
 		t.Errorf("the user's own case is missing: %v", out)
+	}
+}
+
+type headerGap struct {
+	*store.Memory
+	missing string
+}
+
+func (h headerGap) PrivacyHeader(ctx context.Context, id string) (store.PrivacyHeader, error) {
+	if id == h.missing {
+		return store.PrivacyHeader{}, store.ErrNotFound
+	}
+	return h.Memory.PrivacyHeader(ctx, id)
+}
+
+// Live on undelabs.dev after #1153: GET /v1/cases answered 404 "store: case
+// not found" because one listed case had no privacy header.
+func TestCaseListSurvivesARowWithoutAPrivacyHeader(t *testing.T) {
+	gap := &headerGap{}
+	hs, _, _ := teamsHarness(t, func(d *Deps) {
+		d.StrictAuth, d.CaseOwnership = true, true
+		gap.Memory = d.Cases.(*store.Memory)
+		d.Cases = gap
+		enableWorkflowPrivacy(t, d)
+	})
+	ids := []string{}
+	for i := 0; i < 2; i++ {
+		code, out := hs.doAs(t, "POST", "/v1/cases/predict", heatGunBody(t), user("zoe"))
+		if code != 201 {
+			t.Fatalf("predict: %d %v", code, out)
+		}
+		ids = append(ids, out["id"].(string))
+	}
+	gap.missing = ids[0]
+	code, out := hs.doAs(t, "GET", "/v1/cases", "", user("zoe"))
+	if code != 200 {
+		t.Fatalf("list: %d %v", code, out)
+	}
+	seen := false
+	for _, raw := range out["cases"].([]any) {
+		if row, _ := raw.(map[string]any); row["id"] == ids[1] {
+			seen = true
+		}
+	}
+	if !seen {
+		t.Errorf("the readable case is missing: %v", out)
 	}
 }
