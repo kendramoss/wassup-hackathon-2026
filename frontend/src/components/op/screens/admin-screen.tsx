@@ -1,5 +1,6 @@
 "use client";
 
+import { WorkspacePanel } from "../workspace-panel";
 import Link from "next/link";
 import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
 import { ApiError, api, errorText, type AdminOverview, type ApiKey, type KeyRole, type WorkspaceRole, type AuditEvent, type RetentionPolicy, type WorkspaceUsage, type WorkspacesMine } from "@/lib/api/client";
@@ -900,6 +901,13 @@ export function AdminScreen() {
         <p className="duo text-sm" role={gate === "error" ? "alert" : undefined}>
           {msg}
         </p>
+        {/* Not in a workspace, or not its admin: the next step is right here
+            (create one, join an invitation, or see your own role). */}
+        {(gate === "no_workspace" || gate === "not_admin") && (
+          <div className="mt-4">
+            <WorkspacePanel bare onChanged={reload} />
+          </div>
+        )}
         <div className="mt-3 flex gap-2">
           {gate === "error" && (
             <Button variant="ghost" onClick={reload}>
