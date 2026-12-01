@@ -1,0 +1,44 @@
+{
+ "source": "CBP rulings found by the refresh of 2026-12 (eval/refresh/*/cbp_probe.jsonl), labelled by go run ./cmd/corpus final2-label (regex labels, no hand reading)",
+ "frozen_at": "2026-12-01T06:49:10Z",
+ "rule": "D150 rule: substantial-transformation regime, facts naming two or more countries, a single held origin ('A | B' excluded), a facts section; no ruling from an earlier label file. Frozen before scoring; production configuration scored once (-confirm-final).",
+ "month": "2026-12",
+ "date_min": "2026-11-02",
+ "date_max": "2026-11-20",
+ "funnel": {
+  "labelled_rulings": 35,
+  "substantial_transformation": 15,
+  "multi_country": 15,
+  "with_held_origin": 14,
+  "excluded_two_or_more_countries_held": 1,
+  "without_facts_file": 0,
+  "in_split": 13
+ },
+ "label_method": {
+  "regex": 13
+ },
+ "origins": {
+  "Vietnam": 4,
+  "Cambodia": 3,
+  "China": 2,
+  "Thailand": 1,
+  "South Korea": 1,
+  "Brazil": 1,
+  "United States": 1
+ },
+ "monthly": [
+  "N366161",
+  "N366757",
+  "N366514",
+  "N366515",
+  "N366611",
+  "N366641",
+  "N366429",
+  "N366705",
+  "N366794",
+  "N366483",
+  "N366507",
+  "N366551",
+  "N366658"
+ ]
+}

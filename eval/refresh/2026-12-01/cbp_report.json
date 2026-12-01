@@ -1,0 +1,240 @@
+{
+ "date": "2026-12-01",
+ "started_utc": "2026-12-01T04:29:36Z",
+ "finished_utc": "2026-12-01T05:42:23Z",
+ "previous": {
+  "indexes": [
+   "../eval/data/final2_probe.jsonl",
+   "../eval/refresh/2026-11-27/cbp_probe.jsonl"
+  ],
+  "last_n": "N366800",
+  "last_h": "H361933",
+  "last_date": "2026-11-13"
+ },
+ "ranges": [
+  "N365301-N366800 (recheck)",
+  "H360434-H361933 (recheck)",
+  "N366801-N370800",
+  "H361934-H365933"
+ ],
+ "tried": 3767,
+ "found": 70,
+ "errors": 0,
+ "origin": 35,
+ "saved": 35,
+ "valid": 35,
+ "date_min": "2026-11-02",
+ "date_max": "2026-11-20",
+ "items": [
+  {
+   "ruling": "N366161",
+   "date": "2026-11-02",
+   "subject": "RE: The tariff classification and country of origin of a carbon dioxide sensor",
+   "valid": true
+  },
+  {
+   "ruling": "N366274",
+   "date": "2026-11-20",
+   "subject": "RE: The country of origin of Snow Crab Sriracha Cream Cheese Sauce",
+   "valid": true
+  },
+  {
+   "ruling": "N366317",
+   "date": "2026-11-19",
+   "subject": "RE: The classification, origin, marking, and eligibility under subheading 9802.00.5060 for jewelry.",
+   "valid": true
+  },
+  {
+   "ruling": "N366356",
+   "date": "2026-11-20",
+   "subject": "RE: The tariff classification and country of origin of Maropitant Citrate Injection Solution in dosage form",
+   "valid": true
+  },
+  {
+   "ruling": "N366384",
+   "date": "2026-11-18",
+   "subject": "RE: The classification, country-of-origin, and application of preferential tariff treatment under the United States-Korea Free Trade Agreement (KORUS) of spark plugs",
+   "valid": true
+  },
+  {
+   "ruling": "N366427",
+   "date": "2026-11-18",
+   "subject": "RE: The tariff classification and marking of a metal wall planter from China",
+   "valid": true
+  },
+  {
+   "ruling": "N366429",
+   "date": "2026-11-19",
+   "subject": "RE: The country of origin of an electric ceramic wax warmer",
+   "valid": true
+  },
+  {
+   "ruling": "N366432",
+   "date": "2026-11-18",
+   "subject": "RE: The tariff classification, country of origin and marking of Pressure Connecting Tubes with Two Check Valves",
+   "valid": true
+  },
+  {
+   "ruling": "N366433",
+   "date": "2026-11-18",
+   "subject": "RE: The tariff classification, country of origin and marking of Pressure Connecting tubes without Check Valve",
+   "valid": true
+  },
+  {
+   "ruling": "N366483",
+   "date": "2026-11-20",
+   "subject": "RE: The country of origin of artificial flowers in a ceramic vase.",
+   "valid": true
+  },
+  {
+   "ruling": "N366507",
+   "date": "2026-11-20",
+   "subject": "RE: The country of origin of pulse oximetry sensors",
+   "valid": true
+  },
+  {
+   "ruling": "N366514",
+   "date": "2026-11-17",
+   "subject": "RE: The country of origin of a bird feeder",
+   "valid": true
+  },
+  {
+   "ruling": "N366515",
+   "date": "2026-11-17",
+   "subject": "RE: The country of origin of an automotive air filter",
+   "valid": true
+  },
+  {
+   "ruling": "N366526",
+   "date": "2026-11-17",
+   "subject": "RE: The country of origin of copper alloy powder",
+   "valid": true
+  },
+  {
+   "ruling": "N366546",
+   "date": "2026-11-17",
+   "subject": "RE: The tariff classification and country of origin of polyurethane sheet",
+   "valid": true
+  },
+  {
+   "ruling": "N366551",
+   "date": "2026-11-20",
+   "subject": "RE: The country of origin of a glass electric ceramic wax warmer",
+   "valid": true
+  },
+  {
+   "ruling": "N366552",
+   "date": "2026-11-19",
+   "subject": "RE: The tariff classification, country of origin, and marking of a high-pressure syringe",
+   "valid": true
+  },
+  {
+   "ruling": "N366553",
+   "date": "2026-11-20",
+   "subject": "RE: The country of origin of LED light strip reels",
+   "valid": true
+  },
+  {
+   "ruling": "N366557",
+   "date": "2026-11-19",
+   "subject": "RE: The tariff classification, country of origin and marking of a high-pressure syringe set.",
+   "valid": true
+  },
+  {
+   "ruling": "N366559",
+   "date": "2026-11-18",
+   "subject": "RE: The tariff classification, country of origin and marking of a high-pressure syringe set",
+   "valid": true
+  },
+  {
+   "ruling": "N366611",
+   "date": "2026-11-17",
+   "subject": "RE: The country of origin of an automotive wiring harness",
+   "valid": true
+  },
+  {
+   "ruling": "N366641",
+   "date": "2026-11-17",
+   "subject": "RE: The country of origin of a decorative iron and glass solar lantern",
+   "valid": true
+  },
+  {
+   "ruling": "N366658",
+   "date": "2026-11-20",
+   "subject": "RE: The tariff classification and country of origin of single-use adhesive patches",
+   "valid": true
+  },
+  {
+   "ruling": "N366705",
+   "date": "2026-11-19",
+   "subject": "RE: The tariff classification and country-of-origin of two vintage Volkswagen Type 1 (T1) vans",
+   "valid": true
+  },
+  {
+   "ruling": "N366706",
+   "date": "2026-11-16",
+   "subject": "RE: The tariff classification of a costume from China and Vietnam.",
+   "valid": true
+  },
+  {
+   "ruling": "N366709",
+   "date": "2026-11-16",
+   "subject": "RE: The tariff classification of a costume from China and Vietnam.",
+   "valid": true
+  },
+  {
+   "ruling": "N366712",
+   "date": "2026-11-16",
+   "subject": "RE: The tariff classification of a costume from China and Vietnam.",
+   "valid": true
+  },
+  {
+   "ruling": "N366715",
+   "date": "2026-11-17",
+   "subject": "RE: The tariff classification of a costume from China and Vietnam.",
+   "valid": true
+  },
+  {
+   "ruling": "N366734",
+   "date": "2026-11-19",
+   "subject": "RE: The tariff classification of a costume from China and Vietnam.",
+   "valid": true
+  },
+  {
+   "ruling": "N366757",
+   "date": "2026-11-16",
+   "subject": "RE: The country of origin of metal furniture",
+   "valid": true
+  },
+  {
+   "ruling": "N366779",
+   "date": "2026-11-20",
+   "subject": "RE: The tariff classification of a costume from China and Vietnam.",
+   "valid": true
+  },
+  {
+   "ruling": "N366794",
+   "date": "2026-11-19",
+   "subject": "RE: The tariff classification and country of origin of an ice bucket and stand",
+   "valid": true
+  },
+  {
+   "ruling": "N366856",
+   "date": "2026-11-19",
+   "subject": "RE: The tariff classification, country of origin, United States-Mexico-Canada Trade Agreement (USMCA), and marking of an ottoman.",
+   "valid": true
+  },
+  {
+   "ruling": "N366896",
+   "date": "2026-11-17",
+   "subject": "RE: The tariff classification and country of origin of self-adhesive polyurethane film",
+   "valid": true
+  },
+  {
+   "ruling": "N367108",
+   "date": "2026-11-19",
+   "subject": "RE: The tariff classification and country of origin of iron decorative garden statues. Correction to Ruling Number N364814",
+   "valid": true
+  }
+ ]
+}
