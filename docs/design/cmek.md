@@ -36,3 +36,9 @@ Firestore CMEK is the primary control: revoking the key makes the whole database
 ## Not covered
 
 Encrypting case documents field by field in the application (Firestore CMEK covers them), per-tenant keys inside one deployment, and key rotation of already-sealed blobs (KMS rotation applies to new data keys; old blobs keep opening with their key version until it is destroyed).
+
+## Deployed (1 Dec 2026)
+
+Key ring `op-keys` (us-central1) with keys `op-cache` and `op-db` (90-day rotation). `agent-backend` has `cryptoKeyEncrypterDecrypter` on `op-cache` only; the Firestore service agent has it on `op-db`. Production runs `BLOB_ENCRYPTION=kms` with `op-cache` (set in `deploy.yml`); the startup log says `cache blobs encrypted encryption=kms`.
+
+Firestore CMEK (step 4) is blocked: creating `op-cmek` returned `RESOURCE_EXHAUSTED`. The project must first be allowlisted for CMEK databases (Google's request form, linked in the error). The production database stays `(default)` until then.

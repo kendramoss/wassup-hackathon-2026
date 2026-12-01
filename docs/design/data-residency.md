@@ -29,3 +29,9 @@ One region (the deploy workflow's `REGION`, `us-central1`): the Cloud Run servic
 ## Not covered
 
 Choosing a region per workspace inside one deployment, moving existing cases between regions, the precedent corpus (public CBP and Japan Customs rulings, bundled in the image, not customer data), and where a model provider processes a request.
+
+## Deployed (1 Dec 2026)
+
+Database `op-eu` (`eur3`, TTL on `rate_limits.expires_at`); services `backend-eu` (private) and `frontend-eu` (public) in `europe-west1`; service accounts `op-eu-backend` (`datastore.user` conditioned to `op-eu`) and `op-eu-frontend`; secrets `op-eu-*` replicated in `europe-west1` only; key ring `op-keys-eu` (`europe-west1`) with key `op-cache`; log bucket `op-eu-logs` (`europe-west1`, 30 days), sink `op-eu-logs-sink` and exclusion `exclude-eu-services` on `_Default`. Model calls: Gemini is not served in `europe-west1`/`europe-west4`, but is on the Vertex EU multi-region, so `backend-eu` runs with `GOOGLE_CLOUD_LOCATION=eu`, `FALLBACK_ENGINE_LOCATION=eu` and `GOOGLE_VERTEX_BASE_URL=https://aiplatform.eu.rep.googleapis.com/` (read by the genai SDK; no code change). `deploy.yml` job `satellites` keeps both services current.
+
+Limits: `DAILY_SPEND_CAP_USD=5`, `max-instances 1` on both services, production's rate limits (stored in `op-eu`). Checked: a case predicted through `frontend-eu` was stored in `op-eu` with `"data_region":"eu"`, the U.S. site answered 404 for it, EU logs landed in `op-eu-logs` and not in `_Default`. The test case and API keys were deleted and disabled. Still open: an EU host name (DNS) and sign-in on the EU origin (OAuth console).
