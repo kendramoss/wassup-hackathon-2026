@@ -974,7 +974,11 @@ func newDeps(cfg config.Config, model, engineModel llm.Model, cases store.Cases,
 			if err != nil {
 				return httpapi.Deps{}, err
 			}
-			d.ADCVDScopeFirst = sf.WithMemo(rt.NewMemo("scope-reader", 4096, 24*time.Hour).For(enforce.AudienceModel))
+			sf.WithMemo(rt.NewMemo("scope-reader", 4096, 24*time.Hour).For(enforce.AudienceModel))
+			if engineBlobs != nil {
+				sf.SetScopedStore(rt.ScopedBlobs(engineBlobs, "adcvd"))
+			}
+			d.ADCVDScopeFirst = sf
 		}
 	}
 	if infra.statusPage {

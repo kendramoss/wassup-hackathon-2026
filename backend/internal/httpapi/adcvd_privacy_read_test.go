@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/adcvd"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/blob"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential/enforce"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential/txstore"
@@ -93,7 +94,11 @@ type privacyReadEnv struct {
 	finished chan struct{}
 }
 
-func newPrivacyReadEnv(t *testing.T) *privacyReadEnv {
+func newPrivacyReadEnv(t *testing.T) *privacyReadEnv { return newPrivacyReadEnvIn(t, "") }
+
+// newPrivacyReadEnvIn is newPrivacyReadEnv with the readings also kept in dir
+// through the runtime's scoped blobs, as the server does.
+func newPrivacyReadEnvIn(t *testing.T, dir string) *privacyReadEnv {
 	t.Helper()
 	e := &privacyReadEnv{
 		cs:       store.NewMemory(),
@@ -108,6 +113,9 @@ func newPrivacyReadEnv(t *testing.T) *privacyReadEnv {
 	}
 	e.memo = d.Privacy.NewMemo("scope-reader", 64, time.Hour)
 	sf.WithMemo(e.memo.For(enforce.AudienceModel))
+	if dir != "" {
+		sf.SetScopedStore(d.Privacy.ScopedBlobs(blob.Dir{Dir: dir}, "adcvd"))
+	}
 	d.ADCVD = adcvd.NewTable("test-v1", "2026-11-27", []adcvd.Order{
 		{Case: "A-570-900", Type: "AD", Country: "China", Product: "Diamond Sawblades and Parts Thereof", Status: "active", HTS: []string{"8202.39.00.00"}, ScopeText: sawScope},
 	})
@@ -608,4 +616,98 @@ func TestPrivacyPartlyReadPartIsStillBeingCheckedUntilEveryOrderIsRead(t *testin
 	if e.flightsStarted() != started || e.model.calls.Load() != 4 {
 		t.Fatal("the complete read started a flight or a call")
 	}
+}
+
+// With the scoped store a case's answers survive a restart (a new runtime,
+// memo and check over the same directory and key): the read answers at once
+// with no model call and no flight. Another tenant or case with the same part
+// text does not get them, and a deleted case's entry misses.
+func TestPrivacyScopedStoreKeepsAnswersAcrossARestartAndStaysInItsScope(t *testing.T) {
+	withCaseTimes(t, 20*time.Millisecond, 120*time.Second)
+	dir := t.TempDir()
+	e := newPrivacyReadEnvIn(t, dir)
+	c := e.newCase(t, "c1", "o1")
+	e.model.hold()()
+	adcvdCaseWait = 20 * time.Second
+	if st, _ := partOf(t, e.read(t, c, false)); st != adcvd.StatusPossible {
+		t.Fatalf("first read = %s", st)
+	}
+	e.await(t, e.finished, "the check to end")
+
+	adcvdCaseWait = 20 * time.Millisecond
+	e2 := newPrivacyReadEnvIn(t, dir)
+	release := e2.model.hold()
+	c2 := e2.newCase(t, "c1", "o1")
+	if st, _ := partOf(t, e2.read(t, c2, false)); st != adcvd.StatusPossible {
+		t.Fatalf("read after restart = %s, want the stored answer", st)
+	}
+	if n := e2.model.calls.Load(); n != 0 {
+		t.Fatalf("the restarted read made %d model calls", n)
+	}
+	if n := e2.flightsStarted(); n != 0 {
+		t.Fatalf("the restarted read started %d flights", n)
+	}
+
+	otherCase := e2.newCase(t, "c2", "o1")
+	if st, _ := partOf(t, e2.read(t, otherCase, false)); st != adcvd.StatusNotChecked {
+		t.Fatalf("another case got %s", st)
+	}
+	e2.await(t, e2.model.entered, "the other case's model call")
+	otherTenant := e2.newCase(t, "c3", "o2")
+	if st, _ := partOf(t, e2.read(t, otherTenant, false)); st != adcvd.StatusNotChecked {
+		t.Fatalf("another tenant got %s", st)
+	}
+	release()
+	e2.await(t, e2.finished, "the other checks to end")
+	e2.await(t, e2.finished, "the other checks to end")
+
+	e3 := newPrivacyReadEnvIn(t, dir)
+	e3.model.hold()
+	c3 := e3.newCase(t, "c1", "o1")
+	r := httptest.NewRequest("GET", "/v1/cases/"+c3.ID, nil)
+	r.Pattern = "GET /v1/cases/{id}"
+	r.SetPathValue("id", c3.ID)
+	next, end, err := e3.a.privacyView(r, c3.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e3.cs.Delete(context.Background(), c3.ID); err != nil {
+		t.Fatal(err)
+	}
+	res := e3.a.adcvdCaseScopeFirst(c3, next.Context())
+	end()
+	if st, _ := partOf(t, res); st != adcvd.StatusNotChecked {
+		t.Fatalf("a deleted case got %s", st)
+	}
+	if n := e3.model.calls.Load(); n != 0 {
+		t.Fatalf("a deleted case's read made %d model calls", n)
+	}
+}
+
+// After a restart a stored answer is shown while another case holds the
+// model.
+func TestPrivacyQueuedCaseShowsStoredAnswersAfterARestart(t *testing.T) {
+	withCaseTimes(t, 20*time.Millisecond, 120*time.Second)
+	dir := t.TempDir()
+	e := newPrivacyReadEnvIn(t, dir)
+	a := e.newCase(t, "ca", "tenant-a")
+	e.model.hold()()
+	adcvdCaseWait = 20 * time.Second
+	e.read(t, a, false)
+	e.await(t, e.finished, "case A's check to end")
+
+	adcvdCaseWait = 20 * time.Millisecond
+	e2 := newPrivacyReadEnvIn(t, dir)
+	release := e2.model.hold()
+	b := e2.newCase(t, "cb", "tenant-b")
+	if st, _ := partOf(t, e2.read(t, b, false)); st != adcvd.StatusNotChecked {
+		t.Fatalf("case B = %s, want pending", st)
+	}
+	e2.await(t, e2.model.entered, "case B's model call")
+	a2 := e2.newCase(t, "ca", "tenant-a")
+	if st, _ := partOf(t, e2.read(t, a2, false)); st != adcvd.StatusPossible {
+		t.Fatalf("case A under B's barrier = %s, want the stored answer", st)
+	}
+	release()
+	e2.await(t, e2.finished, "case B's check to end")
 }
