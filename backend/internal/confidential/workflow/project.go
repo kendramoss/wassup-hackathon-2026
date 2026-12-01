@@ -179,7 +179,11 @@ func projectValue(p *confidential.Projector, key string, v any) (any, error) {
 		}
 		sort.Strings(keys)
 		out := make(map[string]any, len(x))
+		typed := hasTables(x)
 		for _, k := range keys {
+			if typed && k == "facts" {
+				continue // regenerated from the projected tables below; the flattened text is never projected
+			}
 			if key == "plant_detail" && (k == "id" || k == "name") {
 				if value, ok := x[k].(string); ok && value != "" {
 					class := confidential.ClassPlantID
@@ -201,14 +205,54 @@ func projectValue(p *confidential.Projector, key string, v any) (any, error) {
 			if projected != k {
 				return nil, confidential.ErrAmbiguousEntity
 			}
-			q, e := projectValue(p, k, x[k])
+			var q any
+			var e error
+			if key == "sheet_facts" && k == "tables" {
+				q, e = projectTables(p, x[k])
+			} else {
+				q, e = projectValue(p, k, x[k])
+			}
 			if e != nil {
 				return nil, e
 			}
 			out[k] = q
 		}
+		if err := regenerateFacts(x, out); err != nil {
+			return nil, err
+		}
 		return out, nil
 	default:
 		return nil, confidential.ErrAmbiguousEntity
 	}
+}
+
+// regenerateFacts replaces the facts of a source that carries projected typed
+// tables by the text those tables render. A value without tables is untouched.
+func hasTables(x map[string]any) bool {
+	if _, ok := x["facts"].(string); !ok {
+		return false
+	}
+	sf, ok := x["sheet_facts"].(map[string]any)
+	if !ok {
+		return false
+	}
+	tables, ok := sf["tables"].([]any)
+	return ok && len(tables) > 0
+}
+
+func regenerateFacts(x, out map[string]any) error {
+	if !hasTables(x) {
+		return nil
+	}
+	sf, _ := out["sheet_facts"].(map[string]any)
+	notes := out["unreadable"]
+	if notes == nil {
+		notes = out["source_unreadable"]
+	}
+	facts, err := factsFromTables(sf["tables"], notes)
+	if err != nil {
+		return err
+	}
+	out["facts"] = facts
+	return nil
 }

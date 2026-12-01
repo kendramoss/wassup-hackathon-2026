@@ -1,0 +1,229 @@
+package confidential_test
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential"
+)
+
+func docProject(t *testing.T, rows []confidential.DocRow) ([]confidential.DocRow, []string) {
+	t.Helper()
+	e := newEnv(t)
+	grantAll(e, "t1", "c1")
+	var out []confidential.DocRow
+	var reasons []string
+	_, err := e.svc.Compile(context.Background(), alice("t1"), scope("t1", "c1", 1), confidential.PurposeCustomerWorkflow, func(p *confidential.Projector) error {
+		p.AllowFunctionalIDs("primary_metal_forming")
+		var err error
+		out, reasons, err = p.DocRows(rows)
+		return err
+	})
+	if err != nil {
+		t.Fatalf("DocRows: %v", err)
+	}
+	return out, reasons
+}
+
+func row(n int, cells ...string) confidential.DocRow {
+	return confidential.DocRow{Row: n, Cells: cells}
+}
+
+func cellsOf(rows []confidential.DocRow, i int) []string { return rows[i].Cells }
+
+func TestDocRowsPartyColumnsTokenizeAndTypedCellsKeep(t *testing.T) {
+	out, _ := docProject(t, []confidential.DocRow{
+		row(1, "Part", "Process", "Supplier", "Contact", "Country"),
+		row(2, "Rear Axle", "Casting", "Bellweather Ostrander", "Oakhurst Lindgren", "Norway"),
+	})
+	got := cellsOf(out, 1)
+	if strings.Contains(strings.Join(got, "|"), "Bellweather") || strings.Contains(strings.Join(got, "|"), "Lindgren") {
+		t.Fatalf("party cells leaked: %v", got)
+	}
+	if !strings.HasPrefix(got[2], "[COMPANY_") || !strings.HasPrefix(got[3], "[PERSON_") {
+		t.Fatalf("party cells not tokenized by their classes: %v", got)
+	}
+	if got[1] != "Casting" || got[4] != "Norway" {
+		t.Fatalf("process and country must survive: %v", got)
+	}
+}
+
+func TestDocRowsCountryRoleNeverHidesAPerson(t *testing.T) {
+	out, _ := docProject(t, []confidential.DocRow{
+		row(1, "Material", "Country"),
+		row(2, "Steel", "Norway"),
+		row(3, "Steel", "Tarquin Oddleigh at tarquin.oddleigh@relay.example.org"),
+	})
+	if strings.Contains(strings.Join(out[2].Cells, "|"), "tarquin.oddleigh") || strings.Contains(strings.Join(out[2].Cells, "|"), "Oddleigh") {
+		t.Fatalf("a person under Country survived: %v", out[2].Cells)
+	}
+	if out[1].Cells[1] != "Norway" {
+		t.Fatalf("valid country lost: %v", out[1].Cells)
+	}
+}
+
+func TestDocRowsProcessWithEmbeddedPersonIsNotPreservedWholesale(t *testing.T) {
+	out, _ := docProject(t, []confidential.DocRow{
+		row(1, "Part", "Process"),
+		row(2, "Wheel Hub", "Coating by Cordelia Featherstone"),
+	})
+	got := out[1].Cells[1]
+	if strings.Contains(got, "Cordelia") || strings.Contains(got, "Featherstone") {
+		t.Fatalf("embedded person survived in a process cell: %q", got)
+	}
+	if !strings.HasPrefix(got, "Coating") {
+		t.Fatalf("the process word should stay readable: %q", got)
+	}
+}
+
+func TestDocRowsRegisteredGroupKeptUnregisteredGoesToDetector(t *testing.T) {
+	out, _ := docProject(t, []confidential.DocRow{
+		row(1, "Process", "Country"),
+		row(2, "primary_metal_forming", "Norway"),
+		row(3, "my_private_group", "Norway"),
+	})
+	if out[1].Cells[0] != "primary_metal_forming" {
+		t.Fatalf("registered group lost: %v", out[1].Cells)
+	}
+}
+
+func TestDocRowsStickyPartyColumnSurvivesBlankRowUnknownHeaderAndNewTable(t *testing.T) {
+	out, _ := docProject(t, []confidential.DocRow{
+		row(1, "Part", "Supplier", "Country"),
+		row(2, "Housing", "Bellweather Ostrander", "Vietnam"),
+		row(3, "", "", ""),
+		row(4, "Lead time", "Ref", "Where"),
+		row(5, "Gearbox", "Oakhurst Lindgren", "China"),
+	})
+	for _, i := range []int{1, 4} {
+		if strings.Contains(strings.Join(out[i].Cells, "|"), "Ostrander") || strings.Contains(strings.Join(out[i].Cells, "|"), "Lindgren") {
+			t.Fatalf("row %d: party column lost its protection: %v", i, out[i].Cells)
+		}
+	}
+}
+
+func TestDocRowsCanonicalHeaderAfterABlankRowRelabelsAPartyColumn(t *testing.T) {
+	out, _ := docProject(t, []confidential.DocRow{
+		row(1, "Part", "Supplier", "Country"),
+		row(2, "Housing", "Bellweather Ostrander", "Vietnam"),
+		row(4, "Material", "Process", "Country"),
+		row(5, "Steel", "Casting", "Norway"),
+	})
+	if strings.Contains(strings.Join(out[1].Cells, "|"), "Ostrander") {
+		t.Fatalf("table 1 supplier leaked: %v", out[1].Cells)
+	}
+	if out[2].Kind != confidential.DocBreak {
+		t.Fatalf("the new table must be marked so the text path starts it under its own wrapper: %+v", out)
+	}
+	if out[4].Cells[1] != "Casting" || out[4].Cells[2] != "Norway" {
+		t.Fatalf("table 2 process/country were poisoned by table 1: %v", out[4].Cells)
+	}
+}
+
+// A label row with no blank row before it proves nothing: a private value can
+// equal a label word, so the party column stays protected.
+func TestDocRowsLabelRowWithoutABlankRowDoesNotReleaseAPartyColumn(t *testing.T) {
+	out, _ := docProject(t, []confidential.DocRow{
+		row(1, "Part", "Supplier", "Country"),
+		row(2, "Housing", "Bellweather Ostrander", "Vietnam"),
+		row(3, "Origin", "Group", "Qty"),
+		row(4, "Cord", "Quillfeatherbrook", "4"),
+	})
+	for _, r := range out {
+		if r.Kind == confidential.DocBreak {
+			t.Fatalf("a table boundary was invented without a blank row: %+v", out)
+		}
+	}
+	if strings.Contains(strings.Join(out[3].Cells, "|"), "Quillfeatherbrook") || strings.Contains(strings.Join(out[2].Cells, "|"), "Group") {
+		t.Fatalf("the party column was released by a label row: %v %v", out[2].Cells, out[3].Cells)
+	}
+}
+
+func TestDocRowsAmbiguousMergedPartyHeadersProtectAndReport(t *testing.T) {
+	for _, h := range []string{"Supplier & Contact Country", "Supplier / Contact (Country)", "Supplier, Contact: Country of Origin", "Supplier Contact Country", "Contact Person Country"} {
+		out, reasons := docProject(t, []confidential.DocRow{
+			row(1, "Part", h),
+			row(2, "Housing", "Bellweather Ostrander"),
+			row(3, "Gearbox", "Norway"),
+		})
+		if strings.Contains(out[1].Cells[1], "Ostrander") {
+			t.Errorf("%q: merged party cell leaked: %v", h, out[1].Cells)
+		}
+		if out[2].Cells[1] != "Norway" {
+			t.Errorf("%q: a valid country in a protected column should stay: %v", h, out[2].Cells)
+		}
+		found := false
+		for _, r := range reasons {
+			found = found || r == "ambiguous_party_region"
+		}
+		if !found {
+			t.Errorf("%q: the ambiguity must be reported, got %v", h, reasons)
+		}
+	}
+}
+
+func TestDocRowsKnownPrivateInventoryWinsOverTypedPreservation(t *testing.T) {
+	e := newEnv(t)
+	grantAll(e, "t1", "c1")
+	var out []confidential.DocRow
+	_, err := e.svc.Compile(context.Background(), alice("t1"), scope("t1", "c1", 1), confidential.PurposeCustomerWorkflow, func(p *confidential.Projector) error {
+		p.Inventory().Add(confidential.ClassCompany, "Casting")
+		var err error
+		out, _, err = p.DocRows([]confidential.DocRow{row(1, "Part", "Process"), row(2, "Hub", "Casting Works")})
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out[1].Cells[1], "Casting") {
+		t.Fatalf("a private inventory match must win: %v", out[1].Cells)
+	}
+}
+
+func TestDocRowsForgedStructureIsRefused(t *testing.T) {
+	e := newEnv(t)
+	for name, rows := range map[string][]confidential.DocRow{
+		"kind":    {{Kind: "evil", Text: "x"}},
+		"columns": {{Kind: confidential.DocColumns, Text: "A | not a column"}},
+		"merge":   {{Kind: confidential.DocMerge, Text: "A1:ZZZZ9"}},
+	} {
+		grantAll(e, "t1", "c-"+name)
+		_, err := e.svc.Compile(context.Background(), alice("t1"), scope("t1", "c-"+name, 1), confidential.PurposeCustomerWorkflow, func(p *confidential.Projector) error {
+			_, _, err := p.DocRows(rows)
+			return err
+		})
+		if err == nil {
+			t.Errorf("%s: forged structure was accepted", name)
+		}
+	}
+}
+
+func TestDocRowsTokenInNewContextIsRefusedNotTrusted(t *testing.T) {
+	e := newEnv(t)
+	grantAll(e, "t1", "c1")
+	_, err := e.svc.Compile(context.Background(), alice("t1"), scope("t1", "c1", 1), confidential.PurposeCustomerWorkflow, func(p *confidential.Projector) error {
+		_, _, err := p.DocRows([]confidential.DocRow{row(1, "Part", "Supplier"), row(2, "Hub", "[COMPANY_aaaaaaaaaaaaaaaaaaaaaaaaaa]")})
+		return err
+	})
+	if err == nil {
+		t.Fatal("a token this context did not mint must be refused")
+	}
+}
+
+func TestDocRowsTextRowsAndTitlesGoThroughTheDetector(t *testing.T) {
+	out, _ := docProject(t, []confidential.DocRow{
+		{Kind: confidential.DocTitle, Text: "Costs for Quillmoor Industries Ltd. contact tarquin.oddleigh@relay.example.org"},
+		{Row: 3, Kind: confidential.DocText, Text: "Origin Vietnam; ask tarquin.oddleigh@relay.example.org"},
+	})
+	for _, r := range out {
+		if strings.Contains(r.Text, "tarquin.oddleigh") {
+			t.Fatalf("title/text row leaked an email: %q", r.Text)
+		}
+	}
+	if !strings.Contains(out[1].Text, "Vietnam") {
+		t.Fatalf("country in a text row lost: %q", out[1].Text)
+	}
+}
+
+var _ = context.Background

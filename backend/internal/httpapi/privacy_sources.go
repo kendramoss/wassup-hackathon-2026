@@ -19,6 +19,17 @@ import (
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/planner"
 )
 
+// reservedSourceKeys are written only by the server from parsed bytes or from
+// the stored source. A client value under any of these names is discarded at
+// every entry, so table facts are always rebuilt from authenticated bytes.
+var reservedSourceKeys = []string{"sheet_facts", "tables", "unreadable", "source_unreadable", "source_facts", "source_facts_status", "source_facts_cut"}
+
+func stripReservedSourceKeys(m map[string]any) {
+	for _, k := range reservedSourceKeys {
+		delete(m, k)
+	}
+}
+
 func sourceMediaFacts(prepared media.Prepared) string {
 	var text strings.Builder
 	text.WriteString(prepared.Text)
@@ -97,7 +108,14 @@ func (a *api) uploadSource(w http.ResponseWriter, r *http.Request) {
 		if _, known := a.d.Templates[hint]; hint != "" && known {
 			value["family_hint"] = hint
 		}
-		if sf := extract.ReadSheetFacts(r.Context(), files); sf != nil {
+		sf := extract.ReadSheetFacts(r.Context(), files)
+		if tables, _ := extract.BuildTables(r.Context(), files, prepared); len(tables) > 0 {
+			if sf == nil {
+				sf = &extract.SheetFacts{Sheets: []extract.SheetRead{}}
+			}
+			sf.Tables = tables
+		}
+		if sf != nil {
 			value["sheet_facts"] = sf
 		}
 	} else {
@@ -105,6 +123,7 @@ func (a *api) uploadSource(w http.ResponseWriter, r *http.Request) {
 			a.fail(w, r, err)
 			return
 		}
+		stripReservedSourceKeys(value)
 		facts, _ := value["facts"].(string)
 		if strings.TrimSpace(facts) == "" && value["product"] == nil {
 			writeError(w, 400, "invalid_input", "facts or a product are required", nil)
@@ -209,8 +228,7 @@ func (a *api) sourceBody(r *http.Request, body any, ctx context.Context, p confi
 	}
 	// The document's facts and their status are decided here from the stored
 	// source; whatever a client sends under these names is discarded.
-	delete(m, "source_facts")
-	delete(m, "source_facts_status")
+	stripReservedSourceKeys(m)
 	sourceID, _ := m["source_id"].(string)
 	if sourceID == "" {
 		sourceID = r.PathValue("source")
@@ -260,6 +278,17 @@ func (a *api) sourceBody(r *http.Request, body any, ctx context.Context, p confi
 		}
 		for _, k := range []string{"sheet_facts", "family_hint"} {
 			if v, ok := stored[k]; ok {
+				if sf, isMap := v.(map[string]any); isMap && k == "sheet_facts" && m["facts"] != nil {
+					// The caller's own facts replace the document's text; the
+					// stored tables would regenerate it, so they are not carried.
+					cp := make(map[string]any, len(sf))
+					for name, field := range sf {
+						if name != "tables" {
+							cp[name] = field
+						}
+					}
+					v = cp
+				}
 				out[k] = v
 			}
 		}

@@ -31,6 +31,7 @@ const (
 	reasonContinuation = "unanchored_continuation"
 	reasonTooManyBands = "too_many_bands"
 	reasonTruncated    = "truncated"
+	reasonSkipped      = "skipped_rows"
 )
 
 // WordBox is one original OCR word.
@@ -69,6 +70,26 @@ type TableProv struct {
 	Continued  bool // bands inherited from an earlier page of the same file
 	Tol        int  // alignment tolerance in pixels used for this table
 	Reason     []string
+	// Rows is how many printed lines the page has (the highest L number of its
+	// Text). Lines holds only the structured ones: every other line of the
+	// page, a wrapped one-cell row inside the table, a row after it or one the
+	// budget cut, is plain text and must be read from Prepared.Text.
+	Rows int
+	// Partial is true when some table-like line of the page is not in Lines
+	// (reasons skipped_rows or truncated). Unanchored tables hold no Lines at
+	// all, so for them every line is uncovered.
+	Partial bool
+}
+
+// Covered reports whether printed line n (1-based, as in Text) is a structured
+// line of this table.
+func (t TableProv) Covered(n int) bool {
+	for _, l := range t.Lines {
+		if len(l) > 0 && l[0].Line == n {
+			return true
+		}
+	}
+	return false
 }
 
 func (b Band) String() string   { return fmt.Sprintf("band[%d,%d anchor=%v]", b.X0, b.X1, b.Anchor) }
@@ -95,6 +116,41 @@ func newProvBudget(bytes int) *provBudget {
 // table, otherwise exactly one TableProv. prior is the last anchored table
 // of the SAME file; geometry is never inherited from another file.
 func tablesOf(rows []row, file, page int, prior *TableProv, b *provBudget) []TableProv {
+	out := tablesOfRows(rows, file, page, prior, b)
+	for i := range out {
+		out[i].Rows = len(rows)
+		if out[i].Unanchored {
+			continue
+		}
+		covered := map[int]bool{}
+		for _, l := range out[i].Lines {
+			if len(l) > 0 {
+				covered[l[0].Line] = true
+			}
+		}
+		// Only lines from the first structured one on can be skipped table
+		// rows; a two-cell line above the header is a title or a note.
+		skipped, started := false, false
+		for r := range rows {
+			if covered[r+1] {
+				started = true
+			} else if started && len(splitCells(rows[r])) >= 2 {
+				skipped = true
+			}
+		}
+		if skipped {
+			out[i].Reason = append(out[i].Reason, reasonSkipped)
+		}
+		for _, r := range out[i].Reason {
+			if r == reasonSkipped || r == reasonTruncated {
+				out[i].Partial = true
+			}
+		}
+	}
+	return out
+}
+
+func tablesOfRows(rows []row, file, page int, prior *TableProv, b *provBudget) []TableProv {
 	ncell := make([]int, len(rows))
 	var hs []int
 	for i, r := range rows {

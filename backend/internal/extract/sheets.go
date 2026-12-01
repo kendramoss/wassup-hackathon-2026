@@ -169,6 +169,9 @@ func (x *Extractor) prepareMixed(ctx context.Context, files []File) (media.Prepa
 		for i := range out.Pages {
 			out.Pages[i].File = remap(mediaIdx, out.Pages[i].File)
 		}
+		for i := range out.Tables {
+			out.Tables[i].File = remap(mediaIdx, out.Tables[i].File)
+		}
 		for n, seg := range splitPages(mp.Text, mediaIdx) {
 			rendered[n] += seg
 		}

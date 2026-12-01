@@ -54,6 +54,25 @@ type SheetFacts struct {
 	Truncated   bool              `json:"truncated,omitempty"`
 	// CostUnclear lists the parts whose unit cost is not in a group cost.
 	CostUnclear []CostUnclear `json:"cost_unclear,omitempty"`
+	// Tables are the typed rows of the sheets and pages, built by the server
+	// from the uploaded bytes and stored projected. They are the only source
+	// of the model-facing document text once present, and they are never part
+	// of a draft or a response.
+	Tables []TableFact `json:"tables,omitempty"`
+}
+
+// TableCaution says, from the stored tables, whether some columns could not be
+// read as separate columns, so the draft can warn.
+func (sf *SheetFacts) tableCaution() bool {
+	if sf == nil {
+		return false
+	}
+	for _, t := range sf.Tables {
+		if len(t.Reason) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // ReadSheetFacts reads the spreadsheets among files, or returns nil when there
@@ -122,8 +141,15 @@ func (sf *SheetFacts) Apply(d *Draft) {
 	if sf == nil {
 		return
 	}
-	d.SheetFacts = sf
 	d.Warnings = append(d.Warnings, sf.Warnings...)
+	if sf.tableCaution() {
+		d.Warnings = append(d.Warnings, "Some table columns in the document could not be read as separate columns; check the countries, processes and quantities that were taken from it.")
+	}
+	defer func() {
+		cp := *sf
+		cp.Tables = nil
+		d.SheetFacts = &cp
+	}()
 	sources := map[string]string{}
 	if sf.HTS != "" {
 		if code, ok := duty.LiveHTS(sf.HTS); ok {

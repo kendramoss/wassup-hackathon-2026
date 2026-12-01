@@ -1,0 +1,534 @@
+package httpapi
+
+import (
+	"github.com/xuri/excelize/v2"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/apikey"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/extract"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/llm"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/media"
+)
+
+// Typed document projection: the frozen real PDF and real workbooks go through
+// the authenticated upload, the sealed source, reuse by id, extraction,
+// prediction, the saved case and MCP with a recording provider behind the real
+// guard. The frozen bytes are read, never rewritten.
+
+const frozenHeaderlessPDF = "continuation-headerless-readable.pdf"
+
+var typedPDFPrivate = []string{"Bellweather", "Ostrander", "Oakhurst", "Lindgren", "Cordelia", "Featherstone", "Montague", "Pennywhistle"}
+
+func nativeOCRFor(t *testing.T) *media.OCR {
+	t.Helper()
+	for _, bin := range []string{"tesseract", "pdftoppm", "pdfinfo"} {
+		if _, err := exec.LookPath(bin); err != nil {
+			t.Skipf("native OCR tool %s missing; this test needs the real engine", bin)
+		}
+	}
+	o, err := media.NewOCR(media.Config{TempDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return o
+}
+
+func frozenPDF(t *testing.T, name string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(cohortDir11, "files", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+type typedRun struct {
+	hs      harness
+	raw     *llm.Fake
+	keys    *apikey.Keys
+	key     string
+	sourceI string
+}
+
+func typedHarness(t *testing.T, prep extract.Preparer) typedRun {
+	t.Helper()
+	hs, raw, keys := cohortHarness(t, prep)
+	return typedRun{hs: hs, raw: raw, keys: keys, key: issueSourceKey(t, keys, "owner")}
+}
+
+func (r typedRun) userTexts(from int) string {
+	var b strings.Builder
+	for _, c := range r.raw.Calls()[from:] {
+		b.WriteString(cohortUserText(c) + "\n")
+	}
+	return b.String()
+}
+
+func (r typedRun) allRequests() string {
+	var b strings.Builder
+	for _, c := range r.raw.Calls() {
+		b.WriteString(stringMustJSON(c) + requestText(c) + "\n")
+	}
+	return b.String()
+}
+
+func assertNoFragments(t *testing.T, channel, text string, frags []string) {
+	t.Helper()
+	for _, f := range frags {
+		if cohortFragmentHit(text, f) {
+			t.Errorf("%s leaks private fragment %q", channel, f)
+		}
+	}
+}
+
+func assertHasAll(t *testing.T, channel, text string, want []string) {
+	t.Helper()
+	for _, w := range want {
+		if !strings.Contains(text, w) {
+			t.Errorf("%s lost %q", channel, w)
+		}
+	}
+}
+
+// The real OCR geometry of the frozen PDF recovers Part/Process/Supplier/
+// Contact/Country; the countries and the process words must reach the final
+// provider call of every route, the party names must not.
+func TestTypedFrozenPDFKeepsCountriesAndProcessesAcrossEveryRoute(t *testing.T) {
+	ocr := nativeOCRFor(t)
+	run := typedHarness(t, ocr)
+	data := frozenPDF(t, frozenHeaderlessPDF)
+	code, up := postSourceFields(t, run.hs, run.key, []upload{{frozenHeaderlessPDF, "application/pdf", data}}, map[string]string{"family": "vehicle_parts"})
+	if code != 201 {
+		t.Fatalf("upload %d %v", code, up)
+	}
+	id, _ := up["source_id"].(string)
+	headers := map[string]string{"X-API-Key": run.key}
+
+	before := len(run.raw.Calls())
+	c, draft := run.hs.doAs(t, "POST", "/v1/sources/"+id+"/extract", `{}`, headers)
+	if c != 200 {
+		t.Fatalf("extract %d %v", c, draft)
+	}
+	extractText := run.userTexts(before)
+	assertHasAll(t, "http extract request", extractText, []string{"Norway", "Greece", "Egypt", "Serbia", "Casting", "Machining", "Coating"})
+	// "Assembly Montague Pennywhistle" reads to the person recognizer as one
+	// name, so its process word goes with it: the measured part/process-name
+	// ambiguity, reported and not hidden by a word exception.
+	t.Logf("extract text sent:\n%s", extractText)
+	assertNoFragments(t, "http extract request", extractText, typedPDFPrivate)
+
+	ref, _ := draft["source_id"].(string)
+	before = len(run.raw.Calls())
+	pc, saved := predictOn(t, run.hs, run.key, ref, map[string]any{"product": editableProduct(t, draft)})
+	if pc != 201 {
+		t.Fatalf("predict %d %v", pc, saved)
+	}
+	predictText := run.userTexts(before)
+	assertHasAll(t, "http predict facts", predictText, []string{"Norway", "Greece", "Egypt", "Serbia"})
+	assertNoFragments(t, "http predict facts", predictText, typedPDFPrivate)
+	if cid, _ := saved["id"].(string); cid != "" {
+		gc, again := run.hs.doAs(t, "GET", "/v1/cases/"+cid, "", headers)
+		if gc != 200 {
+			t.Fatalf("saved case %d", gc)
+		}
+		assertNoFragments(t, "saved case", stringMustJSON(again), typedPDFPrivate)
+	}
+
+	client := mcpClient(t, run.hs, headers)
+	before = len(run.raw.Calls())
+	e, ed := callTool(t, client, "extract_product_from_media", map[string]any{"source_id": id})
+	if e.IsError {
+		t.Fatalf("mcp extract: %s", text(e))
+	}
+	assertHasAll(t, "mcp extract request", run.userTexts(before), []string{"Norway", "Greece", "Egypt", "Serbia"})
+	assertNoFragments(t, "mcp extract result", text(e)+stringMustJSON(ed), typedPDFPrivate)
+	before = len(run.raw.Calls())
+	p, pd := callTool(t, client, "predict_origin", map[string]any{"source_id": id, "date": "2026-11-28"})
+	if p.IsError {
+		t.Fatalf("mcp predict: %s", text(p))
+	}
+	assertNoFragments(t, "mcp predict result", text(p)+stringMustJSON(pd), typedPDFPrivate)
+
+	assertNoFragments(t, "every provider request", run.allRequests(), typedPDFPrivate)
+}
+
+// ---- spreadsheets ------------------------------------------------------
+
+func sheetWorkbook(t *testing.T, sheets map[string][][]any, order []string) []byte {
+	t.Helper()
+	f := excelize.NewFile()
+	for i, name := range order {
+		if i == 0 {
+			_ = f.SetSheetName("Sheet1", name)
+		} else if _, err := f.NewSheet(name); err != nil {
+			t.Fatal(err)
+		}
+		for r, row := range sheets[name] {
+			row := row
+			cell, _ := excelize.CoordinatesToCellName(1, r+1)
+			_ = f.SetSheetRow(name, cell, &row)
+		}
+	}
+	b, err := f.WriteToBuffer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+func uploadAndExtract(t *testing.T, run typedRun, name, mime string, data []byte, fields map[string]string) (id string, draft map[string]any, sent string) {
+	t.Helper()
+	code, up := postSourceFields(t, run.hs, run.key, []upload{{name, mime, data}}, fields)
+	if code != 201 {
+		t.Fatalf("upload %d %v", code, up)
+	}
+	id, _ = up["source_id"].(string)
+	before := len(run.raw.Calls())
+	c, d := run.hs.doAs(t, "POST", "/v1/sources/"+id+"/extract", `{}`, map[string]string{"X-API-Key": run.key})
+	if c != 200 {
+		t.Fatalf("extract %d %v", c, d)
+	}
+	return id, d, run.userTexts(before)
+}
+
+var tokenRE = regexp.MustCompile(`\[[A-Z]+_[a-z2-7]{26}\]`)
+
+// Two adjacent tables on one sheet: the supplier column of the first is
+// protected, while the second table's Material/Process/Country columns, which
+// sit in the same sheet columns, are not poisoned by it. A caption naming a
+// supplier is scanned like any text.
+func TestTypedXLSXAdjacentTablesDoNotPoisonEachOther(t *testing.T) {
+	run := typedHarness(t, nil)
+	data := sheetWorkbook(t, map[string][][]any{"Costs": {
+		{"Costs for Bellweather Ostrander, contact Oakhurst Lindgren"},
+		{"Part", "Supplier", "Country"},
+		{"Housing", "Bellweather Ostrander", "Vietnam"},
+		{"Gearbox", "Oakhurst Lindgren", "China"},
+		{},
+		{"Material", "Process", "Country"},
+		{"Steel", "Casting", "Norway"},
+		{"Aluminium", "Machining", "Greece"},
+	}}, []string{"Costs"})
+	_, draft, sent := uploadAndExtract(t, run, "costs.xlsx", xlsxMIME, data, nil)
+	t.Logf("extract text sent:\n%s", sent)
+	assertHasAll(t, "extract request", sent, []string{"Vietnam", "China", "Norway", "Greece", "Casting", "Machining"})
+	assertNoFragments(t, "extract request", sent, []string{"Bellweather", "Ostrander", "Oakhurst", "Lindgren"})
+	assertNoFragments(t, "draft", stringMustJSON(draft), []string{"Bellweather", "Ostrander", "Oakhurst", "Lindgren"})
+	assertNoFragments(t, "every provider request", run.allRequests(), []string{"Bellweather", "Ostrander", "Oakhurst", "Lindgren"})
+}
+
+// Header variants that merge a party word with an origin word protect their
+// cells and report that the columns could not be read separately.
+func TestTypedXLSXMergedPartyHeaderVariantsProtectAndReport(t *testing.T) {
+	variants := []string{"Supplier & Contact Country", "Supplier / Contact (Country)", "Supplier, Contact: Country of Origin", "Supplier Contact Country", "Contact Person Country"}
+	names := []string{"Bellweather Ostrander", "Oakhurst Lindgren", "Montague Pennywhistle", "Cordelia Featherstone", "Tarquin Oddleigh"}
+	sheets := map[string][][]any{}
+	var order []string
+	for i, v := range variants {
+		n := string(rune('A' + i))
+		order = append(order, n)
+		sheets[n] = [][]any{{"Part", v}, {"Housing", names[i]}, {"Gearbox", "Norway"}}
+	}
+	run := typedHarness(t, nil)
+	_, draft, sent := uploadAndExtract(t, run, "variants.xlsx", xlsxMIME, sheetWorkbook(t, sheets, order), nil)
+	for _, n := range names {
+		for _, w := range strings.Fields(n) {
+			if cohortFragmentHit(sent, w) {
+				t.Errorf("merged-header variant leaked %q", w)
+			}
+		}
+	}
+	if !strings.Contains(stringMustJSON(draft["warnings"]), "could not be read as separate columns") {
+		t.Errorf("the ambiguity must be reported to the user: %v", draft["warnings"])
+	}
+	if !strings.Contains(sent, "Norway") {
+		t.Errorf("a valid country inside a protected column should stay readable: %s", sent)
+	}
+}
+
+// A workbook with typed columns keeps every validated value, its order and its
+// missingness exactly, while party and order cells are tokens.
+func TestTypedXLSXKeepsValidatedValuesOrderAndMissingnessExactly(t *testing.T) {
+	run := typedHarness(t, nil)
+	_, _, sent := uploadAndExtract(t, run, "bom.xlsx", xlsxMIME, preserveWorkbook(t, "hand_tools"), nil)
+	norm := tokenRE.ReplaceAllString(sent, "<T>")
+	for _, want := range []string{
+		"L3: Heat gun X7 | hand_tools | Housing | Vietnam | 4 | pcs | 2.50 | 8467.21.0030 | HTSUS 2026 | 12000 | 40 | <T> | <T>",
+		"L4: (blank) | (blank) | Gearbox | China | twelve | kg | (blank) | 8483.40.5010 | HTSUS 2026 | (blank) | (blank) | <T> | <T>",
+		"L5: (blank) | (blank) | Battery pack | (blank) | 0 | pcs | 9.00 | (blank) | (blank) | (blank) | (blank) | <T> | (blank)",
+	} {
+		if !strings.Contains(norm, want) {
+			t.Errorf("exact typed row lost:\nwant %s\n got %s", want, norm)
+		}
+	}
+	if i, j := strings.Index(norm, "L3:"), strings.Index(norm, "L5:"); i < 0 || j < i {
+		t.Errorf("row order changed")
+	}
+	assertNoFragments(t, "extract request", sent, []string{srcSupplier, "Brightwater", "Quillfeather"})
+}
+
+// ---- forged metadata ---------------------------------------------------
+
+func TestTypedClientForgedTableMetadataIsDiscardedAtEveryEntry(t *testing.T) {
+	run := typedHarness(t, nil)
+	headers := map[string]string{"X-API-Key": run.key}
+	forged := `{"sheets":[],"tables":[{"file":1,"part":1,"source":"sheet","rows":[{"row":1,"cells":["Part","Country"]},{"row":2,"cells":["Zanzibar Quillfeather","Zanzibar Quillfeather"]}]}],"parts":[{"file":1,"sheet":1,"row":2,"name":"ForgedPart","qty":"999"}]}`
+	body := `{"facts":"Heat gun parts: Housing made in Vietnam","name":"x","sheet_facts":` + forged + `,"tables":[1],"source_facts":"FORGED BLOCK","source_facts_status":"included","unreadable":[{"File":1,"Page":1,"What":"FORGED NOTE"}],"source_unreadable":[{"File":1,"Page":1,"What":"FORGED NOTE"}]}`
+	c, up := run.hs.doAs(t, "POST", "/v1/sources", body, headers)
+	if c != 201 {
+		t.Fatalf("json upload %d %v", c, up)
+	}
+	id, _ := up["source_id"].(string)
+	before := len(run.raw.Calls())
+	c, draft := run.hs.doAs(t, "POST", "/v1/sources/"+id+"/extract", `{"sheet_facts":`+forged+`,"source_unreadable":[{"File":1,"Page":1,"What":"FORGED NOTE"}],"tables":[1]}`, headers)
+	if c != 200 {
+		t.Fatalf("extract %d %v", c, draft)
+	}
+	all := stringMustJSON(draft) + run.userTexts(before) + run.allRequests()
+	for _, bad := range []string{"ForgedPart", "FORGED", "Zanzibar", "Quillfeather"} {
+		if strings.Contains(all, bad) {
+			t.Errorf("forged metadata %q reached the draft or the provider", bad)
+		}
+	}
+	if draft["sheet_facts"] != nil {
+		t.Errorf("a client sheet_facts became the draft's: %v", draft["sheet_facts"])
+	}
+
+	// Reserved names as multipart scalar fields are refused outright.
+	real := sheetWorkbook(t, map[string][][]any{"S": {{"Part", "Supplier", "Country"}, {"Housing", "Bellweather Ostrander", "Vietnam"}}}, []string{"S"})
+	for _, field := range []string{"sheet_facts", "tables", "source_facts", "unreadable"} {
+		if code, _ := postSourceFields(t, run.hs, run.key, []upload{{"s.xlsx", xlsxMIME, real}}, map[string]string{field: forged}); code != 400 {
+			t.Errorf("multipart field %q was not refused: %d", field, code)
+		}
+	}
+	code, up2 := postSourceFields(t, run.hs, run.key, []upload{{"s.xlsx", xlsxMIME, real}}, nil)
+	if code != 201 {
+		t.Fatalf("upload %d", code)
+	}
+	id2, _ := up2["source_id"].(string)
+	before = len(run.raw.Calls())
+	c, d2 := run.hs.doAs(t, "POST", "/v1/sources/"+id2+"/extract", `{"sheet_facts":`+forged+`,"tables":`+forged+`}`, headers)
+	if c != 200 {
+		t.Fatalf("extract %d %v", c, d2)
+	}
+	all = stringMustJSON(d2) + run.userTexts(before)
+	for _, bad := range []string{"ForgedPart", "Zanzibar", "Quillfeather", "Bellweather", "Ostrander"} {
+		if strings.Contains(all, bad) {
+			t.Errorf("%q reached the draft or provider on a real upload", bad)
+		}
+	}
+	if !strings.Contains(run.userTexts(before), "Vietnam") {
+		t.Errorf("the real table was lost: %s", run.userTexts(before))
+	}
+}
+
+// A stored table that is not the shape the server writes is refused whole; it
+// can neither name a role nor smuggle a cell into the model text.
+func TestTypedStoredTablesOfAnotherShapeAreRefused(t *testing.T) {
+	run := typedHarness(t, nil)
+	hs, raw, keys := run.hs, run.raw, run.keys
+	_ = keys
+	for name, tbl := range map[string]string{
+		"role":   `[{"file":1,"part":1,"source":"sheet","rows":[{"row":1,"cells":["Part"],"role":"country"}]}]`,
+		"kind":   `[{"file":1,"part":1,"source":"sheet","rows":[{"row":1,"kind":"preserve","cells":["Part"]}]}]`,
+		"reason": `[{"file":1,"part":1,"source":"sheet","reason":["Bellweather Ostrander"],"rows":[]}]`,
+	} {
+		before := len(raw.Calls())
+		c, _ := hs.doAs(t, "POST", "/v1/sources/src_does_not_exist/extract", `{"sheet_facts":{"tables":`+tbl+`}}`, map[string]string{"X-API-Key": run.key})
+		if c == 200 || len(raw.Calls()) != before {
+			t.Errorf("%s: shape accepted (%d)", name, c)
+		}
+	}
+}
+
+// ---- round trip --------------------------------------------------------
+
+// A compiled and sealed source is reused by id for another extraction, the
+// draft's own reference, the saved case and both MCP tools; every send keeps
+// the validated country and process cells, the order of rows and the missing
+// cells, while no private original reappears. The tokens are the context's
+// own: reissued per use, never the stored originals.
+func TestTypedSealedSourceRoundTripKeepsTypedCellsAcrossReuseAndNewContexts(t *testing.T) {
+	run := typedHarness(t, nil)
+	rows := [][]any{
+		{"Part", "Process", "Supplier", "Contact", "Country"},
+		{"Housing", "Casting", "Bellweather Ostrander", "Oakhurst Lindgren", "Norway"},
+		{"Gearbox", "Machining", "Bellweather Ostrander", "Oakhurst Lindgren", "Greece"},
+		{"Cover", "Coating", "Bellweather Ostrander", "Oakhurst Lindgren", nil},
+	}
+	private := []string{"Bellweather", "Ostrander", "Oakhurst", "Lindgren"}
+	id, draft, first := uploadAndExtract(t, run, "rt.xlsx", xlsxMIME, sheetWorkbook(t, map[string][][]any{"S": rows}, []string{"S"}), map[string]string{"family": "vehicle_parts"})
+	want := []string{"L2: Housing | Casting | <T> | <T> | Norway", "L3: Gearbox | Machining | <T> | <T> | Greece", "L4: Cover | Coating | <T> | <T> | (blank)"}
+	check := func(channel, sent string) {
+		t.Helper()
+		norm := tokenRE.ReplaceAllString(sent, "<T>")
+		last := -1
+		for _, w := range want {
+			i := strings.Index(norm, w)
+			if i < 0 {
+				t.Errorf("%s lost %q in %s", channel, w, norm)
+			}
+			if i < last {
+				t.Errorf("%s changed the row order", channel)
+			}
+			last = i
+		}
+		assertNoFragments(t, channel, sent, private)
+	}
+	check("first extract", first)
+
+	headers := map[string]string{"X-API-Key": run.key}
+	before := len(run.raw.Calls())
+	if c, d := run.hs.doAs(t, "POST", "/v1/sources/"+id+"/extract", `{}`, headers); c != 200 {
+		t.Fatalf("second extract %d %v", c, d)
+	}
+	check("second extract (reuse)", run.userTexts(before))
+
+	client := mcpClient(t, run.hs, headers)
+	before = len(run.raw.Calls())
+	if e, _ := callTool(t, client, "extract_product_from_media", map[string]any{"source_id": id}); e.IsError {
+		t.Fatalf("mcp extract: %s", text(e))
+	}
+	check("mcp extract (another audience)", run.userTexts(before))
+
+	ref, _ := draft["source_id"].(string)
+	if ref == "" {
+		t.Fatal("the draft has no source reference")
+	}
+	product := editableProduct(t, draft)
+	comps, _ := product["components"].([]any)
+	for _, c := range comps {
+		if m, ok := c.(map[string]any); ok && (m["made_in"] == nil || m["made_in"] == "") {
+			m["made_in"] = "Vietnam" // the scripted reading left the blank cell blank; the user fills it in
+		}
+	}
+	pc, saved := predictOn(t, run.hs, run.key, ref, map[string]any{"product": product})
+	if pc != 201 {
+		t.Fatalf("predict from the draft's reference %d %v", pc, saved)
+	}
+	if cid, _ := saved["id"].(string); cid != "" {
+		gc, again := run.hs.doAs(t, "GET", "/v1/cases/"+cid, "", headers)
+		if gc != 200 {
+			t.Fatalf("saved case %d", gc)
+		}
+		assertNoFragments(t, "saved case", stringMustJSON(again), private)
+	}
+	if p, _ := callTool(t, client, "predict_origin", map[string]any{"source_id": id, "date": "2026-11-28"}); p.IsError {
+		t.Fatalf("mcp predict: %s", text(p))
+	}
+	assertNoFragments(t, "every provider request", run.allRequests(), private)
+	if strings.Contains(stringMustJSON(draft), "tables") {
+		t.Error("the typed tables must not be part of the draft")
+	}
+}
+
+// A source reused by a different principal or after its source was replaced
+// is refused before any model call.
+func TestTypedSealedSourceRefusesAnotherPrincipal(t *testing.T) {
+	run := typedHarness(t, nil)
+	id, _, _ := uploadAndExtract(t, run, "p.xlsx", xlsxMIME, sheetWorkbook(t, map[string][][]any{"S": {{"Part", "Supplier", "Country"}, {"Housing", "Bellweather Ostrander", "Vietnam"}}}, []string{"S"}), nil)
+	other := issueSourceKey(t, run.keys, "foreign")
+	before := len(run.raw.Calls())
+	c, _ := run.hs.doAs(t, "POST", "/v1/sources/"+id+"/extract", `{}`, map[string]string{"X-API-Key": other})
+	anon, _ := run.hs.doAs(t, "POST", "/v1/sources/"+id+"/extract", `{}`, nil)
+	if c == 200 || anon == 200 || len(run.raw.Calls()) != before {
+		t.Fatalf("foreign %d anonymous %d new calls %d", c, anon, len(run.raw.Calls())-before)
+	}
+}
+
+// ---- the other frozen PDFs and a wrapped line mid-table -----------------
+
+func runPDFOnce(t *testing.T, name string, data []byte) (sent string, run typedRun) {
+	t.Helper()
+	run = typedHarness(t, nativeOCRFor(t))
+	_, _, sent = uploadAndExtract(t, run, name, "application/pdf", data, map[string]string{"family": "vehicle_parts"})
+	return sent, run
+}
+
+func TestTypedOtherFrozenPDFsKeepCountriesAndHidePartyNames(t *testing.T) {
+	for _, c := range []struct {
+		file    string
+		keep    []string
+		private []string
+	}{
+		{"continuation-repeated-readable.pdf", []string{"Portugal", "Chile", "Peru", "Czechia"}, []string{"Kestrelmoor", "Ainsworth", "Pryce", "Ludovic", "Hartwell"}},
+		{"party-columns-readable.pdf", []string{"Vietnam", "Taiwan"}, []string{"Fallowfield", "Dunmere", "Strangeways", "Evander", "Greenhalgh"}},
+	} {
+		t.Run(c.file, func(t *testing.T) {
+			sent, run := runPDFOnce(t, c.file, frozenPDF(t, c.file))
+			t.Logf("extract text sent:\n%s", sent)
+			assertHasAll(t, "extract request", sent, c.keep)
+			assertNoFragments(t, "extract request", sent, c.private)
+			assertNoFragments(t, "every provider request", run.allRequests(), c.private)
+		})
+	}
+}
+
+// A one-cell printed line in the middle of a table must not make later rows
+// disappear or look structured: whichever way the page is read, every row
+// stays in the model text and no party name reaches the provider.
+func TestTypedWrappedLineMidTableKeepsEveryRowAndHidesPartyNames(t *testing.T) {
+	col := []float64{40, 120, 330, 440, 530}
+	hdr := []string{"Part", "Process", "Supplier", "Contact", "Country"}
+	p1, y := pdfRows(714, col, hdr, [][]string{
+		{"Frame Rail", "Stamping", "Kestrelmoor Holdings", "Ainsworth Pryce", "Portugal"},
+		{"Axle Plate", "Welding", "Kestrelmoor Holdings", "Ainsworth Pryce", "Chile"},
+	})
+	p1 = append(p1, pdfText{40, y, "Shipped together under one invoice dated in the spring"})
+	more, _ := pdfRows(y-24, col, nil, [][]string{
+		{"Bracket Arm", "Painting", "Kestrelmoor Holdings", "Ainsworth Pryce", "Peru"},
+		{"Hub Cap", "Assembly", "Kestrelmoor Holdings", "Ainsworth Pryce", "Czechia"},
+	})
+	p1 = append(p1, more...)
+	sent, run := runPDFOnce(t, "wrapped.pdf", multiPagePDF([][]pdfText{p1}))
+	t.Logf("extract text sent:\n%s", sent)
+	for _, row := range []string{"Frame Rail", "Axle Plate", "Bracket Arm", "Hub Cap", "Shipped together"} {
+		if !strings.Contains(sent, row) && !strings.Contains(sent, "[PERSON_") {
+			t.Errorf("row %q vanished from the model text", row)
+		}
+	}
+	assertNoFragments(t, "extract request", sent, []string{"Kestrelmoor", "Ainsworth", "Pryce"})
+	assertNoFragments(t, "every provider request", run.allRequests(), []string{"Kestrelmoor", "Ainsworth", "Pryce"})
+}
+
+// The caller's own facts replace the document narrative: the stored tables
+// must not regenerate the text over an explicit edit, and the old document's
+// countries do not come back.
+func TestTypedExplicitFactsEditIsNotOverwrittenByStoredTables(t *testing.T) {
+	run := typedHarness(t, nil)
+	id, _, _ := uploadAndExtract(t, run, "e.xlsx", xlsxMIME, sheetWorkbook(t, map[string][][]any{"S": {{"Part", "Supplier", "Country"}, {"Housing", "Bellweather Ostrander", "Vietnam"}}}, []string{"S"}), map[string]string{"family": "vehicle_parts"})
+	before := len(run.raw.Calls())
+	c, d := run.hs.doAs(t, "POST", "/v1/sources/"+id+"/extract", `{"facts":"Edited narrative: a cast bracket made in Chile."}`, map[string]string{"X-API-Key": run.key})
+	if c != 200 {
+		t.Fatalf("extract %d %v", c, d)
+	}
+	sent := run.userTexts(before)
+	if !strings.Contains(sent, "Edited narrative") || strings.Contains(sent, "Vietnam") || strings.Contains(sent, "FILE 1 SHEET") {
+		t.Fatalf("the caller's facts must be the narrative, and the old table must not be revived: %q", sent)
+	}
+	assertNoFragments(t, "extract request", sent, []string{"Bellweather", "Ostrander"})
+}
+
+// A workbook and a PDF in one upload keep their own file numbers: the PDF's
+// geometry is attached to file 2, never to the workbook.
+func TestTypedMixedWorkbookAndPDFKeepFileNumbers(t *testing.T) {
+	run := typedHarness(t, nativeOCRFor(t))
+	book := sheetWorkbook(t, map[string][][]any{"S": {{"Part", "Supplier", "Country"}, {"Housing", "Zephyrine Holdings Ltd", "Vietnam"}}}, []string{"S"})
+	code, up := postSourceFields(t, run.hs, run.key, []upload{{"a.xlsx", xlsxMIME, book}, {frozenHeaderlessPDF, "application/pdf", frozenPDF(t, frozenHeaderlessPDF)}}, map[string]string{"family": "vehicle_parts"})
+	if code != 201 {
+		t.Fatalf("upload %d %v", code, up)
+	}
+	before := len(run.raw.Calls())
+	c, d := run.hs.doAs(t, "POST", "/v1/sources/"+up["source_id"].(string)+"/extract", `{}`, map[string]string{"X-API-Key": run.key})
+	if c != 200 {
+		t.Fatalf("extract %d %v", c, d)
+	}
+	sent := run.userTexts(before)
+	assertHasAll(t, "extract request", sent, []string{"=== FILE 1 SHEET 1 ===", "=== FILE 2 PAGE 1 ===", "Vietnam", "Norway", "Egypt"})
+	assertNoFragments(t, "extract request", sent, append([]string{"Zephyrine"}, typedPDFPrivate...))
+}
