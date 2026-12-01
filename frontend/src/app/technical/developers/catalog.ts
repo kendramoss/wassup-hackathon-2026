@@ -54,10 +54,10 @@ export const tools = [
     next: ["predict_origin"], required: ["facts"],
   },
   {
-    name: "extract_product_from_media", group: "check", rate: "light", rest: "POST /v1/products/extract-media",
-    summary: "Turn a photo or a scanned parts list into a parts list. Nothing is saved.",
-    useWhen: "The parts list is a picture or a PDF, not text.",
-    next: ["predict_origin"], required: ["files"],
+    name: "extract_product_from_media", group: "check", rate: "light", rest: "POST /v1/sources/{source}/extract",
+    summary: "Read the minimized draft parts list of a file you uploaded in the application. Nothing new is saved.",
+    useWhen: "The parts list is a picture or a PDF. Upload it at /cases/new first and copy its source ID.",
+    next: ["predict_origin"], required: ["source_id"],
   },
   {
     name: "save_case_answers", group: "check", rate: "basic", rest: "PUT /v1/cases/{id}/family-facts",
@@ -79,7 +79,7 @@ export const tools = [
   },
   {
     name: "list_cases", group: "check", rate: "basic", rest: "GET /v1/cases",
-    summary: "List the cases you can see, with the demo cases first.",
+    summary: "List the cases your API key can see, with the demo cases first.",
     useWhen: "You need a case ID and do not have it.",
     next: ["get_case"],
   },
@@ -123,18 +123,12 @@ export const tools = [
     name: "export_ruling_request_draft", group: "broker", rate: "basic", rest: "POST /v1/cases/{id}/export",
     summary: "Write a draft request for an official origin ruling from U.S. Customs.",
     useWhen: "You want a broker or U.S. Customs to confirm the answer.",
-    next: ["create_broker_review_link"], required: ["case_id"],
-  },
-  {
-    name: "create_broker_review_link", group: "broker", rate: "basic", rest: "POST /v1/cases/{id}/reviews",
-    summary: "Make a private link a customs broker can open to review the draft, without an account.",
-    useWhen: "You have a draft and want a licensed broker to check it.",
     next: ["get_broker_review_status"], required: ["case_id"],
   },
   {
     name: "get_broker_review_status", group: "broker", rate: "basic", rest: "GET /v1/cases/{id}/reviews",
     summary: "See what the broker decided and what they wrote.",
-    useWhen: "You sent a review link and want the result.",
+    useWhen: "A broker was sent the draft and you want the result.",
     required: ["case_id"],
   },
   {

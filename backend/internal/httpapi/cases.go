@@ -28,6 +28,9 @@ import (
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/blob"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/caseagent"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/clarify"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential/enforce"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential/workflow"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/cross"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/demos"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/domain"
@@ -37,6 +40,7 @@ import (
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/export"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/llm"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/logsafe"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/media"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/metering"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/planner"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/planrule"
@@ -110,6 +114,12 @@ type RulingSource interface {
 // Deps are the API's collaborators. Router and Planner may be nil (the
 // endpoints then degrade: no scope label / 503 for plans).
 type Deps struct {
+	Privacy          *enforce.Runtime
+	PrivacyAuthority *workflow.Authority
+	// FlightKey scopes plan-search joins and idempotency replays to the
+	// caller's privacy scope. The server sets it; a nil value (unit tests of
+	// the deduplication only) disables sharing.
+	FlightKey func(ctx context.Context, key string) (string, bool)
 	Engine    Predictor
 	Router    Router
 	Planner   Planner
@@ -403,8 +413,39 @@ func (a *api) fail(w http.ResponseWriter, r *http.Request, err error) {
 // errorFor maps an error to status, code and a client-safe message, logging
 // server-side causes.
 func (a *api) errorFor(r *http.Request, err error) (int, string, string) {
+	if errors.Is(err, confidential.ErrTabularParty) {
+		return http.StatusUnprocessableEntity, "privacy_blocked", confidential.TabularPartyMessage
+	}
+	for _, blocked := range []error{confidential.ErrDenied, confidential.ErrStale, confidential.ErrNotFound, confidential.ErrDeleted, confidential.ErrLeaseExpired, confidential.ErrUnknownToken, confidential.ErrInvalidScope, confidential.ErrUntrustedPolicy, confidential.ErrInputTooLarge, confidential.ErrAmbiguousEntity, confidential.ErrDanglingRef, store.ErrPrivacySourceChanged} {
+		if errors.Is(err, blocked) {
+			return http.StatusUnprocessableEntity, "privacy_blocked", "privacy protection could not safely prepare this request"
+		}
+	}
+	for _, unavailable := range []error{confidential.ErrStoreUnavailable, confidential.ErrAuthorizerUnavailable, confidential.ErrInvalidKey} {
+		if errors.Is(err, unavailable) {
+			return http.StatusServiceUnavailable, "privacy_unavailable", "privacy protection is temporarily unavailable"
+		}
+	}
+	var prepErr *media.PrepareError
+	if errors.As(err, &prepErr) {
+		// Local preparation of an upload was refused: nothing was sent to a
+		// model. Fixed, value-free text; the cause stays out of the answer.
+		a.d.Logger.WarnContext(r.Context(), "media not prepared", "request_id", requestRef(r.Context()), "err", logsafe.Err(err))
+		return prepErr.PublicStatus(), prepErr.PublicCode(), prepErr.PublicMessage()
+	}
 	var apiErr *llm.APIError
+	var refusal interface {
+		PrivacyStatus() int
+		PublicMessage() string
+	}
 	switch {
+	case errors.As(err, &refusal):
+		// A privacy refusal: nothing was sent to a model. Fixed, value-free text.
+		a.d.Logger.ErrorContext(r.Context(), "model unavailable", "request_id", requestRef(r.Context()), "err", logsafe.Err(err))
+		if refusal.PrivacyStatus() == http.StatusUnprocessableEntity {
+			return http.StatusUnprocessableEntity, "privacy_blocked", refusal.PublicMessage()
+		}
+		return http.StatusServiceUnavailable, "privacy_unavailable", refusal.PublicMessage()
 	case errors.Is(err, domain.ErrInvalid), errors.Is(err, planner.ErrUnknownFamily):
 		return http.StatusBadRequest, "invalid_input", err.Error()
 	case errors.Is(err, apikey.ErrBadRequest), errors.Is(err, webhooks.ErrInvalid):
@@ -465,6 +506,10 @@ type predictRequest struct {
 	// ca, jp, kr, au, mx or other. Omitted: read from the text, else us.
 	Jurisdiction string             `json:"jurisdiction"`
 	Japan        *domain.JapanInput `json:"japan"`
+	// SourceFacts and its status are set only by the server from a stored
+	// source (sourceBody); a client's values are discarded before this.
+	SourceFacts       string `json:"source_facts"`
+	SourceFactsStatus string `json:"source_facts_status"`
 }
 
 func (a *api) predict(w http.ResponseWriter, r *http.Request) {
@@ -534,6 +579,30 @@ func (a *api) predictStream(w http.ResponseWriter, r *http.Request, in predictRe
 
 // createCase validates a predict request, analyses it and saves the case.
 func (a *api) createCase(r *http.Request, in predictRequest, start time.Time) (store.Case, error) {
+	if a.d.Privacy != nil && privacyStateOf(r.Context()) == nil {
+		body, err := workflow.JSONValue(in)
+		if err != nil {
+			return store.Case{}, err
+		}
+		child := r.Clone(r.Context())
+		u := *r.URL
+		u.Path = "/v1/cases/predict"
+		child.URL = &u
+		child, end, clean, err := a.beginPrivacy(child, body)
+		if err != nil {
+			return store.Case{}, err
+		}
+		defer end()
+		b, err := json.Marshal(clean)
+		if err != nil {
+			return store.Case{}, err
+		}
+		var next predictRequest
+		if err = json.Unmarshal(b, &next); err != nil {
+			return store.Case{}, err
+		}
+		return a.createCase(child, next, start)
+	}
 	sc, c, err := a.newCase(r, in)
 	if err != nil {
 		return store.Case{}, err
@@ -550,6 +619,18 @@ func (a *api) analyseAndSave(r *http.Request, sc store.Case, c domain.Case, star
 	record(r.Context(), &sc, predictionEvent("predicted", sc, start))
 	if err := a.d.Cases.Put(r.Context(), sc); err != nil {
 		return store.Case{}, err
+	}
+	if a.d.Privacy != nil {
+		if op, ok := enforce.OperationFrom(r.Context()); ok {
+			if err := a.d.PrivacyAuthority.Attach(r.Context(), op.Principal(), op.Scope()); err != nil {
+				_ = a.d.Cases.Delete(context.WithoutCancel(r.Context()), sc.ID)
+				return store.Case{}, err
+			}
+			if err := a.d.PrivacyAuthority.ValidateImportPublication(r.Context(), op.Principal(), op.Scope()); err != nil {
+				_ = a.d.Cases.Delete(context.WithoutCancel(r.Context()), sc.ID)
+				return store.Case{}, err
+			}
+		}
 	}
 	return sc, nil
 }
@@ -590,12 +671,27 @@ func (a *api) newCase(r *http.Request, in predictRequest) (store.Case, domain.Ca
 		}
 		return store.Case{}, domain.Case{}, fmt.Errorf("%w: exclude_rulings: %q is not a ruling number for this market", domain.ErrInvalid, id)
 	}
+	factsStatus := ""
+	if in.SourceFactsStatus != "" && in.Product != nil {
+		factsStatus = in.SourceFactsStatus
+		if block := strings.TrimSpace(in.SourceFacts); block != "" && (factsStatus == "included" || factsStatus == "included_partial") {
+			joined := strings.TrimRight(facts, "\n") + "\n\n" + block
+			switch {
+			case facts == "":
+				factsStatus = "omitted_unavailable"
+			case utf8.RuneCountInString(joined) > domain.MaxFactsRunes:
+				factsStatus = "omitted_too_long"
+			default:
+				facts = joined
+			}
+		}
+	}
 	// Feed facts in the format the engine was benchmarked on: corpus facts
 	// files (and rendered products) end with one newline (D20).
 	if facts != "" && !strings.HasSuffix(facts, "\n") {
 		facts += "\n"
 	}
-	c := domain.Case{ID: newCaseID(), Date: in.Date.Time, Facts: facts, Product: in.Product, Exclude: in.Exclude, Jurisdiction: &market, Japan: in.Japan}
+	c := domain.Case{ID: privacyCaseID(r), Date: in.Date.Time, Facts: facts, Product: in.Product, Exclude: in.Exclude, Jurisdiction: &market, Japan: in.Japan}
 	if err := c.Validate(); err != nil {
 		return store.Case{}, domain.Case{}, err
 	}
@@ -613,6 +709,7 @@ func (a *api) newCase(r *http.Request, in predictRequest) (store.Case, domain.Ca
 	now := time.Now().UTC()
 	sc := store.Case{ID: c.ID, Date: in.Date.Format(time.DateOnly), Facts: facts, Family: in.Family, Product: in.Product,
 		Exclude: in.Exclude, Jurisdiction: &market, Japan: in.Japan, CurrentOrigin: in.CurrentOrigin, CreatedAt: now, UpdatedAt: now, Economics: in.Economics, DisplayName: displayName,
+		SourceFactsStatus: factsStatus,
 	}
 	sc.Owner, sc.Workspace = a.principalOf(r).newCaseScope() // a signed-in user's (D68), else the credential owner
 	return sc, c, nil
@@ -827,6 +924,15 @@ func (a *api) caseFields(r *http.Request, c store.Case) map[string]any {
 }
 
 func (a *api) caseFieldsBase(r *http.Request, c store.Case) map[string]any {
+	if a.d.Privacy != nil && a.d.ADCVDScopeFirst != nil {
+		if next, end, err := a.privacyView(r, c.ID); err == nil {
+			defer end()
+			r = next
+			if state := privacyStateOf(r.Context()); state != nil && state.snapshot != nil {
+				c = *state.snapshot
+			}
+		}
+	}
 	// Everything derived (fingerprints, staleness, scenario basis) reads the
 	// case as stored; only the predictions shown carry the read-time
 	// calibrated value (D180).
@@ -837,8 +943,8 @@ func (a *api) caseFieldsBase(r *http.Request, c store.Case) map[string]any {
 		"triage": c.Triage, "router": c.Router, "plan": cal.Plan, "clarify": c.Clarify, "answers": c.Answers, "created_at": c.CreatedAt,
 		"updated_at": c.UpdatedAt, "step": c.Step(), "precedents_detail": a.precedentRefs(c.Prediction.Precedents),
 		"cited_detail": a.precedentRefs(citedRulingIDs(c.Chat)),
-		"scenarios":    a.scenarioFields(c, a.calibratedScenarios(a.currentScenarios(c))), "watch": a.watchFields(c.Watch), "economics": c.Economics, "chat": chatField(c.Chat), "history": a.historyFor(r, c),
-		"targets": targetsField(cal.Targets), "pinned": c.Pinned, "economics_priced": a.economicsPriced(c), "display_name": summaryRow(c).DisplayName,
+		"scenarios":    a.scenarioFields(c, a.calibratedScenarios(a.currentScenarios(c, r.Context()))), "watch": a.watchFields(c.Watch), "economics": c.Economics, "chat": chatField(c.Chat), "history": a.historyFor(r, c),
+		"targets": targetsField(cal.Targets), "pinned": c.Pinned, "economics_priced": a.economicsPriced(c, r.Context()), "display_name": summaryRow(c).DisplayName,
 		"can_write": a.canWrite(r, c),
 	}
 	a.marketFields(f, c)
@@ -863,6 +969,9 @@ func (a *api) caseFieldsBase(r *http.Request, c store.Case) map[string]any {
 	if src := a.factsSource(c); src != "" {
 		f["facts_source"] = src
 	}
+	if c.SourceFactsStatus != "" {
+		f["source_facts_status"] = c.SourceFactsStatus
+	}
 	// The rule check, only on a case that gives the codes it needs (D363),
 	// so every other case reads byte for byte as before.
 	if rc := a.ruleCheck(c); rc != nil {
@@ -875,7 +984,7 @@ func (a *api) caseFieldsBase(r *http.Request, c store.Case) map[string]any {
 	}
 	// Parts that may be subject to an AD or CVD order (D939), only with the
 	// check on and a part code given. Information only.
-	if ac := a.adcvdCaseCheck(c); ac != nil {
+	if ac := a.adcvdCaseCheck(c, r.Context()); ac != nil {
 		f["adcvd_check"] = ac
 	}
 	// Facts supplied to the EU or UK check (D801), only when there are some.
@@ -1438,11 +1547,11 @@ func (a *api) planEstimate(w http.ResponseWriter, r *http.Request) {
 // would use (sourced table rates filled in, D52; live MFN rates already
 // fetched, D65), for display; nil without economics. It never waits on the
 // HTS: a live rate shows once a plan, scenarios or compare call fetched it.
-func (a *api) economicsPriced(c store.Case) *planner.Economics {
+func (a *api) economicsPriced(c store.Case, contexts ...context.Context) *planner.Economics {
 	if c.Economics == nil {
 		return nil
 	}
-	e := a.priced(context.Background(), *c.Economics, c.Product, caseOrigins(c), false)
+	e := a.priced(privacyContext(contexts), *c.Economics, c.Product, caseOrigins(c), false)
 	return &e
 }
 

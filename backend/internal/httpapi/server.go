@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential/workflow"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/logsafe"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/teams"
 )
@@ -34,6 +35,13 @@ func NewHandler(logger *slog.Logger, info Info, deps ...Deps) http.Handler {
 			d.Logger = logger
 		}
 		a = &api{d: d, rulingMemo: map[string]rulingDTO{}, flights: newPlanFlights()}
+		a.flights.scope = d.FlightKey
+		a.flights.detach = a.detachPrivacy
+		if d.Privacy != nil && d.PrivacyAuthority != nil {
+			if auth, ok := d.Privacy.CallerAuthorizer().(*workflow.Authority); ok && auth == d.PrivacyAuthority {
+				d.Privacy.RegisterWorkflowBindings()
+			}
+		}
 		if d.Limits != (Limits{}) {
 			a.limiter = newLimiter(d.Limits)
 			if d.RateStore != nil {
@@ -53,6 +61,8 @@ func NewHandler(logger *slog.Logger, info Info, deps ...Deps) http.Handler {
 			}
 			a.quotaLocal = newLocalQuota()
 		}
+		mux.HandleFunc("POST /v1/sources", a.rateOnly(light, a.privacyWorkflow(a.uploadSource)))
+		mux.HandleFunc("POST /v1/sources/{source}/extract", a.limit(light, a.extractSource))
 		mux.HandleFunc("POST /v1/cases/predict", a.limit(light, a.predict))
 		mux.HandleFunc("POST /v1/cases/batch", a.limit(bulk, a.batch))
 		mux.HandleFunc("GET /v1/cases", a.cheap(a.listCases))
@@ -87,7 +97,7 @@ func NewHandler(logger *slog.Logger, info Info, deps ...Deps) http.Handler {
 		mux.HandleFunc("PUT /v1/cases/{id}/pin", a.adminOnly(a.pinCase))
 		mux.HandleFunc("POST /v1/cases/{id}/watch", a.limit(light, a.watch))
 		mux.HandleFunc("POST /v1/watch/run", a.adminOnly(a.watchAll))
-		mux.HandleFunc("GET /v1/cases/{id}", a.cheap(a.getCase))
+		mux.HandleFunc("GET /v1/cases/{id}", a.cheap(a.privacyWorkflow(a.getCase)))
 		mux.HandleFunc("DELETE /v1/cases/{id}", a.cheap(a.deleteCase))
 		mux.HandleFunc("PATCH /v1/cases/{id}", a.cheap(a.renameCase))
 		mux.HandleFunc("POST /v1/cases/{id}/plan", a.limit(heavy, a.plan))
@@ -161,7 +171,7 @@ func NewHandler(logger *slog.Logger, info Info, deps ...Deps) http.Handler {
 		mux.HandleFunc("PUT /v1/cases/{id}/family-facts", a.cheap(a.putFamilyFacts))          // answers to the family questions, no model (D810)
 		mux.HandleFunc("GET /v1/demos", a.cheap(a.listDemos))
 		mux.HandleFunc("GET /v1/jurisdictions", a.cheap(a.listJurisdictions))
-		mux.HandleFunc("GET /v1/demos/{id}", a.cheap(a.getDemo))
+		mux.HandleFunc("GET /v1/demos/{id}", a.cheap(a.privacyWorkflow(a.getDemo)))
 		if d.Teams {
 			mux.HandleFunc("POST /v1/workspaces", a.cheap(a.createWorkspace))
 			mux.HandleFunc("GET /v1/workspaces/mine", a.cheap(a.myWorkspace))
@@ -278,6 +288,9 @@ func NewHandler(logger *slog.Logger, info Info, deps ...Deps) http.Handler {
 	var h http.Handler = captureRoute(mux)
 	if a != nil && a.d.Audit != nil {
 		h = a.withAudit(mux, h)
+	}
+	if a != nil {
+		h = a.privacyCheapResponses(h)
 	}
 	if a != nil && a.d.Teams {
 		h = a.withUser(h)

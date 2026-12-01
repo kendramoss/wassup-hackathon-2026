@@ -65,6 +65,10 @@ type PartResult struct {
 	// Review lists, for a scope-first check, the orders the reader could not
 	// settle and leaned away from: not flags, a person must check them.
 	Review []Match `json:"review,omitempty"`
+	// Unread is how many listed orders a scope-first check could not read
+	// (no answer, or not in the memo). Internal: never serialized; the
+	// Reason already says it.
+	Unread int `json:"-"`
 }
 
 // Result is the screen of all parts.

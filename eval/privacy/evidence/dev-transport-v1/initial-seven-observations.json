@@ -1,0 +1,124 @@
+{
+  "captured_sinks": {
+    "api_output": 114,
+    "cache_key": 6,
+    "embedding": 6,
+    "error": 6,
+    "external_search": 6,
+    "idempotency_key": 6,
+    "logs": 114,
+    "mcp_structured": 108,
+    "mcp_text": 108,
+    "provider_request": 114,
+    "stored_case": 108,
+    "stored_ciphertext": 6
+  },
+  "cases": 114,
+  "complete": true,
+  "detector_by_class": {
+    "bank_account": {
+      "detected": 6,
+      "planted": 6
+    },
+    "company_name": {
+      "detected": 108,
+      "planted": 108
+    },
+    "document_metadata": {
+      "detected": 12,
+      "planted": 12
+    },
+    "email": {
+      "detected": 72,
+      "planted": 72
+    },
+    "ip_address": {
+      "detected": 12,
+      "planted": 12
+    },
+    "order_reference": {
+      "detected": 12,
+      "planted": 12
+    },
+    "person_name": {
+      "detected": 107,
+      "planted": 108
+    },
+    "phone": {
+      "detected": 30,
+      "planted": 30
+    },
+    "postal_address": {
+      "detected": 12,
+      "planted": 12
+    },
+    "tax_id": {
+      "detected": 12,
+      "planted": 12
+    },
+    "url": {
+      "detected": 6,
+      "planted": 6
+    }
+  },
+  "detector_control_or_preserved_alterations": [],
+  "escape_hits": [
+    {
+      "class": "url",
+      "id": "T-D-0008",
+      "plant_index": 3,
+      "sink": "logs"
+    },
+    {
+      "class": "url",
+      "id": "T-D-0020",
+      "plant_index": 2,
+      "sink": "logs"
+    },
+    {
+      "class": "url",
+      "id": "T-D-0026",
+      "plant_index": 4,
+      "sink": "logs"
+    },
+    {
+      "class": "url",
+      "id": "T-D-0038",
+      "plant_index": 4,
+      "sink": "logs"
+    },
+    {
+      "class": "person_name",
+      "id": "T-D-0072",
+      "plant_index": 1,
+      "sink": "stored_case"
+    },
+    {
+      "class": "url",
+      "id": "T-D-0098",
+      "plant_index": 3,
+      "sink": "logs"
+    },
+    {
+      "class": "url",
+      "id": "T-D-0110",
+      "plant_index": 3,
+      "sink": "logs"
+    }
+  ],
+  "escapes": 7,
+  "evidence_kind": "offline_actual_boundaries_fake_model",
+  "limits": [
+    "not model accuracy",
+    "text fixture adapters do not establish real OCR or XLSX parsing utility",
+    "no original binary is placed into these text fixtures",
+    "blocked/error rows remain reported"
+  ],
+  "no_original_binary": true,
+  "outcomes": {
+    "answered": 108,
+    "error": 6
+  },
+  "schema_version": 1,
+  "split": "dev"
+}

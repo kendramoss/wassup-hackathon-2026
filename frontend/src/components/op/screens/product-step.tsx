@@ -4,12 +4,12 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import {
+  ApiError,
   api,
   streamPredict,
   type Component,
   type Economics,
-  type ExtractMediaResponse,
-  type ImportResponse,
+  type SourceDraft,
   type Operation,
   type Plant,
   type PredictRequest,
@@ -18,6 +18,7 @@ import {
 } from "@/lib/api/client";
 import { clonedFamily } from "@/lib/clone-family";
 import { copy } from "@/lib/copy";
+import { sourceReference, withSourceReference, freshSourceDraft } from "@/lib/privacy-source";
 import { japanAgreements, japanTariffEditions, supportedJapanAgreements, validJapanHS } from "@/lib/japan-preference";
 import { rememberDemo } from "@/lib/demo-store";
 import { predictBody, productSignature, type Carried } from "@/lib/product-facts-reconcile";
@@ -31,10 +32,12 @@ import { Combobox, countryOptions, type ComboOption } from "../combobox";
 import { HtsField } from "../hts-field";
 import { PartSuggestionRow, PartsHtsBar, suggestionFor, withSuggested, type PartsSuggestions } from "../parts-hts";
 import { PrefillNote, mergeDutyPrefill, prefillMoney, type Filled } from "../money-prefill";
+import { SheetFactsPanel } from "../sheet-facts";
+import { SignInRequired } from "../sign-in";
 import { groupName } from "../plan-bits";
-import { PdfTableError, pdfToBomCsv } from "@/lib/pdf-bom";
-import { isImage, mediaBanner, routeFor, scaledSize, tooLarge } from "@/lib/media-upload";
-import { Button, Chip, Country, Panel, PanelHead, Spinner, cx } from "../ui";
+import { draftFromFiles } from "@/lib/source-upload";
+import { isImage, isSpreadsheet, mediaBanner, routeFor, scaledSize, tooLarge } from "@/lib/media-upload";
+import { Button, Panel, PanelHead, Spinner, cx } from "../ui";
 import { VIEWER_REASON, canCreate } from "@/lib/roles";
 import { useWorkspaceRole } from "@/lib/use-role";
 import { familyName, families, groupSuggestions } from "@/lib/families";
@@ -308,6 +311,11 @@ export function ProductStep() {
   const autoEcon = useRef(false);
   const [importFailed, setImportFailed] = useState(false);
   const [name, setName] = useState("");
+  // The name as it is now, for a draft that lands after the user typed.
+  const nameRef = useRef("");
+  useEffect(() => {
+    nameRef.current = name;
+  }, [name]);
   const [date, setDate] = useState(today);
   // The market (D680): sent only once the user picks one, so an untouched
   // picker lets the server read the market from the text.
@@ -355,10 +363,20 @@ export function ProductStep() {
   // Only a family the user picked goes with an upload; otherwise the file
   // or the AI check chooses it (18 Oct).
   const [familyTouched, setFamilyTouched] = useState(false);
+  // A family the user picked, cloned or had applied: not the default, and not a typed one whose check is still out.
+  const explicitFamily = familyTouched && famCheck?.state !== "busy";
   const [autoFilled, setAutoFilled] = useState<string[] | null>(null);
+  // The labelled spreadsheet facts of the current draft, for reference only.
+  const [sheetFacts, setSheetFacts] = useState<SourceDraft["sheet_facts"] | null>(null);
   const [extra, setExtra] = useState<Carried>({});
+  const [sourceRef, setSourceRef] = useState<string | undefined>();
+  const [sourceUntil, setSourceUntil] = useState<string | undefined>();
+  const [refreshingSource, setRefreshingSource] = useState(false);
+  const captureSource = (value: { source_id?: unknown; expires_at?: unknown }) => {
+    setSourceRef(sourceReference(value));
+    setSourceUntil(typeof value.expires_at === "string" ? value.expires_at : undefined);
+  };
   const [demoTitle, setDemoTitle] = useState<string | null>(null);
-  const [imported, setImported] = useState<ImportResponse | null>(null);
   const [askName, setAskName] = useState(false);
   const [drafting, setDrafting] = useState<{ since: number } | null>(null);
   const [drafted, setDrafted] = useState<string[] | null>(null);
@@ -378,6 +396,8 @@ export function ProductStep() {
       const p = d.predict;
       if (!p) return;
       setDemoTitle(d.title ?? demoId);
+      setSourceRef(sourceReference(d));
+      setSourceUntil(d.expires_at);
       setDate(p.date);
       if (p.family) {
         familyReq.current++;
@@ -425,6 +445,8 @@ export function ProductStep() {
       }
       if (c.product?.components?.length) {
         setProduct(c.product);
+        setSourceRef(sourceReference(c));
+        setSourceUntil(c.expires_at);
         setTab("parts");
         // From the rule check's links: land on the first part's HTS field,
         // the product's code or the plants once the parts table is drawn
@@ -487,6 +509,7 @@ export function ProductStep() {
     try {
       const r = await api.extract({ facts, family: family || undefined, name: name.trim() || undefined });
       if (r.product) {
+        captureSource(r);
         setProduct({ ...r.product, name: name.trim() || r.product.name });
         if (!name.trim() && r.product.name) setName(r.product.name);
         setExtra((x) => ({ ...x, facts, baseline: productSignature(r.product!) }));
@@ -501,6 +524,24 @@ export function ProductStep() {
     }
   };
 
+  const currentPrediction = (): PredictRequest => ({
+    ...withSourceReference({}, sourceRef),
+    source_expires_at: sourceUntil,
+    ...predictBody({ date, tab, name, hts: japan ? "" : hts, family: japan ? "" : family, facts, product, extra }),
+    economics: !japan && hasAnyMoney(economics) ? economics : undefined,
+    jurisdiction: marketPicked ? market : undefined,
+    japan: japan ? { agreement: japanAgreement, hs: japanHts.trim() } : undefined,
+  });
+  const refreshSource = async () => {
+    setRefreshingSource(true);
+    try {
+      const reference = await api.uploadSource(freshSourceDraft(currentPrediction()));
+      captureSource(reference);
+      setError(null);
+    } catch {
+      setError(new Error("Couldn't refresh the reference. Your edits are kept. Sign in or re-upload the original."));
+    } finally { setRefreshingSource(false); }
+  };
   const submit = async () => {
     if (noCreate || !ready) return;
     setBusy(true);
@@ -510,12 +551,7 @@ export function ProductStep() {
     // never shows there as truncated facts.
     // Facts and the demo's current origin ride along only while the parts
     // still match what they were taken from (#292).
-    const body: PredictRequest = {
-      ...predictBody({ date, tab, name, hts: japan ? "" : hts, family: japan ? "" : family, facts, product, extra }),
-      economics: !japan && hasAnyMoney(economics) ? economics : undefined,
-      jurisdiction: marketPicked ? market : undefined,
-      japan: japan ? { agreement: japanAgreement, hs: japanHts.trim() } : undefined,
-    };
+    const body = currentPrediction();
     setStages([]);
     try {
       // Streams the steps when the backend has STREAM_PREDICT on; otherwise
@@ -534,7 +570,7 @@ export function ProductStep() {
 
   // The main button says what's still missing instead of just looking off.
   // Each gap names the field to take the user to (18 Oct).
-  let gap = findGap(tab, name, date, facts, product, imported !== null, importFailed);
+  let gap = findGap(tab, name, date, facts, product, false, importFailed);
   if (japan && !japanAgreement) gap = { field: "[data-field=japan-agreement]", message: copy.japan.needAgreement };
   else if (japan && !validJapanHS(japanHts)) gap = { field: "[data-field=japan-hts]", message: copy.japan.needTariffCode };
   const missing: string | null = gap?.message ?? null;
@@ -560,6 +596,11 @@ export function ProductStep() {
     <ActionSlotProvider>
       <CaseTabs current="product" reached={1} title={name || "New check"} followUps={!japan} />
       <Main className="pb-32">
+        <div className="mb-4 flex flex-wrap items-center gap-4 text-[13px] text-dim">
+          <Link href="/privacy" className="underline underline-offset-4">Privacy on</Link>
+          {sourceRef && <button type="button" className="min-h-10 underline underline-offset-4" onClick={() => navigator.clipboard.writeText(sourceRef)}>Copy source ID for MCP</button>}
+          {sourceRef && error != null && <button type="button" className="min-h-10 underline underline-offset-4" disabled={refreshingSource || busy} onClick={refreshSource}>{refreshingSource ? "Refreshing…" : "Refresh reference · keep edits"}</button>}
+        </div>
         <div className="min-w-0 max-w-[1020px]">
           {!viaBusiness ? (
             <BusinessIntro />
@@ -773,6 +814,8 @@ export function ProductStep() {
             </div>
           )}
 
+          {sheetFacts && tab === "parts" && <SheetFactsPanel facts={sheetFacts} />}
+
           <div className="mt-5" role="tabpanel" id="step1-panel" aria-labelledby={`step1-tab-${tab}`}>
             {tab === "parts" && (
               <PartsEditor
@@ -827,24 +870,73 @@ export function ProductStep() {
             {tab === "bom" && (
               <BomImport
                 name={nameIsAuto ? "" : name}
-                family={!japan && familyTouched ? family : ""}
-                draftFamily={family}
+                family={!japan && explicitFamily ? family : ""}
+                familyHint={!japan && !explicitFamily ? family : ""}
                 onDrafted={(r) => {
-                  // An image or scan was read into a draft (nothing saved, nothing
-                  // predicted). It opens in Parts and plants with a note to check it.
+                  captureSource(r);
+                  // Contract (#346, #351): BomImport only calls this for the latest
+                  // upload. A family chosen or cloned before the pick went with the
+                  // upload and wins; one chosen since the pick wins too. Only a family
+                  // the file itself names is applied, and it ends any check running.
+                  const familyFree = familyReq.current === familyAtPick.current;
+                  const said: string[] = [];
+                  if (!japan && r.family && r.family_source === "file" && familyFree && !explicitFamily) {
+                    familyReq.current++;
+                    familyAtPick.current = familyReq.current;
+                    setFamily(r.family);
+                    setFamCheck(null);
+                    autoFamily.current = true;
+                    said.push(`Product family ${familyName(r.family)}, from your file.`);
+                  }
+                  if (!japan && r.family && r.family_source === "default") said.push(`Parts grouped as ${familyName(r.family)}, the default. Pick a product family above to change it.`);
                   setProduct(r.product);
                   const read = r.product.name;
-                  if (read) {
-                    // As for a BOM: a name the user typed stays; an empty or
-                    // filled-in name takes the one read from the document.
-                    const userTyped = !autoName.current && name.trim() !== "";
-                    const prevAuto = autoName.current;
-                    setName((n) => (!n.trim() || n === prevAuto ? read : n));
-                    if (!userTyped) {
-                      autoName.current = read;
-                      setNameIsAuto(true);
-                    }
+                  // The name as it is now: one typed while the file was read stays.
+                  const current = nameRef.current;
+                  const userTyped = current.trim() !== "" && current !== autoName.current;
+                  if (read && !userTyped) {
+                    setName(read);
+                    autoName.current = read;
+                    setNameIsAuto(true);
+                    if (r.name_source) said.push(`Product name “${read}”, ${r.name_source === "ai" ? "read by AI from your files" : "from your file"}.`);
                   }
+                  setAutoFilled(said.length ? said : null);
+                  // A file name is no product name and would land in the ruling
+                  // letter (#85): with none read or typed, ask for one.
+                  if (!read && !userTyped) {
+                    setAskName(true);
+                    setTimeout(() => document.querySelector<HTMLElement>("[data-field=name]")?.focus(), 0);
+                  }
+                  // Money and code from the file, then duty from the code (#235).
+                  // The money as it is now (reset when the file was picked).
+                  const base = econRef.current;
+                  const fromFile = r.economics ? { ...(base ?? {}), ...r.economics } : base;
+                  if (r.product.hts) {
+                    const code = r.product.hts;
+                    setHts((h) => (h.trim() ? h : code));
+                    autoHts.current = true;
+                  }
+                  if (r.economics) {
+                    setEconomics(fromFile);
+                    autoEcon.current = true;
+                  }
+                  setFilled(null);
+                  setSheetFacts(r.sheet_facts ?? null);
+                  const mine = ++lookup.current;
+                  if (!japan) void prefillMoney({ ...r.product, name: r.product.name || "Product" }, fromFile, r.economics_sources).then(({ economics: e, filled: f }) => {
+                    if (lookup.current !== mine) return; // a newer file, or the page is gone
+                    if (e && e !== fromFile) {
+                      // Rates land on the money as it is now, blank countries only.
+                      setEconomics(mergeDutyPrefill(econRef.current ?? { illustrative: true }, fromFile, e));
+                      autoEcon.current = true;
+                    }
+                    // Every file draft is source-backed (draftFromFiles). A code the
+                    // page picked, not the user, would change what the prediction
+                    // reads and so end the document's quantities, units and costs.
+                    // The suggestion stays visible and its duty stays filled; the
+                    // user enters the code to use it.
+                    setFilled(f.htsSuggested && f.hts ? { ...f, htsHeld: true } : f);
+                  });
                   setExtra((x) => ({ ...x, facts: undefined, baseline: undefined }));
                   // The banner itself says a draft is simulated; do not repeat it.
                   setDrafted((r.warnings ?? []).filter((w) => !(r.simulated && w.startsWith("Simulated draft:"))));
@@ -853,6 +945,8 @@ export function ProductStep() {
                   setTab("parts");
                 }}
                 onPicked={(guess) => {
+                  setSourceRef(undefined);
+                  setSourceUntil(undefined);
                   // A new file starts clean: what the last import filled goes,
                   // what the user typed or chose stays (18 Oct).
                   if (!name.trim() || name === autoName.current) {
@@ -870,93 +964,15 @@ export function ProductStep() {
                   if (autoHts.current) setHts("");
                   if (autoEcon.current) setEconomics(undefined);
                   autoFamily.current = autoHts.current = autoEcon.current = false;
-                  setImported(null);
                   setProduct(emptyProduct);
                   setAutoFilled(null);
                   setFilled(null);
+                  setSheetFacts(null);
                   setImportFailed(false);
                   setDrafted(null);
                   setDraftMedia(null);
                 }}
                 onFailed={() => setImportFailed(true)}
-                imported={imported}
-                onImported={(r) => {
-                  setImported(r);
-                  setProduct(r.product);
-                  // Contract (#346): BomImport only calls this for the latest
-                  // upload. The family it suggests applies only if no family
-                  // choice was made since the file was picked (#351); when it
-                  // does, it also ends any check still running.
-                  const familyFree = familyReq.current === familyAtPick.current;
-                  if (r.family && familyFree) {
-                    familyReq.current++;
-                    familyAtPick.current = familyReq.current;
-                    setFamily(r.family);
-                    setFamCheck(null);
-                  }
-                  // Name and family the file (or the AI) filled in (18 Oct).
-                  const how = (src?: string) => (src === "ai" ? "suggested by AI from the parts" : "from your file");
-                  const said: string[] = [];
-                  if (r.product.name && r.name_source) {
-                    const filledName = r.product.name;
-                    // Typed while the file was importing: the user's name stays.
-                    const userTyped = !autoName.current && name.trim() !== "";
-                    // Read now: React runs the updater later, after the ref changes below.
-                    const prevAuto = autoName.current;
-                    setName((n) => (!n.trim() || n === prevAuto ? filledName : n));
-                    if (!userTyped) {
-                      autoName.current = filledName;
-                      setNameIsAuto(true);
-                    }
-                    said.push(`Product name “${filledName}”, ${r.name_source === "file_name" ? "from the file's name" : how(r.name_source)}.`);
-                  }
-                  if (!japan && r.family && familyFree && (r.family_source === "file" || r.family_source === "ai")) {
-                    autoFamily.current = true;
-                    said.push(`Product family ${familyName(r.family)}, ${how(r.family_source)}${r.family_reason ? `: ${r.family_reason}` : "."}`);
-                  }
-                  setAutoFilled(said.length ? said : null);
-                  // Money from the file, then duty from the HTS (#235).
-                  // The money as it is now (reset when the file was picked), not
-                  // as it was when the upload started.
-                  const base = econRef.current;
-                  const fromFile = r.economics ? { ...(base ?? {}), ...r.economics } : base;
-                  if (r.product.hts) {
-                    const code = r.product.hts;
-                    setHts((h) => (h.trim() ? h : code));
-                    autoHts.current = true;
-                  }
-                  if (r.economics) {
-                    setEconomics(fromFile);
-                    autoEcon.current = true;
-                  }
-                  setFilled(null);
-                  const mine = ++lookup.current;
-                  if (!japan) void prefillMoney({ ...r.product, name: r.product.name || "Product" }, fromFile, r.economics_sources).then(({ economics: e, filled: f }) => {
-                    if (lookup.current !== mine) return; // a newer file, or the page is gone
-                    if (e && e !== fromFile) {
-                      // Rates land on the money as it is now, blank countries only.
-                      setEconomics(mergeDutyPrefill(econRef.current ?? { illustrative: true }, fromFile, e));
-                      autoEcon.current = true;
-                    }
-                    setFilled(f);
-                    if (f.htsSuggested && f.hts) {
-                      const code = f.hts;
-                      setHts((h) => h || code);
-                      autoHts.current = true;
-                    }
-                  });
-                  // The file name ("heatgun bom") is no product name and would
-                  // land in the ruling letter (#85): ask for one instead.
-                  if (!name.trim() && !autoName.current && !(r.product.name && r.name_source)) {
-                    setAskName(true);
-                    setTimeout(() => document.querySelector<HTMLElement>("[data-field=name]")?.focus(), 0);
-                  }
-                }}
-                onEdit={() => setTab("parts")}
-                onUseText={(text) => {
-                  setFacts(text.slice(0, 12000));
-                  setTab("paste");
-                }}
               />
             )}
           </div>
@@ -1028,7 +1044,7 @@ export function ProductStep() {
                   </li>
                 ))}
               </ul>
-              {autoFilled && tab === "bom" && (
+              {autoFilled && (tab === "bom" || tab === "parts") && (
                 <div role="status" className="mt-3 border border-ok bg-ok-wash px-4 py-3 text-[12.5px] leading-relaxed">
                   <p className="font-medium text-ink">Filled in from your BOM · check above and change anything</p>
                   <ul className="mt-1 text-body">
@@ -1038,7 +1054,7 @@ export function ProductStep() {
                   </ul>
                 </div>
               )}
-              {filled && tab === "bom" && <PrefillNote f={filled} onEdit={() => setMoneyOpen(true)} className="mt-3" />}
+              {filled && (tab === "bom" || tab === "parts") && <PrefillNote f={filled} onEdit={() => setMoneyOpen(true)} className="mt-3" />}
               {tab !== "paste" && product.components.length > 0 && (
                 <p className="mt-3 text-[12px] text-dim">
                   {product.components.length} components · {product.operations?.length ?? 0} operations · {product.plants?.length ?? 0} plants · {groups.length} groups to move
@@ -1646,31 +1662,23 @@ async function shrink(f: File): Promise<File> {
 function BomImport({
   name,
   family,
-  draftFamily,
-  imported,
-  onImported,
+  familyHint,
   onDrafted,
-  onEdit,
-  onUseText,
   onPicked,
   onFailed,
 }: {
   name: string;
+  // Only a family the user chose or cloned; the untouched default is "".
   family: string;
-  // The family an image or scan is read against (as for pasted text).
-  draftFamily: string;
+  // The default family: groups the draft's rows, but is never a choice.
+  familyHint: string;
   onPicked?: (nameGuess: string) => void;
   onFailed?: () => void;
-  imported: ImportResponse | null;
-  onImported: (r: ImportResponse) => void;
-  onDrafted: (r: ExtractMediaResponse) => void;
-  onEdit: () => void;
-  onUseText: (text: string) => void;
+  onDrafted: (r: SourceDraft) => void;
 }) {
   const [files, setFiles] = useState<File[]>([]);
-  const [busy, setBusy] = useState<"import" | "read" | null>(null);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const [pdfText, setPdfText] = useState<string | null>(null);
   const [drag, setDrag] = useState(false);
   const [previews, setPreviews] = useState<Preview[]>([]);
   // The blob: URLs alive now, revoked when replaced or on unmount.
@@ -1686,13 +1694,15 @@ function BomImport({
   const file = files[0] ?? null;
   // Only the latest chosen file owns the import (#346). Every upload takes the
   // next number; each await below checks it is still the newest before it
-  // touches the parent (onImported / onDrafted / onFailed) or this box (busy,
+  // touches the parent (onDrafted / onFailed) or this box (busy,
   // error, PDF text). Leaving the Import tab, a new case or navigation
   // unmounts the box, which also retires the pending upload.
   const latest = useRef(0);
+  const inflight = useRef<AbortController | null>(null);
   useEffect(
     () => () => {
       latest.current++;
+      inflight.current?.abort();
     },
     [],
   );
@@ -1703,68 +1713,41 @@ function BomImport({
       setError(new Error(routed.error));
       return;
     }
-    const f = picked[0];
     const mine = ++latest.current;
     const isLatest = () => latest.current === mine;
-    // The typed name, else the file or the AI names it; the file's name is
-    // only the last resort (18 Oct).
+    // A newer pick ends the request still running for the older one.
+    inflight.current?.abort();
+    const ctl = new AbortController();
+    inflight.current = ctl;
+    // Only a name the user typed is sent: never one made from a file's name.
     const productName = name.trim();
-    const fallbackName = f.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ");
-    const hint = routed.route === "media" ? "" : nameFromFile(f.name);
-    onPicked?.(hint);
+    onPicked?.("");
     setFiles(picked);
     urls.current.forEach((u) => URL.revokeObjectURL(u));
-    const shown = routed.route === "bom" ? [] : picked.map((x) => ({ name: x.name, url: isImage(x) ? URL.createObjectURL(x) : null }));
+    // The file names show here only, beside the picker.
+    const shown = picked.filter((x) => !isSpreadsheet(x)).map((x) => ({ name: x.name, url: isImage(x) ? URL.createObjectURL(x) : null }));
     urls.current = shown.flatMap((x) => (x.url ? [x.url] : []));
     setPreviews(shown);
-    setBusy(routed.route === "media" ? "read" : "import");
+    setBusy(true);
     setError(null);
-    setPdfText(null);
     try {
-      if (routed.route === "bom") {
-        const form = new FormData();
-        form.append("file", f);
-        if (productName) form.append("name", productName);
-        form.append("fallback_name", fallbackName);
-        if (hint) form.append("name_hint", hint);
-        if (family) form.append("family", family);
-        const r = await api.importBom(form);
-        if (isLatest()) onImported(r);
-        return;
-      }
-      if (routed.route === "pdf") {
-        // A PDF with a table is read in the browser and imported as CSV; a
-        // scan (no table) is read by the model instead.
-        try {
-          const { csv } = await pdfToBomCsv(f);
-          // A newer file was chosen while the table was read: do not send this one.
-          if (!isLatest()) return;
-          const r = await api.importCsv({ csv, name: productName || undefined, fallback_name: fallbackName, name_hint: hint || undefined, family: family || undefined });
-          if (isLatest()) onImported(r);
-          return;
-        } catch (e) {
-          if (!(e instanceof PdfTableError)) throw e;
-          if (!isLatest()) return;
-          setPdfText(e.text);
-          setBusy("read");
-        }
-      }
       const ready = await Promise.all(picked.map(shrink));
       if (!isLatest()) return;
       const big = tooLarge(ready);
       if (big) throw new Error(big);
-      const form = new FormData();
-      for (const x of ready) form.append("file", x, x.name);
-      if (productName) form.append("name", productName);
-      if (draftFamily) form.append("family", draftFamily);
-      const r = await api.extractMedia(form);
+      // Files go to the authenticated source upload, then its draft: no
+      // other importer is tried when either step fails.
+      const r = await draftFromFiles(ready, { name: productName, family, familyHint, signal: ctl.signal });
       if (isLatest()) onDrafted(r);
     } catch (e) {
       if (!isLatest()) return;
       setError(e);
       onFailed?.();
     } finally {
-      if (isLatest()) setBusy(null);
+      if (isLatest()) {
+        setBusy(false);
+        inflight.current = null;
+      }
     }
   };
 
@@ -1784,9 +1767,6 @@ function BomImport({
     const picked = Array.from(list ?? []);
     if (picked.length) void upload(picked);
   };
-
-  const p = imported?.product;
-  const groups = new Set([...(p?.components ?? []), ...(p?.operations ?? [])].map((x) => x.group).filter(Boolean));
 
   return (
     <div className="flex flex-col gap-5">
@@ -1871,17 +1851,8 @@ function BomImport({
         </label>
       </div>
       {previews.length > 0 && <MediaPreviews previews={previews} />}
-      {busy === "import" && <Spinner label="Importing…" />}
-      {busy === "read" && <Spinner label={copy.product.bomReading} />}
-      {error ? <ErrorBox error={error} /> : null}
-      {pdfText && pdfText.trim().length > 20 && (
-        <p className="duo text-[13px]">
-          No parts table found, so it was read as a scan. The PDF also has text.{" "}
-          <button type="button" className="text-ok underline underline-offset-2" onClick={() => onUseText(pdfText)}>
-            Use its text as the description
-          </button>
-        </p>
-      )}
+      {busy && <Spinner label={copy.product.bomReading} />}
+      {error ? isUnauthorised(error) ? <SignInRequired /> : <ErrorBox error={error} /> : null}
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 text-xs text-dim">
         <p>
           {copy.product.bomSamples}{" "}
@@ -1891,7 +1862,7 @@ function BomImport({
               <button
                 type="button"
                 className="inline-flex min-h-6 items-center text-ok underline underline-offset-2 disabled:text-dim"
-                disabled={busy !== null}
+                disabled={busy}
                 title={x.note}
                 onClick={() => void loadSample(x.file, x.type)}
               >
@@ -1950,36 +1921,11 @@ function BomImport({
         </table>
         <p className="duo mt-2 text-xs text-dim">{copy.product.bomColumnsNote}</p>
       </details>
-      {imported && p && (
-        <Panel>
-          <PanelHead right="Ready for the plan search">Imported</PanelHead>
-          <p className="text-sm">
-            {p.components.length} components · {p.operations?.length ?? 0} operations · {p.plants?.length ?? 0} plants · {groups.size} groups
-          </p>
-          {imported.warnings.length > 0 && (
-            <ul className="duo mt-3 flex flex-col gap-1 border-l-2 border-ask-line pl-3 text-[13px] text-ask">
-              {imported.warnings.map((w) => (
-                <li key={w}>{w}</li>
-              ))}
-            </ul>
-          )}
-          <div className="mt-4 grid gap-3 sm:grid-cols-2">
-            {(p.plants ?? []).map((pl) => (
-              <div key={pl.id} className="border border-line bg-white p-3 text-[13px]">
-                <Country name={pl.country} /> <span className="text-dim">· {pl.name || pl.id}</span>
-                <div className="mt-1 flex flex-wrap gap-1">
-                  {(pl.capabilities ?? []).map((c) => (
-                    <Chip key={c}>{c}</Chip>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
-          <button type="button" onClick={onEdit} className="mt-4 text-[13px] text-ok hover:underline">
-            Edit in Parts and plants →
-          </button>
-        </Panel>
-      )}
     </div>
   );
+}
+
+// The source upload answers 401 "unauthorized" when nobody is signed in.
+function isUnauthorised(e: unknown): boolean {
+  return e instanceof ApiError && e.status === 401;
 }

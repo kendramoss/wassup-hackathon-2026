@@ -391,7 +391,7 @@ func TestMCPMediaToolUsesTheRESTRoute(t *testing.T) {
 		return llm.Response{Text: readAnswer, FinishReason: "STOP", Usage: llm.Usage{InputTokens: 1500, OutputTokens: 200}}, nil
 	}}
 	hs := newHarnessWith(t, "substantial_transformation", func(d *Deps) {
-		d.MediaExtractor = extract.New(llm.WithLogging(fake, slog.New(suiteHandler)), "gemini-4-argon")
+		d.MediaExtractor = extract.New(llm.WithLogging(fake, slog.New(suiteHandler)), "gemini-4-argon").WithPreparer(&simulatedOCR{})
 		d.Limits = Limits{LightPerMin: 1, HeavyPerMin: 1, GlobalPerMin: 1000}
 	})
 	ip := "198.51.100.61"

@@ -78,8 +78,8 @@
       "sha256": "e6c03b51ce17dcc7d7f9cfaee8f7b26119c735958a83191b0c9f9e8e19bd1080"
     },
     "extract.media_request": {
-      "version": "extract-image-v2",
-      "sha256": "2457a391eabe1f84bd3d153c298661a47d32d52d7bea731d65bb9be34d5a4730"
+      "version": "extract-ocr-v1",
+      "sha256": "1cb99fe4ba733afe77f822ca9988e886b804587bbab67ee82b61428d2f95175c"
     },
     "extract.request": {
       "version": "extract-v3",

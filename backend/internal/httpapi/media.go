@@ -85,13 +85,28 @@ func (a *api) extractMedia(w http.ResponseWriter, r *http.Request) {
 // readMedia reads and checks the multipart body. Error messages name a file
 // by its position only, never by its name or content.
 func readMedia(w http.ResponseWriter, r *http.Request) (files []extract.File, name, family string, err error) {
+	files, name, family, _, err = readUpload(w, r, false)
+	return
+}
+
+// readSourceFiles reads the multipart body of POST /v1/sources. It takes the
+// images and PDFs readMedia takes plus CSV and .xlsx files, each recognised by
+// its bytes (extract.CheckSource) and never by a name or declared type. The
+// legacy media routes keep readMedia and still refuse spreadsheets.
+func readSourceFiles(w http.ResponseWriter, r *http.Request) ([]extract.File, string, string, string, error) {
+	return readUpload(w, r, true)
+}
+
+// readUpload also returns hint: the family_hint field of a source upload, a
+// non-binding default that groups the draft's rows and is never a choice.
+func readUpload(w http.ResponseWriter, r *http.Request, sources bool) (files []extract.File, name, family, hint string, err error) {
 	if !isMultipart(r) {
-		return nil, "", "", fmt.Errorf("%w: send multipart/form-data with one to %d \"file\" fields", errMediaType, media.MaxFiles)
+		return nil, "", "", "", fmt.Errorf("%w: send multipart/form-data with one to %d \"file\" fields", errMediaType, media.MaxFiles)
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxMediaRequest)
 	mr, err := r.MultipartReader()
 	if err != nil {
-		return nil, "", "", fmt.Errorf("%w: upload: %v", domain.ErrInvalid, err)
+		return nil, "", "", "", fmt.Errorf("%w: upload: %v", domain.ErrInvalid, err)
 	}
 	total := 0
 	tooLarge := fmt.Errorf("%w: the files are larger than %d MB together", errMediaTooLarge, media.MaxTotalBytes>>20)
@@ -103,61 +118,71 @@ func readMedia(w http.ResponseWriter, r *http.Request) (files []extract.File, na
 		if perr != nil {
 			var mbe *http.MaxBytesError
 			if errors.As(perr, &mbe) {
-				return files, "", "", tooLarge
+				return files, "", "", "", tooLarge
 			}
-			return files, "", "", fmt.Errorf("%w: upload: %v", domain.ErrInvalid, perr)
+			return files, "", "", "", fmt.Errorf("%w: upload: %v", domain.ErrInvalid, perr)
 		}
 		switch field := part.FormName(); field {
 		case "file":
 			if len(files) == media.MaxFiles {
-				return files, "", "", fmt.Errorf("%w: send at most %d files", domain.ErrInvalid, media.MaxFiles)
+				return files, "", "", "", fmt.Errorf("%w: send at most %d files", domain.ErrInvalid, media.MaxFiles)
 			}
 			b, rerr := io.ReadAll(io.LimitReader(part, int64(media.MaxTotalBytes-total)+1))
 			var mbe *http.MaxBytesError
 			if errors.As(rerr, &mbe) || total+len(b) > media.MaxTotalBytes {
-				return files, "", "", tooLarge
+				return files, "", "", "", tooLarge
 			}
 			if rerr != nil {
-				return files, "", "", fmt.Errorf("%w: upload: %v", domain.ErrInvalid, rerr)
+				return files, "", "", "", fmt.Errorf("%w: upload: %v", domain.ErrInvalid, rerr)
 			}
 			total += len(b)
 			files = append(files, extract.File{Data: b})
-		case "name", "family":
+		case "name", "family", "family_hint":
+			if field == "family_hint" && !sources {
+				return files, "", "", "", fmt.Errorf("%w: unknown field %q; send file, name and family only", domain.ErrInvalid, truncateField(field))
+			}
 			b, rerr := io.ReadAll(io.LimitReader(part, maxMediaField+1))
 			if rerr != nil || len(b) > maxMediaField {
-				return files, "", "", fmt.Errorf("%w: %s must be at most %d bytes", domain.ErrInvalid, field, maxMediaField)
+				return files, "", "", "", fmt.Errorf("%w: %s must be at most %d bytes", domain.ErrInvalid, field, maxMediaField)
 			}
-			if field == "name" {
+			switch field {
+			case "name":
 				name = strings.TrimSpace(string(b))
-			} else {
+			case "family":
 				family = strings.TrimSpace(string(b))
+			default:
+				hint = strings.TrimSpace(string(b))
 			}
 		default:
-			return files, "", "", fmt.Errorf("%w: unknown field %q; send file, name and family only", domain.ErrInvalid, truncateField(field))
+			return files, "", "", "", fmt.Errorf("%w: unknown field %q; send file, name and family only", domain.ErrInvalid, truncateField(field))
 		}
 	}
 	if len(files) == 0 {
-		return nil, "", "", fmt.Errorf("%w: a \"file\" field with an image or a scanned PDF is required", domain.ErrInvalid)
+		return nil, "", "", "", fmt.Errorf("%w: a \"file\" field with an image or a scanned PDF is required", domain.ErrInvalid)
 	}
 	pages := 0
 	// One budget for the whole upload: PDF stream decoding and parse time
 	// are bounded across all files together (#504).
 	budget := media.NewBudget()
 	for i := range files {
-		info, cerr := budget.Check(files[i].Data)
+		check := budget.Check
+		if sources {
+			check = func(b []byte) (media.Info, error) { return extract.CheckSource(budget, b) }
+		}
+		info, cerr := check(files[i].Data)
 		switch {
 		case errors.Is(cerr, media.ErrUnsupported):
-			return files, "", "", fmt.Errorf("%w: file %d: %v", errMediaType, i+1, cerr)
+			return files, "", "", "", fmt.Errorf("%w: file %d: %v", errMediaType, i+1, cerr)
 		case cerr != nil:
-			return files, "", "", fmt.Errorf("%w: file %d: %v", domain.ErrInvalid, i+1, cerr)
+			return files, "", "", "", fmt.Errorf("%w: file %d: %v", domain.ErrInvalid, i+1, cerr)
 		}
 		files[i].Info = info
 		pages += info.Pages
 	}
 	if pages > media.MaxPDFPages {
-		return files, "", "", fmt.Errorf("%w: the PDFs have %d pages together; the limit is %d. Send only the pages with the parts list", domain.ErrInvalid, pages, media.MaxPDFPages)
+		return files, "", "", "", fmt.Errorf("%w: the PDFs have %d pages together; the limit is %d. Send only the pages with the parts list", domain.ErrInvalid, pages, media.MaxPDFPages)
 	}
-	return files, name, family, nil
+	return files, name, family, hint, nil
 }
 
 func truncateField(s string) string {

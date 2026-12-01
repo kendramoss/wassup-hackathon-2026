@@ -244,6 +244,10 @@ type declRequestBody struct {
 // link for one supplier and some of the case's parts. The token is returned
 // once and never stored; nothing is sent to the supplier.
 func (a *api) createSupplierRequest(w http.ResponseWriter, r *http.Request) {
+	if a.d.Privacy != nil && modelView(r, a.principalOf(r)) {
+		writeError(w, http.StatusForbidden, "forbidden", "create human-only supplier invitations in the signed-in application", nil)
+		return
+	}
 	c, err := a.loadCase(r)
 	if err != nil {
 		a.fail(w, r, err)
@@ -323,7 +327,7 @@ func (a *api) createSupplierRequest(w http.ResponseWriter, r *http.Request) {
 			return errDeclFull
 		}
 		latest.SupplierRequests = append(rqs, rq)
-		record(r.Context(), latest, store.Event{Kind: "supplier_request_created", Summary: fmt.Sprintf("supplier declaration requested for %d part(s), expires %s", len(parts), rq.ExpiresAt.Format(time.DateOnly))})
+		record(r.Context(), latest, store.Event{Kind: "supplier_request_created", Summary: fmt.Sprintf("supplier declaration requested for %d part(s) until %s", len(parts), rq.ExpiresAt.Format(time.DateOnly))})
 		return nil
 	})
 	switch {

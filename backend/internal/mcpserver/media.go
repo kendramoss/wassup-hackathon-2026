@@ -8,6 +8,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/textproto"
+	"net/url"
 	"strings"
 
 	"github.com/google/jsonschema-go/jsonschema"
@@ -44,9 +45,10 @@ type mediaResource struct {
 }
 
 type mediaIn struct {
-	Files  []mediaFile `json:"files"`
-	Family string      `json:"family,omitempty"`
-	Name   string      `json:"name,omitempty"`
+	SourceID string      `json:"source_id,omitempty"`
+	Files    []mediaFile `json:"files"`
+	Family   string      `json:"family,omitempty"`
+	Name     string      `json:"name,omitempty"`
 }
 
 func (f mediaFile) payload() (data, mime string) {
@@ -60,6 +62,9 @@ func (f mediaFile) payload() (data, mime string) {
 }
 
 func (t tools) mediaSchema() *jsonschema.Schema {
+	if t.privateViews {
+		return object("Upload the original directly in the application, then pass its opaque source ID. Do not put document bytes in AI chat.", []string{"source_id"}, map[string]*jsonschema.Schema{"source_id": str("Authenticated uploaded source reference.", 44, 44)})
+	}
 	b64 := func() *jsonschema.Schema {
 		return str("The file's bytes, base64-encoded.", 4, mediaMaxB64)
 	}
@@ -89,6 +94,10 @@ func (t tools) mediaSchema() *jsonschema.Schema {
 }
 
 func (t tools) registerMedia(s *mcp.Server) {
+	if t.privateViews {
+		add(s, &mcp.Tool{Name: "extract_product_from_media", Description: "Draft a product from source_id returned by a direct application upload. Upload originals at /cases/new and copy the source ID. No base64 or original document blocks are accepted in AI chat. Use the same workspace and a workspace API key. Returns a minimized draft and source_id for predict_origin.", InputSchema: t.mediaSchema(), Annotations: readOnly("Draft an uploaded product", false)}, t.extractMedia)
+		return
+	}
 	add(s, &mcp.Tool{
 		Name: "extract_product_from_media",
 		Description: `Draft a structured product (parts, plants, operations) from 1 to 4 images or scanned PDFs: a photo or screenshot of a bill of materials, a scanned BOM or spec sheet, a product photo with its spec sheet. Nothing is saved and nothing is predicted.
@@ -100,6 +109,16 @@ Returns the same draft as extract_product, with each row citing the file and pag
 }
 
 func (t tools) extractMedia(ctx context.Context, hdr http.Header, in mediaIn) (*mcp.CallToolResult, any, error) {
+	if t.privateViews {
+		if in.SourceID == "" || len(in.Files) > 0 {
+			return toolError("Upload directly in the application and provide source_id; original files are not accepted through AI chat.")
+		}
+		res, err := t.call(ctx, hdr, apiCall{method: "POST", path: "/v1/sources/" + url.PathEscape(in.SourceID) + "/extract", body: map[string]any{}})
+		if err != nil || !res.ok() {
+			return failed(res, err)
+		}
+		return done("Draft prepared from the authenticated upload. Use its source_id when predicting origin.", trim(res.body))
+	}
 	var buf bytes.Buffer
 	mw := multipart.NewWriter(&buf)
 	total := 0

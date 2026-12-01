@@ -4,21 +4,17 @@ import { MEDIA_MAX_BYTES, mediaBanner, routeFor, scaledSize, tooLarge } from "..
 
 const f = (name, type = "", size = 1000) => ({ name, type, size });
 
-test("one CSV or Excel file keeps the BOM import", () => {
-  assert.deepEqual(routeFor([f("bom.csv", "text/csv")]), { route: "bom" });
-  assert.deepEqual(routeFor([f("bom.xlsx")]), { route: "bom" });
+test("every supported file, alone or mixed, takes the one authenticated source path", () => {
+  assert.deepEqual(routeFor([f("bom.csv", "text/csv")]), { route: "source" });
+  assert.deepEqual(routeFor([f("bom.xlsx")]), { route: "source" });
+  assert.deepEqual(routeFor([f("scan.pdf", "application/pdf")]), { route: "source" });
+  assert.deepEqual(routeFor([f("IMG_0001.JPG", "image/jpeg")]), { route: "source" });
+  assert.deepEqual(routeFor([f("shot.webp")]), { route: "source" });
+  assert.deepEqual(routeFor([f("photo.png", "image/png"), f("spec.pdf", "application/pdf"), f("bom.csv", "text/csv")]), { route: "source" });
 });
 
-test("one PDF tries the table first; images go to the media endpoint", () => {
-  assert.deepEqual(routeFor([f("scan.pdf", "application/pdf")]), { route: "pdf" });
-  assert.deepEqual(routeFor([f("IMG_0001.JPG", "image/jpeg")]), { route: "media" });
-  assert.deepEqual(routeFor([f("shot.webp")]), { route: "media" });
-  assert.deepEqual(routeFor([f("photo.png", "image/png"), f("spec.pdf", "application/pdf")]), { route: "media" });
-});
-
-test("mixes and too many files are refused before upload", () => {
+test("unsupported pictures and too many files are refused before upload", () => {
   assert.ok("error" in routeFor([]));
-  assert.match(routeFor([f("bom.csv"), f("photo.png", "image/png")]).error, /on its own/);
   assert.match(routeFor([1, 2, 3, 4, 5].map((i) => f(`p${i}.png`, "image/png"))).error, /at most 4/);
   assert.match(routeFor([f("x.gif", "image/gif"), f("y.png", "image/png")]).error, /PNG, JPEG or WebP/);
   assert.match(routeFor([f("IMG_1.HEIC", "image/heic")]).error, /PNG, JPEG or WebP/);

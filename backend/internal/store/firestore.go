@@ -26,8 +26,9 @@ const FirestoreCollection = "cases"
 // and target searches can be large, and the gzip keeps it well under
 // Firestore's 1 MiB document limit.
 type Firestore struct {
-	client *firestore.Client
-	col    *firestore.CollectionRef
+	privacyDelete func(context.Context, string) error
+	client        *firestore.Client
+	col           *firestore.CollectionRef
 }
 
 // firestoreDoc is the stored shape of a case.
@@ -39,12 +40,14 @@ type firestoreDoc struct {
 	Workspace string `firestore:"workspace,omitempty"`
 	// Owner is written for a future owner query; ListOwner does not rely on
 	// it, because documents written before #301 lack it.
-	Owner string `firestore:"owner,omitempty"`
-	Case  []byte `firestore:"case_json_gz"`
+	Owner         string `firestore:"owner,omitempty"`
+	Case          []byte `firestore:"case_json_gz"`
+	SourceVersion int64  `firestore:"privacy_source_version"`
+	DataRegion    string `firestore:"data_region,omitempty"`
 }
 
 func docOf(c Case, gz []byte) firestoreDoc {
-	return firestoreDoc{ID: c.ID, UpdatedAt: c.UpdatedAt, Pinned: c.Pinned, Workspace: c.Workspace, Owner: c.Owner, Case: gz}
+	return firestoreDoc{ID: c.ID, UpdatedAt: c.UpdatedAt, Pinned: c.Pinned, Workspace: c.Workspace, Owner: c.Owner, Case: gz, SourceVersion: int64(c.PrivacySourceVersion), DataRegion: c.DataRegion}
 }
 
 // NewFirestore connects to database (empty means "(default)") in project
@@ -70,23 +73,46 @@ func (f *Firestore) Close() error { return f.client.Close() }
 
 // Put implements Cases.
 func (f *Firestore) Put(ctx context.Context, c Case) error {
+	if err := checkPrivacyWrite(ctx, c.ID); err != nil {
+		return err
+	}
 	if !caseIDPattern.MatchString(c.ID) {
 		return fmt.Errorf("store: invalid case id %q", c.ID)
 	}
-	b, err := gzipJSON(c)
-	if err != nil {
-		return fmt.Errorf("store: encode %s: %w", c.ID, err)
-	}
-	if _, err := f.col.Doc(c.ID).Set(ctx, docOf(c, b)); err != nil {
-		return fmt.Errorf("store: write %s: %w", c.ID, err)
-	}
-	return nil
+	return f.client.RunTransaction(ctx, func(ctx context.Context, tx *firestore.Transaction) error {
+		old, err := tx.Get(f.col.Doc(c.ID))
+		if status.Code(err) == codes.NotFound {
+			if err := comparePrivacyWrite(ctx, c.ID, 0); err != nil {
+				return err
+			}
+			c.PrivacySourceVersion = 1
+		} else if err != nil {
+			return err
+		} else {
+			previous, e := decodeSnapshot(old)
+			if e != nil {
+				return e
+			}
+			if err := comparePrivacyWrite(ctx, c.ID, previous.PrivacySourceVersion); err != nil {
+				return err
+			}
+			c.PrivacySourceVersion = nextPrivacyVersion(previous, c)
+		}
+		b, err := gzipJSON(c)
+		if err != nil {
+			return fmt.Errorf("store: encode case: %w", err)
+		}
+		return tx.Set(f.col.Doc(c.ID), docOf(c, b))
+	})
 }
 
 // Update implements Cases. fn runs inside a transaction, so two writers
 // each apply their own change to the latest case instead of one Set
 // replacing the other.
 func (f *Firestore) Update(ctx context.Context, id string, fn func(*Case) error) (Case, error) {
+	if err := checkPrivacyWrite(ctx, id); err != nil {
+		return Case{}, err
+	}
 	if !caseIDPattern.MatchString(id) {
 		return Case{}, ErrNotFound
 	}
@@ -103,8 +129,19 @@ func (f *Firestore) Update(ctx context.Context, id string, fn func(*Case) error)
 		if err != nil {
 			return err
 		}
+		if err := comparePrivacyWrite(ctx, id, c.PrivacySourceVersion); err != nil {
+			return err
+		}
+		oldVersion, oldDigest := c.PrivacySourceVersion, PrivacySourceDigest(c)
 		if err := fn(&c); err != nil {
 			return err
+		}
+		c.PrivacySourceVersion = oldVersion
+		if c.PrivacySourceVersion == 0 {
+			c.PrivacySourceVersion = 1
+		}
+		if oldDigest != PrivacySourceDigest(c) {
+			c.PrivacySourceVersion++
 		}
 		b, err := gzipJSON(c)
 		if err != nil {
@@ -312,6 +349,11 @@ func (f *Firestore) ListRecent(ctx context.Context, n int) ([]Case, error) {
 
 // Delete implements Cases.
 func (f *Firestore) Delete(ctx context.Context, id string) error {
+	if f.privacyDelete != nil {
+		if err := f.privacyDelete(ctx, id); err != nil {
+			return err
+		}
+	}
 	if !caseIDPattern.MatchString(id) {
 		return ErrNotFound
 	}

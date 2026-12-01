@@ -31,6 +31,16 @@ listed here.
 - Licence: **Public Data License 1.0 (PDL1.0)**, compatible with CC BY 4.0; edited by Unde Labs (parsed, translated, labelled). Attribution and the edit notice: `data/jp/LICENSE-SOURCE.md`; licence text: `data/jp/LICENSE-PDL1.0.ja.txt`
 - Not used in the deployed service yet (eval data only)
 
+### Local OCR and PDF rendering (backend container image)
+
+The backend image installs these from Debian 12 packages and runs them as
+separate processes (they are not linked into the server). Each package's
+copyright and licence files remain in `/usr/share/doc/<package>/` of the image.
+
+- Tesseract OCR 5.3.0 and its `eng` and `osd` data (Apache-2.0), <https://github.com/tesseract-ocr/tesseract>
+- Leptonica (BSD-2-Clause), <https://github.com/DanBloomberg/leptonica>
+- Poppler `pdftoppm` 22.12.0 (GPL-2 or GPL-3, per the Debian copyright file), <https://poppler.freedesktop.org/>; source for the Debian package is available from Debian
+
 ## Bundled libraries (npm)
 
 The frontend declares these dependencies in `frontend/package.json`; they are

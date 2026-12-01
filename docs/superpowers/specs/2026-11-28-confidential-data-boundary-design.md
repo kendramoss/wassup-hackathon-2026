@@ -1,5 +1,8 @@
 # Confidential-data boundary: design and final-round scope
 
+> **SUPERSEDED on 29 November 2026** by the approved [default-on automatic product privacy design](2026-11-29-default-on-product-privacy-design.md). This document describes the earlier manually reviewed, opt-in, single-turn proposal and is kept for history only. Do not implement from it; its status line below no longer applies.
+
+
 **Status: proposed, not implemented or enabled.** Written 28 November 2026 for #998. This specifies a buildable release, not evidence that the product already hides information. Implementation tasks and test commands are in the [delivery plan](../plans/2026-11-28-confidential-data-boundary.md). Current processing remains as described in [data handling](../../design/data-handling.md) and the [privacy research](../../design/2026-11-28-cloud-agent-document-privacy-research.md).
 
 ## 1. Decision and alternatives

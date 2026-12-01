@@ -284,6 +284,15 @@ func (a *Agent) Ask(ctx context.Context, in Input) (Answer, error) {
 			if n >= MaxWhatIfs {
 				return out{"what-if budget used; answer with what you have"}, nil
 			}
+			if prepare, ok := a.engine.(interface {
+				PrepareWhatIf(context.Context, domain.Case, string) (domain.Case, string, error)
+			}); ok {
+				clean, change, err := prepare.PrepareWhatIf(ctx, domain.Case{ID: "what-if", Date: in.Date, Facts: x.Facts, Exclude: in.Exclude}, x.Change)
+				if err != nil {
+					return out{}, err
+				}
+				x.Facts, x.Change = clean.Facts, change
+			}
 			facts, runes, ok := domain.CanonicalFacts(x.Facts)
 			if !ok {
 				if runes == 0 {

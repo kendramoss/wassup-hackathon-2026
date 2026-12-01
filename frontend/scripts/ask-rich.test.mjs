@@ -2,15 +2,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { html, text } from "./render-support.mjs";
 
-// Pinned-demo Ask what-if cards and steps survive a full reload (#112 residual).
-// "Reload" = same per-tab sessionStorage stand-in, fresh props/modules state read from it.
-const mem = new Map();
+import { memoryFacade } from "./privacy-store-support.mjs";
+// Private cards survive in-tab navigation, not a full browser reload.
+const { transientAskStore } = await import("../src/lib/ask-history.ts");
 const writes = [];
-globalThis.sessionStorage = {
-  getItem: (k) => mem.get(k) ?? null,
-  setItem: (k, v) => (writes.push(k), mem.set(k, String(v))),
-  removeItem: (k) => mem.delete(k),
-};
+const mem = memoryFacade(transientAskStore, (key) => writes.push(key));
+globalThis.sessionStorage = { getItem() { throw Error("raw browser persistence"); }, setItem() { throw Error("raw browser persistence"); }, removeItem() { throw Error("raw browser persistence"); } };
 const { AskDrawer } = await import("../src/components/op/ask-drawer.tsx");
 const { markOwned, clearOwned, askRequest } = await import("../src/lib/ask-history.ts");
 const { saveRich, readRich, clearRich, commitPinnedAnswer, RICH_MAX_WHATIFS, RICH_MAX_STEPS } = await import("../src/lib/ask-rich.ts");

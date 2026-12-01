@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "adapter_id": "supplement-compat-v2-semantic-core-baseline",
+  "evidence_scope": "supplemental_compatibility_not_main_utility_population",
+  "frozen_inventory": "supplemental-v1/FREEZE.sha256",
+  "logical_cells": 162,
+  "original": "same_semantic_core_public_synthetic_input_no_product_privacy_bypass",
+  "protected": "actual_authenticated_upload_opaque_source_http_mcp_compiler_guard",
+  "media_input": "same_sha_bound_actual_native_ocr_text_in_all_modes_never_original_pixels",
+  "mode_invariant": "same_inputs_dates_retrieval_models_legal_options_except_intended_minimization",
+  "latency": {
+    "raw_core": "sum_actual_recorded_model_attempt_latency_separately",
+    "protected_application": "full_workflow_wall_latency_separate_not_causally_paired_to_original"
+  },
+  "blocked_or_unreadable": "retained_error_zero_coverage_not_synthetic_answer",
+  "selection": "never_pool_with_main_utility_or_select_mode_from_supplement",
+  "run_binding": "exact_code_config_protocol_adapter_and_contract_sha256_before_paid_scoring",
+  "current_execution": "admitted_source_bound_runner_requires_programme_authority",
+  "case_ids": [
+    "privacy-japan-c0511d1796be6", "privacy-japan-c082b1207e6a7", "privacy-japan-c16450031be3d",
+    "privacy-pharma-c0646dea479fc", "privacy-pharma-c0eb4d8fd2f09", "privacy-pharma-c1386fd804776",
+    "privacy-textile-c07f32b23bd7a", "privacy-textile-c13759c8ec0ed", "privacy-textile-c14a9d8e6267d",
+    "privacy-part102-c006a351c3472", "privacy-part102-c0b79b427da24", "privacy-part102-c0edd54ad27a0",
+    "privacy-planner-heatgun", "privacy-chat-heatgun", "privacy-mcp-source-heatgun",
+    "privacy-media-bom150.png", "privacy-media-bom150.webp", "privacy-media-bom150-rot90.webp"
+  ]
+}

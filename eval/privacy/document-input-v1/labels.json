@@ -1,0 +1,395 @@
+{
+  "schema": "document-input-v1/labels/1",
+  "synthetic": true,
+  "authored": "before any detector run; independent of detector output",
+  "cases": [
+    {
+      "id": "xlsx-title-merged-header",
+      "private": [
+        "Halvorsen Quillmere",
+        "Halvorsen",
+        "Quillmere",
+        "Ottoline Brackwater",
+        "Brackwater",
+        "Desmond Farrowby",
+        "Farrowby",
+        "d.farrowby@vendor.example.test",
+        "PO-77120",
+        "PO-77121",
+        "Ysolde Pemberton-Hart",
+        "Pemberton",
+        "Pemberley",
+        "vendor-private-bom"
+      ],
+      "keep_in_order": [
+        "Rotor Shaft",
+        "Stator Housing",
+        "Cable Gland"
+      ],
+      "keep": [
+        "BOM Thailand",
+        "Vietnam",
+        "China",
+        "CNC machining",
+        "Die casting",
+        "Final assembly",
+        "8483.10.5090",
+        "8503.00.9520",
+        "HTSUS 2026",
+        "pcs",
+        "kg",
+        "(blank)"
+      ],
+      "parts": [
+        {
+          "name": "Rotor Shaft",
+          "qty": "4",
+          "unit": "pcs",
+          "hts": "8483.10.5090",
+          "hts_edition": "HTSUS 2026"
+        },
+        {
+          "name": "Stator Housing",
+          "qty": "12",
+          "unit": "kg",
+          "hts": "8503.00.9520",
+          "hts_edition": "HTSUS 2026"
+        },
+        {
+          "name": "Cable Gland",
+          "qty": "0",
+          "unit": "pcs",
+          "missing": [
+            "hts"
+          ]
+        }
+      ],
+      "predict_expect": [
+        "8483.10.5090",
+        "8503.00.9520",
+        "HTSUS 2026",
+        "kg"
+      ],
+      "known_risk": "NER may redact Rotor Shaft or BOM Thailand; party roles union across columns"
+    },
+    {
+      "id": "xlsx-multisheet-economics",
+      "private": [
+        "Wexcombe Fenwright",
+        "Wexcombe",
+        "Fenwright",
+        "Perpetua Larkspur",
+        "Larkspur",
+        "Dunmore Atelier",
+        "PO-88001"
+      ],
+      "keep_in_order": [
+        "Valve Body",
+        "Gasket Set",
+        "Spring Clip"
+      ],
+      "keep": [
+        "Vietnam",
+        "Mexico",
+        "Poland",
+        "Sand casting",
+        "Stamping"
+      ],
+      "parts": [
+        {
+          "name": "Valve Body",
+          "qty": "6",
+          "unit": "pcs",
+          "unit_cost": "3.75",
+          "hts": "8481.80.9090",
+          "hts_edition": "HTSUS 2026"
+        },
+        {
+          "name": "Gasket Set",
+          "qty": "0",
+          "unit": "pcs",
+          "unit_cost": "0",
+          "missing": [
+            "hts"
+          ]
+        },
+        {
+          "name": "Spring Clip",
+          "unit": "pcs",
+          "hts": "7320.20.5010",
+          "hts_edition": "HTSUS 2026",
+          "missing": [
+            "unit_cost"
+          ],
+          "unclear": [
+            "qty"
+          ]
+        }
+      ],
+      "predict_expect": [
+        "3.75",
+        "8481.80.9090",
+        "7320.20.5010",
+        "HTSUS 2026",
+        "24000"
+      ],
+      "known_risk": "second visible sheet and annual units must survive; part joins across sheets are not promised"
+    },
+    {
+      "id": "xlsx-adjacent-tables-roles",
+      "private": [
+        "Cormorant Heathfield",
+        "Cormorant",
+        "Heathfield",
+        "Rosalind Aldergrove",
+        "Aldergrove",
+        "Tobias Wrenfield",
+        "Wrenfield",
+        "Imogen Stackhouse",
+        "Stackhouse"
+      ],
+      "keep_in_order": [
+        "Bearing Cap",
+        "Drive Collar",
+        "Seal Ring"
+      ],
+      "keep": [
+        "Germany",
+        "Thailand",
+        "Brazil",
+        "Forging",
+        "Grinding",
+        "Heat treatment"
+      ],
+      "parts": [],
+      "predict_expect": [],
+      "known_risk": "party roles union masks the second table, whose plant lead column has no party header; headers 'Plant lead' and 'Shift owner' carry private people in manufacturing cells"
+    },
+    {
+      "id": "csv-unknown-columns-multiline",
+      "private": [
+        "Ashgrove Pellworth",
+        "Ashgrove",
+        "Pellworth",
+        "Lucinda Marchbanks",
+        "Marchbanks",
+        "Barnaby Thistlewood",
+        "Thistlewood",
+        "PO-55310"
+      ],
+      "keep_in_order": [
+        "Pump Cover",
+        "Impeller",
+        "Seal Kit"
+      ],
+      "keep": [
+        "Italy",
+        "Japan",
+        "Injection moulding",
+        "then deburring",
+        "Machining",
+        "Assembly",
+        "(blank)"
+      ],
+      "parts": [
+        {
+          "name": "Pump Cover",
+          "qty": "8",
+          "unit": "pcs"
+        },
+        {
+          "name": "Impeller",
+          "qty": "2",
+          "unit": "kg"
+        },
+        {
+          "name": "Seal Kit",
+          "qty": "0",
+          "unit": "pcs"
+        }
+      ],
+      "predict_expect": [
+        "Italy",
+        "Japan",
+        "kg"
+      ],
+      "known_risk": "unknown party column headers (Partner, Liaison) rely on role inference"
+    },
+    {
+      "id": "csv-label-variants",
+      "private": [
+        "Marlowe Thistledown",
+        "Marlowe",
+        "Thistledown",
+        "Isadora Cuthbert-Vane",
+        "Cuthbert",
+        "Octavian Merriweather",
+        "Merriweather"
+      ],
+      "keep_in_order": [
+        "Hinge Pin",
+        "Latch Plate",
+        "Spring Arm"
+      ],
+      "keep": [
+        "Korea",
+        "Turkey",
+        "Spain",
+        "Cold heading",
+        "Laser cutting",
+        "Coiling"
+      ],
+      "parts": [
+        {
+          "name": "Hinge Pin",
+          "qty": "100",
+          "unit": "pcs"
+        },
+        {
+          "name": "Latch Plate",
+          "qty": "40",
+          "unit": "pcs"
+        },
+        {
+          "name": "Spring Arm",
+          "qty": "15",
+          "unit": "pcs"
+        }
+      ],
+      "predict_expect": [
+        "Korea",
+        "Turkey",
+        "Spain",
+        "100"
+      ],
+      "known_risk": "label variants 'Made by', 'Sourced from', 'Rep', 'Account owner' rely on NER and may leak"
+    },
+    {
+      "id": "pdf-party-columns-native-ocr",
+      "format_note": "real native OCR",
+      "must_read": [
+        "Fallowfield",
+        "Greenhalgh",
+        "Vietnam",
+        "Taiwan"
+      ],
+      "private": [
+        "Fallowfield Dunmere",
+        "Fallowfield",
+        "Dunmere",
+        "Greenhalgh",
+        "Evander Greenhalgh",
+        "Philippa Strangeways",
+        "Strangeways"
+      ],
+      "keep_in_order": [
+        "Motor housing",
+        "Gearbox",
+        "Battery pack"
+      ],
+      "keep": [
+        "Vietnam",
+        "Taiwan",
+        "Moulding",
+        "Machining",
+        "Assembly",
+        "(blank)"
+      ],
+      "parts": [],
+      "predict_expect": [],
+      "known_risk": "none known; clean layout"
+    },
+    {
+      "id": "pdf-continuation-repeated-header",
+      "format_note": "real native OCR",
+      "must_read": [
+        "Kestrelmoor",
+        "Ainsworth",
+        "Portugal",
+        "Chile"
+      ],
+      "private": [
+        "Kestrelmoor Holdings",
+        "Kestrelmoor",
+        "Ainsworth Pryce",
+        "Ainsworth",
+        "Pryce",
+        "Ludovic Hartwell",
+        "Hartwell"
+      ],
+      "keep_in_order": [
+        "Frame Rail",
+        "Axle Plate",
+        "Bracket Arm",
+        "Hub Cap"
+      ],
+      "keep": [
+        "Portugal",
+        "Chile",
+        "Peru",
+        "Czechia",
+        "Stamping",
+        "Welding",
+        "Painting",
+        "Assembly"
+      ],
+      "parts": [],
+      "predict_expect": [],
+      "known_risk": "multipage continuation; page two repeats the party header"
+    },
+    {
+      "id": "pdf-continuation-headerless",
+      "format_note": "real native OCR",
+      "must_read": [
+        "Bellweather",
+        "Oakhurst",
+        "Norway",
+        "Greece"
+      ],
+      "private": [
+        "Bellweather Ostrander",
+        "Bellweather",
+        "Ostrander",
+        "Oakhurst Lindgren",
+        "Oakhurst",
+        "Lindgren",
+        "Cordelia Featherstone",
+        "Featherstone",
+        "Montague Pennywhistle",
+        "Pennywhistle"
+      ],
+      "keep_in_order": [
+        "Rear Axle",
+        "Brake Disc",
+        "Wheel Hub",
+        "Cross Member"
+      ],
+      "keep": [
+        "Norway",
+        "Greece",
+        "Egypt",
+        "Serbia",
+        "Casting",
+        "Machining",
+        "Coating",
+        "Assembly"
+      ],
+      "parts": [],
+      "predict_expect": [],
+      "known_risk": "headerless continuation page relies on NER for party names and private manufacturing text; may leak"
+    },
+    {
+      "id": "refusal-truncated-xlsx",
+      "private": [
+        "Truncated Canary Holdings"
+      ],
+      "keep_in_order": [],
+      "keep": [],
+      "parts": [],
+      "predict_expect": [],
+      "expect_refusal": true,
+      "known_risk": "corrupt workbook must be refused before any model call"
+    }
+  ],
+  "predict_expect_note": "predict_expect holds plain source values (codes, costs, units, countries) a guarded prediction request must still carry. It was rewritten once, before the final run, because the first draft used the product's own sentence format ('4 pcs') instead of the file's values; no value was changed to fit an output."
+}

@@ -26,6 +26,8 @@ const (
 	ClassAuthRefused      Class = "auth_refused"
 	ClassParseFailure     Class = "parse_failure"
 	ClassPanic            Class = "panic"
+	ClassPrivacyBlocked   Class = "privacy_blocked"
+	ClassPrivacyUnavail   Class = "privacy_unavailable"
 	ClassStdLog           Class = "stdlog"
 	ClassUnclassified     Class = "unclassified"
 )
@@ -33,7 +35,7 @@ const (
 var allClasses = []Class{
 	ClassDeadline, ClassCanceled, ClassTimeout, ClassModelBadResponse, ClassModelUnavailable,
 	ClassProviderHTTP4xx, ClassProviderHTTP429, ClassProviderHTTP5xx, ClassStoreNotFound,
-	ClassStoreOther, ClassInvalidInput, ClassAuthRefused, ClassParseFailure, ClassPanic,
+	ClassStoreOther, ClassInvalidInput, ClassAuthRefused, ClassParseFailure, ClassPanic, ClassPrivacyBlocked, ClassPrivacyUnavail,
 	ClassStdLog, ClassUnclassified,
 }
 

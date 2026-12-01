@@ -17,7 +17,7 @@ func png(w, h int) File {
 }
 
 func TestExtractMediaRequiresFiles(t *testing.T) {
-	_, err := New(llm.FakeText("{}"), "m").ExtractMedia(context.Background(), nil, "", nil)
+	_, err := New(llm.FakeText("{}"), "m").WithPreparer(simPrep()).ExtractMedia(context.Background(), nil, "", nil)
 	if !errors.Is(err, domain.ErrInvalid) {
 		t.Fatalf("err = %v", err)
 	}
@@ -32,7 +32,7 @@ func TestSimulatedMediaAnswerMapsToTemplate(t *testing.T) {
 		t.Fatal(err)
 	}
 	tm := tms["motorised_tools_small_appliances"]
-	d, err := New(llm.FakeText(SimulatedMediaAnswer), "m").ExtractMedia(context.Background(), []File{png(800, 600)}, "", &tm)
+	d, err := New(llm.FakeText(SimulatedMediaAnswer), "m").WithPreparer(simPrep()).ExtractMedia(context.Background(), []File{png(800, 600)}, "", &tm)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,7 @@ func TestMediaCitationsAreChecked(t *testing.T) {
 	ans := `{"product":"X","components":[{"name":"motor","country":"China","group":"","file":3,"page":1,"legible":true},
 {"name":"fan","country":"China","group":"","file":1,"page":5,"legible":true}],"operations":[],"plants":[],
 "stated_component_count":4,"unreadable":[],"notes":[]}`
-	d, err := New(llm.FakeText(ans), "m").ExtractMedia(context.Background(), []File{png(10, 10)}, "Given name", nil)
+	d, err := New(llm.FakeText(ans), "m").WithPreparer(simPrep()).ExtractMedia(context.Background(), []File{png(10, 10)}, "Given name", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func (m *mediaNameCapture) Generate(_ context.Context, req llm.Request) (llm.Res
 
 func TestMediaRequestSeparatesNamesFromOriginAndRowSyntax(t *testing.T) {
 	m := &mediaNameCapture{}
-	draft, err := New(m, "m").ExtractMedia(context.Background(), []File{png(800, 600)}, "", nil)
+	draft, err := New(m, "m").WithPreparer(simPrep()).ExtractMedia(context.Background(), []File{png(800, 600)}, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestMediaRequestSeparatesNamesFromOriginAndRowSyntax(t *testing.T) {
 			t.Errorf("missing name separation instruction %q", instruction)
 		}
 	}
-	if draft.Trace.PromptVersion != "extract-image-v2" {
+	if draft.Trace.PromptVersion != "extract-ocr-v1" {
 		t.Errorf("prompt version %q", draft.Trace.PromptVersion)
 	}
 }

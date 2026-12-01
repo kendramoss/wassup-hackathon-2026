@@ -234,7 +234,15 @@ func (s *Suggester) Suggest(ctx context.Context, facts string) (Result, error) {
 // tries first (CBP's subjects name the product).
 func (s *Suggester) SuggestNamed(ctx context.Context, facts, name string) (Result, error) {
 	res := Result{Note: Note}
-	res.Candidates, res.Source = s.pool(ctx, facts, name, time.Time{}, "")
+	searchFacts, err := retrieval.SemanticQuery(ctx, facts)
+	if err != nil {
+		return res, err
+	}
+	searchName, err := retrieval.SemanticQuery(ctx, name)
+	if err != nil {
+		return res, err
+	}
+	res.Candidates, res.Source = s.pool(ctx, searchFacts, searchName, time.Time{}, "")
 	for i := range res.Candidates {
 		if s.rates != nil {
 			res.Candidates[i].DutyRates = s.rates(res.Candidates[i].HTS)

@@ -307,6 +307,10 @@ func (p *PartsSuggester) Suggest(ctx context.Context, prod domain.Product, opt P
 			continue
 		}
 		res.Parts = append(res.Parts, PartSuggestion{Index: i, Name: name, Candidates: []PartCandidate{}})
+		searchName, err := retrieval.SemanticQuery(ctx, name)
+		if err != nil {
+			return res, err
+		}
 		ck := CacheKey(opt.Scope, name, c.MadeIn, prod)
 		if useCache {
 			if cs, ok := p.cached(ck); ok {
@@ -319,13 +323,20 @@ func (p *PartsSuggester) Suggest(ctx context.Context, prod domain.Product, opt P
 			continue
 		}
 		it := &item{key: fmt.Sprintf("p%d", i), name: name, made: strings.TrimSpace(c.MadeIn), parts: []int{i}, cache: ck,
-			pool: p.partCandidates(name, opt.Before, opt.Exclude)}
+			pool: p.partCandidates(searchName, opt.Before, opt.Exclude)}
 		byKey[ck] = it
 		items = append(items, it)
 	}
 	if opt.Good && p.products != nil {
-		facts := ProductText(prod)
-		cs, src := p.products.pool(ctx, facts, prod.Name, opt.Before, opt.Exclude)
+		facts, err := retrieval.SemanticQuery(ctx, ProductText(prod))
+		if err != nil {
+			return res, err
+		}
+		searchName, err := retrieval.SemanticQuery(ctx, prod.Name)
+		if err != nil {
+			return res, err
+		}
+		cs, src := p.products.pool(ctx, facts, searchName, opt.Before, opt.Exclude)
 		good := &item{key: "good", name: strings.TrimSpace(prod.Name)}
 		for _, c := range cs {
 			pc := PartCandidate{HTS: c.HTS, Source: SourceRulings, Cited: []string{}}

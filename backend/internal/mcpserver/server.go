@@ -30,6 +30,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -37,7 +38,8 @@ import (
 type Options struct {
 	// API is the REST API's root handler. Tools call it in-process with
 	// paths under /v1/.
-	API http.Handler
+	API                 http.Handler
+	RequirePrivateViews bool
 	// Families are the product families the API has templates for; they
 	// become the enum of every "family" input. Empty: any short string.
 	Families []string
@@ -103,8 +105,12 @@ func NewServer(o Options) *mcp.Server {
 	if v == "" {
 		v = "dev"
 	}
-	s := mcp.NewServer(&mcp.Implementation{Name: "unde", Title: "Unde Labs", Version: v}, &mcp.ServerOptions{Instructions: instructions})
-	t := tools{api: o.API, families: o.Families}
+	instructionText := instructions
+	if o.RequirePrivateViews {
+		instructionText = privateInstructions
+	}
+	s := mcp.NewServer(&mcp.Implementation{Name: "unde", Title: "Unde Labs", Version: v}, &mcp.ServerOptions{Instructions: instructionText})
+	t := tools{api: o.API, families: o.Families, privateViews: o.RequirePrivateViews}
 	t.register(s, o.RulingSearch)
 	t.registerRCEP(s)
 	t.registerUSMCA(s)
@@ -138,9 +144,15 @@ func NewServer(o Options) *mcp.Server {
 		t.registerADCVD(s)
 	}
 	t.registerResources(s)
-	t.registerPrompts(s)
+	if o.RequirePrivateViews {
+		s.AddReceivingMiddleware(protectMethods)
+	} else {
+		t.registerPrompts(s)
+	}
 	return s
 }
+
+const privateInstructions = `Automatic privacy protection is on. Upload originals directly in the application at /cases/new and copy the source_id; never put original document bytes into AI chat. Use a workspace API key to access uploads made in that workspace. Source IDs are authenticated references, not credentials. extract_product_from_media takes source_id; predict_origin accepts that source_id or the returned draft reference. Results remain minimized in BOTH text and structured channels. Human-only review links and original display/downloads stay in the signed-in application. Necessary manufacturing facts still reach the configured processor. Content already pasted into this chat cannot be retroactively protected. Predictions are not customs rulings.`
 
 const instructions = `Unde predicts the country of origin U.S. Customs (CBP) would likely assign to a product under the substantial-transformation test, citing earlier CBP rulings, and searches production moves that could change it.
 Typical flow: extract_product (optional, turns notes into parts) -> predict_origin (creates a case) -> plan_production_moves or compare_target_countries -> export_ruling_request_draft.
@@ -169,6 +181,10 @@ func guard(o Options, next http.Handler) http.Handler {
 				return
 			}
 			key = tok
+		}
+		if o.RequirePrivateViews && key == "" {
+			writeHTTPError(w, http.StatusUnauthorized, "unauthorized", "use an API key for private MCP tools; upload originals directly in the application")
+			return
 		}
 		r = r.Clone(r.Context())
 		for _, h := range []string{"Authorization", "X-API-Key", "X-User-Token", "X-Visitor-ID", "X-Review-Token", "X-Declaration-Token", "Cookie"} {
@@ -256,7 +272,7 @@ func (t tools) call(ctx context.Context, from http.Header, c apiCall) (apiResult
 	if len(c.query) > 0 {
 		u += "?" + c.query.Encode()
 	}
-	req, err := http.NewRequestWithContext(isolated(ctx), c.method, u, body)
+	req, err := http.NewRequestWithContext(confidential.WithModelAudience(isolated(ctx)), c.method, u, body)
 	if err != nil {
 		return apiResult{}, err
 	}
@@ -288,6 +304,9 @@ func (t tools) call(ctx context.Context, from http.Header, c apiCall) (apiResult
 	if rec.code == 0 {
 		rec.code = http.StatusOK
 	}
+	if t.privateViews && rec.header.Get("X-Unde-Privacy-View") != "model" {
+		return apiResult{}, fmt.Errorf("mcpserver: protected model view is unavailable")
+	}
 	out := apiResult{status: rec.code}
 	if rec.buf.Len() > 0 {
 		if err := json.Unmarshal(rec.buf.Bytes(), &out.body); err != nil {
@@ -299,6 +318,11 @@ func (t tools) call(ctx context.Context, from http.Header, c apiCall) (apiResult
 	}
 	if ra := rec.header.Get("Retry-After"); ra != "" && !out.ok() {
 		out.body["retry_after"] = ra
+	}
+	if t.privateViews {
+		if proof, ok := ctx.Value(protectedCallKey{}).(*protectedCall); ok {
+			proof.record(out.body)
+		}
 	}
 	return out, nil
 }

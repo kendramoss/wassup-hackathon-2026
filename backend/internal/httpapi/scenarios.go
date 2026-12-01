@@ -278,7 +278,7 @@ func (a *api) watchAll(w http.ResponseWriter, r *http.Request) {
 			// A pinned demo is re-checked and reported but never written: its
 			// shown answer stays the pinned one (#954), as for a non-admin
 			// re-check of one demo.
-			err := a.recheck(r.Context(), &c, !c.Pinned)
+			err := a.privacyRecheck(r, &c, !c.Pinned)
 			mu.Lock()
 			defer mu.Unlock()
 			if err != nil {

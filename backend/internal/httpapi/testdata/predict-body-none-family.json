@@ -1,0 +1,278 @@
+[
+  {
+    "name": "drafted sheet product",
+    "input": {
+      "date": "2026-11-28",
+      "tab": "parts",
+      "name": "Heat gun X7",
+      "hts": "8467.21.00",
+      "family": "",
+      "facts": "",
+      "product": {
+        "name": "Heat gun X7",
+        "hts": "8467.21.00",
+        "components": [
+          {
+            "name": "Housing",
+            "made_in": "Vietnam",
+            "plant": "[PLANT_a]",
+            "hts": "8467.21.0030"
+          },
+          {
+            "name": "Gearbox",
+            "made_in": "China",
+            "plant": "[PLANT_b]",
+            "hts": "8483.40.5010"
+          }
+        ],
+        "operations": [],
+        "plants": [
+          {
+            "id": "[PLANT_a]",
+            "name": "[SITE_a]",
+            "country": "Vietnam"
+          },
+          {
+            "id": "[PLANT_b]",
+            "name": "[SITE_b]",
+            "country": "China"
+          }
+        ]
+      },
+      "extra": {}
+    },
+    "body": {
+      "date": "2026-11-28",
+      "display_name": "Heat gun X7",
+      "product": {
+        "name": "Heat gun X7",
+        "hts": "8467.21.00",
+        "components": [
+          {
+            "name": "Housing",
+            "made_in": "Vietnam",
+            "plant": "[PLANT_a]",
+            "hts": "8467.21.0030"
+          },
+          {
+            "name": "Gearbox",
+            "made_in": "China",
+            "plant": "[PLANT_b]",
+            "hts": "8483.40.5010"
+          }
+        ],
+        "operations": [],
+        "plants": [
+          {
+            "id": "[PLANT_a]",
+            "name": "[SITE_a]",
+            "country": "Vietnam"
+          },
+          {
+            "id": "[PLANT_b]",
+            "name": "[SITE_b]",
+            "country": "China"
+          }
+        ]
+      },
+      "facts": "Product: Heat gun X7.\n\nParts:\n- Housing: made in Vietnam at [SITE_a], Vietnam\n- Gearbox: made in China at [SITE_b], China\n\nPlants:\n- [SITE_a], Vietnam\n- [SITE_b], China\n"
+    }
+  },
+  {
+    "name": "description, operations, capabilities",
+    "input": {
+      "date": "2026-11-28",
+      "tab": "parts",
+      "name": "  Widget  ",
+      "hts": "",
+      "family": "",
+      "facts": "",
+      "product": {
+        "name": "  Widget  ",
+        "description": "  Cordless, finished by hand.  ",
+        "components": [
+          {
+            "name": "Motor",
+            "made_in": "CN",
+            "plant": "p1"
+          },
+          {
+            "name": "Cover",
+            "made_in": "",
+            "plant": "ghost"
+          },
+          {
+            "name": "Screw"
+          }
+        ],
+        "operations": [
+          {
+            "name": "Assembly",
+            "plant": "p1"
+          },
+          {
+            "name": "Test",
+            "plant": ""
+          }
+        ],
+        "plants": [
+          {
+            "id": "p1",
+            "name": "Plant 1",
+            "country": "VN",
+            "capabilities": [
+              "assembly",
+              "test"
+            ]
+          },
+          {
+            "id": "p2",
+            "name": "",
+            "country": ""
+          },
+          {
+            "id": "p3",
+            "country": "TH"
+          }
+        ]
+      },
+      "extra": {}
+    },
+    "body": {
+      "date": "2026-11-28",
+      "display_name": "Widget",
+      "product": {
+        "name": "Widget",
+        "description": "  Cordless, finished by hand.  ",
+        "components": [
+          {
+            "name": "Motor",
+            "made_in": "CN",
+            "plant": "p1"
+          },
+          {
+            "name": "Cover",
+            "made_in": "",
+            "plant": "ghost"
+          },
+          {
+            "name": "Screw"
+          }
+        ],
+        "operations": [
+          {
+            "name": "Assembly",
+            "plant": "p1"
+          },
+          {
+            "name": "Test",
+            "plant": ""
+          }
+        ],
+        "plants": [
+          {
+            "id": "p1",
+            "name": "Plant 1",
+            "country": "VN",
+            "capabilities": [
+              "assembly",
+              "test"
+            ]
+          },
+          {
+            "id": "p2",
+            "name": "",
+            "country": ""
+          },
+          {
+            "id": "p3",
+            "country": "TH"
+          }
+        ]
+      },
+      "facts": "Product: Widget.\nCordless, finished by hand.\n\nParts:\n- Motor: made in CN at Plant 1, VN\n- Cover\n- Screw\n\nOperations:\n- Assembly at Plant 1, VN\n- Test\n\nPlants:\n- Plant 1, VN; capabilities: assembly, test\n- p2\n- TH\n"
+    }
+  },
+  {
+    "name": "no parts, no plants",
+    "input": {
+      "date": "2026-11-28",
+      "tab": "parts",
+      "name": "Bare",
+      "hts": "",
+      "family": "",
+      "facts": "",
+      "product": {
+        "name": "Bare",
+        "components": [],
+        "operations": [],
+        "plants": []
+      },
+      "extra": {}
+    },
+    "body": {
+      "date": "2026-11-28",
+      "display_name": "Bare",
+      "product": {
+        "name": "Bare",
+        "components": [],
+        "operations": [],
+        "plants": []
+      },
+      "facts": "Product: Bare.\n"
+    }
+  },
+  {
+    "name": "unicode and spacing",
+    "input": {
+      "date": "2026-11-28",
+      "tab": "parts",
+      "name": "Café déjà-vu 部品",
+      "hts": "",
+      "family": "",
+      "facts": "",
+      "product": {
+        "name": "Café déjà-vu 部品",
+        "components": [
+          {
+            "name": "Gehäuse ",
+            "made_in": "Österreich",
+            "plant": "p"
+          }
+        ],
+        "operations": [],
+        "plants": [
+          {
+            "id": "p",
+            "name": "Werk Ost",
+            "country": "AT"
+          }
+        ]
+      },
+      "extra": {}
+    },
+    "body": {
+      "date": "2026-11-28",
+      "display_name": "Café déjà-vu 部品",
+      "product": {
+        "name": "Café déjà-vu 部品",
+        "components": [
+          {
+            "name": "Gehäuse ",
+            "made_in": "Österreich",
+            "plant": "p"
+          }
+        ],
+        "operations": [],
+        "plants": [
+          {
+            "id": "p",
+            "name": "Werk Ost",
+            "country": "AT"
+          }
+        ]
+      },
+      "facts": "Product: Café déjà-vu 部品.\n\nParts:\n- Gehäuse : made in Österreich at Werk Ost, AT\n\nPlants:\n- Werk Ost, AT\n"
+    }
+  }
+]

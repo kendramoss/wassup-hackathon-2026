@@ -87,7 +87,7 @@ export const copy = {
     bomDrop: "Drag and drop your bill of materials",
     bomDropActive: "Release to import",
     bomFormats: "CSV, Excel (.xlsx), PDF, or a photo or scan (PNG, JPEG, WebP)",
-    bomMediaHelp: "Photos and scans are read by AI into a table you check. Up to 4 files, 8 MB, 10 PDF pages.",
+    bomMediaHelp: "Up to 4 files, 8 MB together (a spreadsheet at most 5 MB), 10 PDF pages. Everything is read into a table you check.",
     bomPhoto: "Take a photo",
     bomReading: "Reading the document…",
     bomBrowse: "Browse files",
@@ -99,7 +99,7 @@ export const copy = {
     bomSamplePhotoNote: "a synthetic, tilted rendering of the same table, to try photo import",
     bomTemplate: "Download CSV template",
     bomColumnsTitle: "Column format",
-    bomColumnsNote: "Headers ignore case and accept the aliases shown. A PDF needs a table with a header row.",
+    bomColumnsNote: "Headers ignore case. A spreadsheet is read as it is shown and drafted into parts you check. Columns named qty, unit, unit cost, annual units, unit price, HTS and HTS edition are kept as written, and HTS and imports a year fill in the money inputs. A PDF or photo is read as text.",
     bomColumns: [
       { field: "name", required: true, format: "Text. Also: component, part, item, description", example: "Motor-fan assembly" },
       { field: "country", required: true, format: "Country where it is made. Also: made in, origin, COO", example: "China" },
@@ -311,6 +311,15 @@ export const copy = {
       ],
       sections: [
         {
+          h: "Automatic privacy protection",
+          p: [
+            "Privacy protection is automatic. Detected personal and company identifiers are minimized before model processing. Detection is imperfect: this is not complete anonymity or a guarantee that every identifier is found.",
+            "Necessary manufacturing facts, including countries, materials, processes and values, still reach the configured processor. They may remain commercially confidential. Only submit information you are authorized to process this way.",
+            "Images and PDFs are prepared locally as visible text and layout; original pixels and PDF objects are not sent to a model. English OCR can misread confidently. Check the draft, including missing or unclear values.",
+            "For MCP, upload in the application and use the source ID with your workspace API key. Both model-facing response channels remain minimized; original display and human-only review links stay in the signed-in application. We cannot retroactively protect raw content already pasted into another AI chat.",
+          ],
+        },
+        {
           h: "What you enter",
           p: [
             "The product description, bill of materials, dates and money figures you type or import into a check. UndeLabs stores each check so you can come back to it.",
@@ -335,7 +344,7 @@ export const copy = {
         {
           h: "Where your data goes",
           p: [
-            "The UndeLabs deployment is intended to store checks in Google Cloud Firestore. To predict an origin or search for moves, UndeLabs sends the check's product facts to Gemini on Google Cloud Vertex AI. How Google handles that data is set by Google Cloud's terms for the service, which UndeLabs does not control.",
+            "The UndeLabs deployment is intended to store cases and encrypted privacy maps in Google Cloud Firestore. Minimized product facts go to the configured model processor, intended to be Gemini on Google Cloud Vertex AI. Provider processing and retention follow the actual service terms and configuration; minimizing identifiers does not mean no inference or no provider retention.",
             "In the current release, our server logs record the kind of request (the route pattern, such as GET /v1/cases/{id}), its status and how long it took, a request reference, and counts such as model tokens. They are designed not to record your product description, bill of materials, supplier or plant names, costs, questions, answers, check names, email addresses, tokens or API keys. When something fails, the log keeps the kind of failure (for example \"model unavailable\") and a status number, not the text of the error. Model prompts and answers are not written to the logs at any level.",
             "The request reference shown in the X-Request-ID header is generated or derived by the server. If you send your own, it is replaced by a one-way hash, so something you put in that header does not appear in our logs. The hash is not anonymisation.",
             "UndeLabs doesn't sell your data or share it with anyone else.",
@@ -346,7 +355,8 @@ export const copy = {
           p: [
             "Checks are kept until you delete them, from the Examples page, or until UndeLabs shuts down. Clearing your cookies hides an anonymous visitor's checks from that browser for good.",
             "To have your data removed, or to ask what UndeLabs holds about you, email the address below.",
-            "Your check, its history and what you export are stored and shown to you and your workspace as you entered them, with the same accuracy as before. The history keeps the email of the member who made each change and shows it to the people who can see that check, until the check is deleted. History lines written from now on no longer repeat the text of a question or an old check name; lines written earlier are not rewritten. Check history is deleted with its check. Resetting a check clears its chat but not the earlier lines of its history. Cached predictions and precedent-check results are stored separately and are not removed by deleting the check. We do not control copies kept elsewhere, such as any backups or provider-side records.",
+            "Your check, its history and what you export are stored and shown to you and your workspace as you entered them, with the same accuracy as before. The history keeps the email of the member who made each change and shows it to the people who can see that check, until the check is deleted. History lines written from now on no longer repeat the text of a question or an old check name; lines written earlier are not rewritten. Check history is deleted with its check. Resetting a check clears its chat but not the earlier lines of its history. Other cached predictions and precedent-check results, which are not linked to a check's privacy context, are stored separately and are not removed by deleting the check. We do not control copies kept elsewhere, such as any backups or provider-side records.",
+            "Prepared upload references expire after 30 minutes. Checks created from them retain their own encrypted privacy state for the check lifetime. A verified application session can display original identifiers; API-key and MCP views remain minimized. Deleting a check revokes privacy-context access. Where cache purging is configured, linked cached files are deleted; cleanup failures can leave sealed, inaccessible entries. Readings held in server memory are not deleted at once: they become inaccessible and expire on their own within 24 hours, or when the server restarts. Backups and provider-side copies have their own retention. This is not a promise of universal physical deletion.",
           ],
         },
       ],

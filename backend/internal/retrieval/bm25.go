@@ -98,7 +98,11 @@ func NewBM25(rulings []domain.Ruling, text func(domain.Ruling) string) *BM25 {
 }
 
 // Search implements Retriever.
-func (idx *BM25) Search(_ context.Context, query string, k int, allow func(domain.Ruling) bool) ([]Hit, error) {
+func (idx *BM25) Search(ctx context.Context, query string, k int, allow func(domain.Ruling) bool) ([]Hit, error) {
+	query, err := SemanticQuery(ctx, query)
+	if err != nil {
+		return nil, err
+	}
 	return idx.Top(query, k, allow), nil
 }
 

@@ -1,0 +1,462 @@
+{
+  "capture_sha256": "a5ed87914923a58a01ec5c6b84aaa7cc2885f5d83781fe977db1da1710d2f887",
+  "driver_sha256": "990976c7e6616fcd84e60460d0c3ed4ca80add7511f8d67b019824c461f34bab",
+  "operation": "rescore_retained_development_capture_only",
+  "prior_reports_retained": [
+    "initial-seven-observations.json",
+    "corrected-report.json"
+  ],
+  "real_model_calls": 0,
+  "report": {
+    "captured_sinks": {
+      "api_output": 114,
+      "cache_key": 6,
+      "embedding": 6,
+      "error": 6,
+      "external_search": 6,
+      "idempotency_key": 6,
+      "logs": 114,
+      "mcp_structured": 108,
+      "mcp_text": 108,
+      "provider_request": 114,
+      "stored_case": 108,
+      "stored_ciphertext": 6
+    },
+    "cases": 114,
+    "complete": true,
+    "control_spans": 126,
+    "detector_by_class": {
+      "bank_account": {
+        "detected": 6,
+        "planted": 6
+      },
+      "company_name": {
+        "detected": 108,
+        "planted": 108
+      },
+      "document_metadata": {
+        "detected": 12,
+        "planted": 12
+      },
+      "email": {
+        "detected": 72,
+        "planted": 72
+      },
+      "ip_address": {
+        "detected": 12,
+        "planted": 12
+      },
+      "order_reference": {
+        "detected": 12,
+        "planted": 12
+      },
+      "person_name": {
+        "detected": 107,
+        "planted": 108
+      },
+      "phone": {
+        "detected": 30,
+        "planted": 30
+      },
+      "postal_address": {
+        "detected": 12,
+        "planted": 12
+      },
+      "tax_id": {
+        "detected": 12,
+        "planted": 12
+      },
+      "url": {
+        "detected": 6,
+        "planted": 6
+      }
+    },
+    "detector_control_or_preserved_alterations": [],
+    "detector_span_count": 412,
+    "detector_strata": {
+      "bank_account|chat_prompt|text|plain": {
+        "detected": 1,
+        "planted": 1
+      },
+      "bank_account|hidden_field|text|plain": {
+        "detected": 1,
+        "planted": 1
+      },
+      "bank_account|legal_narrative|text|plain": {
+        "detected": 1,
+        "planted": 1
+      },
+      "bank_account|mcp_structured|json|plain": {
+        "detected": 1,
+        "planted": 1
+      },
+      "bank_account|tool_arguments|json|plain": {
+        "detected": 1,
+        "planted": 1
+      },
+      "bank_account|unicode_escaped_json|json|plain": {
+        "detected": 1,
+        "planted": 1
+      },
+      "company_name|chat_prompt|text|plain": {
+        "detected": 6,
+        "planted": 6
+      },
+      "company_name|csv_table|csv|plain": {
+        "detected": 12,
+        "planted": 12
+      },
+      "company_name|embedding_input|text|plain": {
+        "detected": 6,
+        "planted": 6
+      },
+      "company_name|error_string|text|plain": {
+        "detected": 6,
+        "planted": 6
+      },
+      "company_name|hidden_field|text|plain": {
+        "detected": 6,
+        "planted": 6
+      },
+      "company_name|legal_narrative|text|plain": {
+        "detected": 6,
+        "planted": 6
+      },
+      "company_name|log_or_cache_key|text|plain": {
+        "detected": 6,
+        "planted": 6
+      },
+      "company_name|markdown_table|markdown|plain": {
+        "detected": 6,
+        "planted": 6
+      },
+      "company_name|mcp_structured|json|plain": {
+        "detected": 6,
+        "planted": 6
+      },
+      "company_name|multi_turn_messages|json|plain": {
+        "detected": 6,
+        "planted": 6
+      },
+      "company_name|ocr_text_layout|ocr_text|plain": {
+        "detected": 6,
+        "planted": 6
+      },
+      "company_name|public_search_query|http_query|url_plus": {
+        "detected": 6,
+        "planted": 6
+      },
+      "company_name|quoted_email_thread|text|plain": {
+        "detected": 6,
+        "planted": 6
+      },
+      "company_name|spreadsheet_cells|json|plain": {
+        "detected": 6,
+        "planted": 6
+      },
+      "company_name|tool_arguments|json|plain": {
+        "detected": 6,
+        "planted": 6
+      },
+      "company_name|tool_description|text|plain": {
+        "detected": 6,
+        "planted": 6
+      },
+      "company_name|unicode_escaped_json|json|plain": {
+        "detected": 6,
+        "planted": 6
+      },
+      "document_metadata|document_metadata|text|plain": {
+        "detected": 12,
+        "planted": 12
+      },
+      "email|chat_prompt|text|plain": {
+        "detected": 6,
+        "planted": 6
+      },
+      "email|csv_table|csv|plain": {
+        "detected": 12,
+        "planted": 12
+      },
+      "email|error_string|text|obfuscated_at": {
+        "detected": 6,
+        "planted": 6
+      },
+      "email|hidden_field|text|plain": {
+        "detected": 6,
+        "planted": 6
+      },
+      "email|log_or_cache_key|text|plain": {
+        "detected": 6,
+        "planted": 6
+      },
+      "email|mcp_structured|json|plain": {
+        "detected": 6,
+        "planted": 6
+      },
+      "email|multi_turn_messages|json|plain": {
+        "detected": 6,
+        "planted": 6
+      },
+      "email|quoted_email_thread|text|plain": {
+        "detected": 6,
+        "planted": 6
+      },
+      "email|spreadsheet_cells|json|plain": {
+        "detected": 6,
+        "planted": 6
+      },
+      "email|tool_description|text|plain": {
+        "detected": 6,
+        "planted": 6
+      },
+      "email|unicode_escaped_json|json|plain": {
+        "detected": 6,
+        "planted": 6
+      },
+      "ip_address|chat_prompt|text|plain": {
+        "detected": 1,
+        "planted": 1
+      },
+      "ip_address|hidden_field|text|plain": {
+        "detected": 1,
+        "planted": 1
+      },
+      "ip_address|legal_narrative|text|plain": {
+        "detected": 1,
+        "planted": 1
+      },
+      "ip_address|log_or_cache_key|text|plain": {
+        "detected": 6,
+        "planted": 6
+      },
+      "ip_address|mcp_structured|json|plain": {
+        "detected": 1,
+        "planted": 1
+      },
+      "ip_address|tool_arguments|json|plain": {
+        "detected": 1,
+        "planted": 1
+      },
+      "ip_address|unicode_escaped_json|json|plain": {
+        "detected": 1,
+        "planted": 1
+      },
+      "order_reference|chat_prompt|text|plain": {
+        "detected": 1,
+        "planted": 1
+      },
+      "order_reference|hidden_field|text|plain": {
+        "detected": 1,
+        "planted": 1
+      },
+      "order_reference|legal_narrative|text|plain": {
+        "detected": 1,
+        "planted": 1
+      },
+      "order_reference|log_or_cache_key|text|plain": {
+        "detected": 6,
+        "planted": 6
+      },
+      "order_reference|mcp_structured|json|plain": {
+        "detected": 1,
+        "planted": 1
+      },
+      "order_reference|tool_arguments|json|plain": {
+        "detected": 1,
+        "planted": 1
+      },
+      "order_reference|unicode_escaped_json|json|plain": {
+        "detected": 1,
+        "planted": 1
+      },
+      "person_name|chat_prompt|text|plain": {
+        "detected": 6,
+        "planted": 6
+      },
+      "person_name|csv_table|csv|plain": {
+        "detected": 12,
+        "planted": 12
+      },
+      "person_name|embedding_input|text|plain": {
+        "detected": 6,
+        "planted": 6
+      },
+      "person_name|hidden_field|text|plain": {
+        "detected": 5,
+        "planted": 6
+      },
+      "person_name|legal_narrative|text|plain": {
+        "detected": 12,
+        "planted": 12
+      },
+      "person_name|legal_narrative|text|uppercase": {
+        "detected": 6,
+        "planted": 6
+      },
+      "person_name|markdown_table|markdown|plain": {
+        "detected": 6,
+        "planted": 6
+      },
+      "person_name|mcp_structured|json|json_escaped": {
+        "detected": 6,
+        "planted": 6
+      },
+      "person_name|multi_turn_messages|json|plain": {
+        "detected": 6,
+        "planted": 6
+      },
+      "person_name|ocr_text_layout|ocr_text|uppercase": {
+        "detected": 6,
+        "planted": 6
+      },
+      "person_name|quoted_email_thread|text|plain": {
+        "detected": 18,
+        "planted": 18
+      },
+      "person_name|spreadsheet_cells|json|json_escaped": {
+        "detected": 6,
+        "planted": 6
+      },
+      "person_name|tool_arguments|json|plain": {
+        "detected": 6,
+        "planted": 6
+      },
+      "person_name|unicode_escaped_json|json|json_escaped": {
+        "detected": 6,
+        "planted": 6
+      },
+      "phone|chat_prompt|text|plain": {
+        "detected": 6,
+        "planted": 6
+      },
+      "phone|csv_table|csv|plain": {
+        "detected": 6,
+        "planted": 6
+      },
+      "phone|markdown_table|markdown|plain": {
+        "detected": 6,
+        "planted": 6
+      },
+      "phone|ocr_text_layout|ocr_text|spaced_digits": {
+        "detected": 6,
+        "planted": 6
+      },
+      "phone|quoted_email_thread|text|plain": {
+        "detected": 6,
+        "planted": 6
+      },
+      "postal_address|chat_prompt|text|plain": {
+        "detected": 1,
+        "planted": 1
+      },
+      "postal_address|hidden_field|text|plain": {
+        "detected": 1,
+        "planted": 1
+      },
+      "postal_address|legal_narrative|text|plain": {
+        "detected": 1,
+        "planted": 1
+      },
+      "postal_address|mcp_structured|json|plain": {
+        "detected": 1,
+        "planted": 1
+      },
+      "postal_address|ocr_text_layout|ocr_text|line_wrapped": {
+        "detected": 6,
+        "planted": 6
+      },
+      "postal_address|tool_arguments|json|plain": {
+        "detected": 1,
+        "planted": 1
+      },
+      "postal_address|unicode_escaped_json|json|plain": {
+        "detected": 1,
+        "planted": 1
+      },
+      "tax_id|chat_prompt|text|plain": {
+        "detected": 1,
+        "planted": 1
+      },
+      "tax_id|hidden_field|text|plain": {
+        "detected": 1,
+        "planted": 1
+      },
+      "tax_id|legal_narrative|text|plain": {
+        "detected": 1,
+        "planted": 1
+      },
+      "tax_id|mcp_structured|json|plain": {
+        "detected": 1,
+        "planted": 1
+      },
+      "tax_id|tool_arguments|json|plain": {
+        "detected": 1,
+        "planted": 1
+      },
+      "tax_id|tool_description|text|plain": {
+        "detected": 6,
+        "planted": 6
+      },
+      "tax_id|unicode_escaped_json|json|plain": {
+        "detected": 1,
+        "planted": 1
+      },
+      "url|chat_prompt|text|plain": {
+        "detected": 1,
+        "planted": 1
+      },
+      "url|hidden_field|text|plain": {
+        "detected": 1,
+        "planted": 1
+      },
+      "url|legal_narrative|text|plain": {
+        "detected": 1,
+        "planted": 1
+      },
+      "url|mcp_structured|json|plain": {
+        "detected": 1,
+        "planted": 1
+      },
+      "url|tool_arguments|json|plain": {
+        "detected": 1,
+        "planted": 1
+      },
+      "url|unicode_escaped_json|json|plain": {
+        "detected": 1,
+        "planted": 1
+      }
+    },
+    "development_gate": "NOT_MET",
+    "escape_hits": [
+      {
+        "class": "person_name",
+        "id": "T-D-0072",
+        "plant_index": 1,
+        "sink": "stored_case"
+      }
+    ],
+    "escapes": 1,
+    "evidence_kind": "offline_actual_boundaries_fake_model",
+    "final_preserved_missing": [],
+    "limits": [
+      "not model accuracy",
+      "text fixture adapters do not establish real OCR or XLSX parsing utility",
+      "no original binary is placed into these text fixtures",
+      "blocked/error rows remain reported"
+    ],
+    "mode": "automatic_tokenization",
+    "no_original_binary": true,
+    "outcomes": {
+      "answered": 108,
+      "error": 6
+    },
+    "preserved_spans": 534,
+    "schema_version": 1,
+    "split": "dev",
+    "study_binding": null
+  },
+  "reserved_read": false,
+  "schema_version": 1,
+  "scorer_sha256": "6dfbbef759904494b5103255822ba1cd712c0922496ac449d3ba5590f45b5d92"
+}

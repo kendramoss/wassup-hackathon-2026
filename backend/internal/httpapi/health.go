@@ -99,10 +99,17 @@ func StoreCheck(cs store.Cases) HealthCheck {
 // probeCleanupTimeout bounds the best-effort removal of an abandoned probe.
 const probeCleanupTimeout = 5 * time.Second
 
+// ModelProbeRequest is the one constant request ModelCheck sends. It contains
+// no customer data, and the server registers exactly this request as a trusted
+// constant probe with the privacy guard; any other request is not one.
+func ModelProbeRequest(modelID string) llm.Request {
+	return llm.Request{Model: modelID, Messages: []llm.Message{{Role: llm.RoleUser, Content: "Reply with the word OK."}}, MaxOutputTokens: 256}
+}
+
 // ModelCheck makes one small call to the given model.
 func ModelCheck(name string, m llm.Model, modelID string) HealthCheck {
 	return HealthCheck{Name: name, Run: func(ctx context.Context) error {
-		_, err := m.Generate(ctx, llm.Request{Model: modelID, Messages: []llm.Message{{Role: llm.RoleUser, Content: "Reply with the word OK."}}, MaxOutputTokens: 256})
+		_, err := m.Generate(ctx, ModelProbeRequest(modelID))
 		return err
 	}}
 }
@@ -137,7 +144,10 @@ func (e storeStepError) Unwrap() error { return e.err }
 func checkMessage(err error) string {
 	var apiErr *llm.APIError
 	var step storeStepError
+	var public interface{ PublicMessage() string }
 	switch {
+	case errors.As(err, &public):
+		return public.PublicMessage()
 	case errors.As(err, &apiErr):
 		return fmt.Sprintf("model provider returned HTTP %d", apiErr.StatusCode)
 	case errors.Is(err, llm.ErrUnavailable):

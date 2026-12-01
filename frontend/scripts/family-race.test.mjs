@@ -157,7 +157,7 @@ function mountApp({ strict = false } = {}) {
   };
   app.text = () => textOf(parent.tree);
   app.childTree = () => app.child?.tree;
-  app.spinner = () => findAll(app.childTree(), (e) => e.props?.label === "Importing…").length > 0;
+  app.spinner = () => findAll(app.childTree(), (e) => typeof e.type === "function" && e.type.name === "Spinner").length > 0;
   app.errorBox = () => findAll(app.childTree(), (e) => "error" in (e.props ?? {}) && typeof e.type === "function" && e.type.name === "ErrorBox")[0]?.props.error ?? null;
   app.dropLabel = () => textOf(findAll(app.childTree(), (e) => e.type === "span" && /\.(csv|pdf|xlsx)$/.test(textOf(e)))[0]);
   const pickWith = (file) => {
@@ -216,8 +216,8 @@ const deferred = () => {
   return { promise, resolve, reject };
 };
 const reply = (tag) => ({
-  product: { name: tag, components: [{ name: `${tag}-part`, group: "g", plant: "p1", made_in: "VN" }], plants: [{ id: "p1", name: "P1", country: "VN" }], operations: [] },
-  name_source: "file_name",
+  product: { name: tag, family: `family_${tag}`, components: [{ name: `${tag}-part`, group: "g", plant: "p1", made_in: "VN" }], plants: [{ id: "p1", name: "P1", country: "VN" }], operations: [] },
+  name_source: "file",
   family: `family_${tag}`,
   family_source: "file",
   warnings: [],
@@ -230,25 +230,37 @@ function boundaries() {
     held.set(key, d);
     return d.promise;
   };
-  const saved = { importBom: api.importBom, importCsv: api.importCsv, moneyPrefill: api.moneyPrefill };
-  api.importBom = (form) => hold(`bom:${form.get("file").name}`);
-  api.importCsv = (body) => hold(`csv:${body.csv}`);
+  const saved = { uploadSourceFiles: api.uploadSourceFiles, extractSource: api.extractSource, moneyPrefill: api.moneyPrefill };
+  // The real wire is multipart then extract; the file's own text names it here.
+  const sources = new Map();
+  const requests = [];
+  api.uploadSourceFiles = async (form) => {
+    const files = form.getAll("file");
+    const id = "src_" + String(sources.size + 1).padStart(40, "0");
+    sources.set(id, await files[0].text());
+    requests.push({ step: "upload", form });
+    return { source_id: id, expires_at: "2099-01-01T00:00:00Z" };
+  };
+  api.extractSource = (id) => {
+    requests.push({ step: "extract", id });
+    return hold(`src:${sources.get(id)}`);
+  };
   const calls = { prefill: 0 };
   api.moneyPrefill = async () => {
     calls.prefill++;
     throw new Error("no prefill in tests");
   };
-  globalThis.__pdfToBomCsv = async (f) => ({ csv: `pdf:${f.name}` });
   return {
     ok: (key, tag) => held.get(key).resolve(reply(tag)),
     okWith: (key, r) => held.get(key).resolve(r),
     fail: (key, message) => held.get(key).reject(new Error(message)),
     has: (key) => held.has(key),
+    requests,
     calls,
     restore: () => Object.assign(api, saved),
   };
 }
-const csv = (n) => new File(["name,country\nx,VN"], n, { type: "text/csv" });
+const csv = (n) => new File([n], n, { type: "text/csv" });
 
 const settle = async (app) => app.flush();
 
@@ -287,7 +299,7 @@ const noMatch = () => ({ result: { family: "none", confidence: 0.9, reason: "r",
 const importReady = async (app, b) => {
   app.select(csv("f.csv"));
   await settle(app);
-  b.ok("bom:f.csv", "X");
+  b.ok("src:f.csv", "X");
   await settle(app);
 };
 
@@ -422,7 +434,7 @@ test("import suggestion arriving after an explicit listed pick does not override
     app.select(csv("f.csv"));
     await settle(app);
     await pick(app, "led_lights");
-    b.ok("bom:f.csv", "X");
+    b.ok("src:f.csv", "X");
     await settle(app);
     assert.equal(comboValue(app), "led_lights");
     assert.doesNotMatch(app.text(), /Product family/, "no import family note for a superseded suggestion");
@@ -436,7 +448,7 @@ test("import suggestion arriving after an explicit None does not override it", (
     app.select(csv("f.csv"));
     await settle(app);
     await pick(app, "");
-    b.ok("bom:f.csv", "X");
+    b.ok("src:f.csv", "X");
     await settle(app);
     assert.equal(comboValue(app), "");
     assert.ok(!(await app.submit()).family);
@@ -446,7 +458,6 @@ test("import suggestion with no explicit pick still fills the family and note", 
   fscenario(async (app, b) => {
     await importReady(app, b);
     assert.equal(comboValue(app), "family_X");
-    assert.match(app.text(), /Product family/);
     assert.equal((await app.submit()).family, "family_X");
   }));
 
@@ -455,7 +466,7 @@ test("import completes while an earlier check is in flight: import family wins, 
     await pick(app, "hair dryer");
     app.select(csv("f.csv"));
     await settle(app);
-    b.ok("bom:f.csv", "X");
+    b.ok("src:f.csv", "X");
     await settle(app);
     assert.equal(comboValue(app), "family_X");
     assert.equal(note(app), "");
@@ -470,7 +481,7 @@ test("check started after the file was picked beats the import suggestion", () =
     app.select(csv("f.csv"));
     await settle(app);
     await pick(app, "floodlight");
-    b.ok("bom:f.csv", "X");
+    b.ok("src:f.csv", "X");
     await settle(app);
     assert.match(note(app), /Checking .\s*floodlight\s*./, "import does not clear the newer check");
     checks.get("floodlight").resolve(match("led_lights"));
@@ -486,4 +497,60 @@ test("a check that finishes after the page unmounted does nothing", () =>
     checks.get("hair dryer").resolve(match("motorised_tools_small_appliances"));
     await app.flush();
     checks.get("hair dryer").reject?.(new Error("late"));
+  }));
+
+// ---- I2: a family chosen before the upload is the user's ----------------
+test("a listed family picked before the upload goes with it and beats a draft that names another", () =>
+  fscenario(async (app, b) => {
+    await pick(app, "led_lights");
+    app.select(csv("f.csv"));
+    await settle(app);
+    assert.equal(b.requests[0].form.get("family"), "led_lights", "the explicit choice is sent for the backend to honour");
+    assert.equal(b.requests[0].form.has("family_hint"), false, "an explicit choice is not also a hint");
+    b.ok("src:f.csv", "X"); // a misbehaving draft naming family_X from the file
+    await settle(app);
+    assert.equal(comboValue(app), "led_lights");
+    assert.doesNotMatch(app.text(), /Product family/, "no note for a family the file did not choose");
+    assert.equal((await app.submit()).family, "led_lights");
+  }));
+
+test("an explicit None before the upload is sent as nothing and is not replaced by the file", () =>
+  fscenario(async (app, b) => {
+    await pick(app, "");
+    app.select(csv("f.csv"));
+    await settle(app);
+    assert.equal(b.requests[0].form.has("family"), false);
+    b.ok("src:f.csv", "X");
+    await settle(app);
+    assert.equal(comboValue(app), "");
+  }));
+
+test("the untouched default family is not sent as a choice; the file's own family applies with its note", () =>
+  fscenario(async (app, b) => {
+    app.select(csv("f.csv"));
+    await settle(app);
+    assert.equal(b.requests[0].form.has("family"), false, "the default is not an explicit selection");
+    assert.equal(b.requests[0].form.get("family_hint"), "motorised_tools_small_appliances", "it goes as a non-binding hint");
+    b.ok("src:f.csv", "X");
+    await settle(app);
+    assert.equal(comboValue(app), "family_X");
+    assert.match(app.text(), /Product family .*from your file/);
+    assert.equal((await app.submit()).family, "family_X");
+  }));
+
+test("a draft grouped by the default hint keeps the default, says so, and does not count as a choice", () =>
+  fscenario(async (app, b) => {
+    app.select(csv("f.csv"));
+    await settle(app);
+    b.okWith("src:f.csv", { ...reply("X"), family: "motorised_tools_small_appliances", family_source: "default", product: { ...reply("X").product, family: "motorised_tools_small_appliances" } });
+    await settle(app);
+    assert.equal(comboValue(app), "motorised_tools_small_appliances");
+    assert.match(app.text(), /grouped as .*the default/i);
+    assert.doesNotMatch(app.text(), /Product family/, "a default is never presented as the user's or the file's choice");
+    // The next upload still sends the default as a hint, not as a choice.
+    app.tab("bom");
+    app.select(csv("g.csv"));
+    await settle(app);
+    assert.equal(b.requests.at(-2).form.has("family"), false);
+    assert.equal(b.requests.at(-2).form.get("family_hint"), "motorised_tools_small_appliances");
   }));

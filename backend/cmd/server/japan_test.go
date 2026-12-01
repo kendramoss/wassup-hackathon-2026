@@ -28,14 +28,14 @@ func TestJapanAuthorityWiring(t *testing.T) {
 		t.Setenv("JAPAN_LITELLM_BASE_URL", "https://gateway.example/v1")
 		t.Setenv("JAPAN_LITELLM_API_KEY", "secret")
 		for _, provider := range []string{config.ProviderVertex, config.ProviderFake} {
-			got, err := japanAuthority(config.Config{LLMProvider: provider}, nil, meter, logger)
+			got, err := japanAuthority(config.Config{LLMProvider: provider}, nil, meter, newTestRuntime(t), logger)
 			if err != nil || got.Engine != nil || got.Market != "" {
 				t.Fatalf("%v without JAPAN_ENGINE: authority %+v, err %v; want none", provider, got, err)
 			}
 		}
 		// A malformed gateway is also ignored while the gate is off.
 		t.Setenv("JAPAN_LITELLM_BASE_URL", "http://gateway.example")
-		if got, err := japanAuthority(config.Config{LLMProvider: config.ProviderVertex}, nil, meter, logger); err != nil || got.Engine != nil {
+		if got, err := japanAuthority(config.Config{LLMProvider: config.ProviderVertex}, nil, meter, newTestRuntime(t), logger); err != nil || got.Engine != nil {
 			t.Fatalf("gate off must ignore gateway settings: %+v, %v", got, err)
 		}
 	})
@@ -43,7 +43,7 @@ func TestJapanAuthorityWiring(t *testing.T) {
 	t.Run("vertex without a model fails closed", func(t *testing.T) {
 		t.Setenv("JAPAN_LITELLM_BASE_URL", "")
 		t.Setenv("JAPAN_LITELLM_API_KEY", "")
-		got, err := japanAuthority(config.Config{LLMProvider: config.ProviderVertex, JapanEngine: true}, nil, meter, logger)
+		got, err := japanAuthority(config.Config{LLMProvider: config.ProviderVertex, JapanEngine: true}, nil, meter, newTestRuntime(t), logger)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -55,7 +55,7 @@ func TestJapanAuthorityWiring(t *testing.T) {
 	t.Run("fake provider", func(t *testing.T) {
 		t.Setenv("JAPAN_LITELLM_BASE_URL", "")
 		t.Setenv("JAPAN_LITELLM_API_KEY", "")
-		got, err := japanAuthority(config.Config{LLMProvider: config.ProviderFake, JapanEngine: true}, nil, meter, logger)
+		got, err := japanAuthority(config.Config{LLMProvider: config.ProviderFake, JapanEngine: true}, nil, meter, newTestRuntime(t), logger)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -76,7 +76,7 @@ func TestJapanAuthorityWiring(t *testing.T) {
 			return llm.Response{Text: `{"outcome":"qualifies","criterion":"CTH","origin_country":"Viet Nam","deciding_rule":"Change of heading","confidence":0.7,"reasoning":"Illustrative.","cited_rulings":[]}`}, nil
 		}}
 		cfg := config.Config{LLMProvider: config.ProviderVertex, JapanEngine: true, EngineModel: "engine-model-x"}
-		got, err := japanAuthority(cfg, model, meter, logger)
+		got, err := japanAuthority(cfg, model, meter, newTestRuntime(t), logger)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -105,12 +105,12 @@ func TestJapanAuthorityWiring(t *testing.T) {
 		t.Setenv("JAPAN_LITELLM_API_KEY", "secret")
 		model := llm.FakeText(`{}`)
 		cfg := config.Config{LLMProvider: config.ProviderVertex, JapanEngine: true, EngineModel: "engine-model-x"}
-		got, err := japanAuthority(cfg, model, meter, logger)
+		got, err := japanAuthority(cfg, model, meter, newTestRuntime(t), logger)
 		if err != nil || got.Engine == nil {
 			t.Fatalf("gateway Japan: %+v, %v", got, err)
 		}
 		t.Setenv("JAPAN_LITELLM_API_KEY", "")
-		if _, err := japanAuthority(cfg, model, meter, logger); err == nil {
+		if _, err := japanAuthority(cfg, model, meter, newTestRuntime(t), logger); err == nil {
 			t.Fatal("half-set gateway must fail closed, not fall back to the engine model")
 		}
 	})
@@ -118,7 +118,7 @@ func TestJapanAuthorityWiring(t *testing.T) {
 	t.Run("invalid gateway fails closed", func(t *testing.T) {
 		t.Setenv("JAPAN_LITELLM_BASE_URL", "http://gateway.example")
 		t.Setenv("JAPAN_LITELLM_API_KEY", "secret")
-		_, err := japanAuthority(config.Config{LLMProvider: config.ProviderVertex, JapanEngine: true}, nil, meter, logger)
+		_, err := japanAuthority(config.Config{LLMProvider: config.ProviderVertex, JapanEngine: true}, nil, meter, newTestRuntime(t), logger)
 		if err == nil || !strings.Contains(err.Error(), "HTTPS URL") {
 			t.Fatalf("invalid gateway error = %v, want an HTTPS URL error", err)
 		}
@@ -127,7 +127,7 @@ func TestJapanAuthorityWiring(t *testing.T) {
 	t.Run("gateway registered without Vertex", func(t *testing.T) {
 		t.Setenv("JAPAN_LITELLM_BASE_URL", "https://gateway.example/v1")
 		t.Setenv("JAPAN_LITELLM_API_KEY", "secret")
-		got, err := japanAuthority(config.Config{LLMProvider: config.ProviderVertex, JapanEngine: true}, nil, meter, logger)
+		got, err := japanAuthority(config.Config{LLMProvider: config.ProviderVertex, JapanEngine: true}, nil, meter, newTestRuntime(t), logger)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -5,6 +5,26 @@ import type { components, paths } from "./schema";
 import type { BrokerPacket, CreateReviewBody, CreateReviewResponse, DecisionKind, ReviewList, ReviewSummary } from "../broker-review";
 
 type S = components["schemas"];
+
+export type SourceExpiry = { source_id?: string; source_expires_at?: string };
+
+export function sourceReferenceExpired(id?: string, expires?: string, now = Date.now()): boolean {
+  if (!id || !expires) return false;
+  const at = Date.parse(expires);
+  return !Number.isFinite(at) || now >= at;
+}
+
+export function prepareSourceRequest<T extends object>(body: T, now = Date.now()): T {
+  const value = body as T & SourceExpiry;
+  if (sourceReferenceExpired(value.source_id, value.source_expires_at, now)) {
+    throw new Error("Upload reference expired. Your edits are kept. Refresh the reference or re-upload the original.");
+  }
+  if (!("source_expires_at" in body)) return body;
+  const copy = { ...body };
+  delete (copy as SourceExpiry).source_expires_at;
+  return copy;
+}
+
 export type CaseResponse = S["CaseResponse"];
 export type CaseSummary = S["CaseSummary"];
 export type Prediction = S["Prediction"];
@@ -13,7 +33,7 @@ export type Product = S["Product"];
 export type Plant = S["Plant"];
 export type Component = S["Component"];
 export type Operation = S["Operation"];
-export type PredictRequest = S["PredictRequest"];
+export type PredictRequest = S["PredictRequest"] & SourceExpiry;
 export type PlanRequest = S["PlanRequest"];
 export type PlanResult = S["PlanResult"];
 export type Plan = S["Plan"];
@@ -80,6 +100,8 @@ export type AskResponse = Json<"/v1/cases/{id}/ask", "post">;
 export type WatchRunResponse = Json<"/v1/watch/run", "post">;
 export type ExtractResponse = Json<"/v1/products/extract", "post">;
 export type ExtractMediaResponse = Json<"/v1/products/extract-media", "post">;
+// The draft of an uploaded source (POST /v1/sources/{source}/extract).
+export type SourceDraft = Json<"/v1/sources/{source}/extract", "post">;
 export type BatchResponse = Json<"/v1/cases/batch", "post">;
 export type HistoryEvent = NonNullable<CaseResponse["history"]>[number];
 export type PlanEstimate = S["PlanEstimate"];
@@ -355,8 +377,9 @@ const enc = encodeURIComponent;
 // A request that carries money: an inactive operating-cost block is left out,
 // so with nothing entered the request is the legacy request exactly (#281).
 function wireRequest<B extends { economics?: Economics }>(body: B): B {
-  const e = economicsOnWire(body.economics);
-  return e === body.economics ? body : { ...body, economics: e };
+  const clean = prepareSourceRequest(body);
+  const e = economicsOnWire(clean.economics);
+  return e === clean.economics ? clean : { ...clean, economics: e };
 }
 function noOps<B extends { economics?: Economics }>(body: B): B {
   return body.economics?.operations === undefined ? body : { ...body, economics: withoutOps(body.economics) };
@@ -462,6 +485,13 @@ export const api = {
   // most four at a time, shared by the list and the cards (#1079).
   exampleCase: (id: string) => exampleLoads(id, () => call<CaseResponse>(`/cases/${enc(id)}`)),
   predict: (body: PredictRequest) => post<CaseResponse>("/cases/predict", wireRequest(body)),
+  uploadSource: (body: PredictRequest) => post<S["UploadedSource"]>("/sources", wireRequest(body)),
+  // Original files (form fields "file" 1-4 times, "name", "family") to an
+  // authenticated prepared source; the browser sets the multipart header.
+  uploadSourceFiles: (form: FormData, signal?: AbortSignal) => call<S["UploadedSource"]>("/sources", { method: "POST", body: form, signal }),
+  // The draft of a prepared source: no file leaves the application again.
+  // The route reads a JSON object, so the body is an empty one.
+  extractSource: (source: string, signal?: AbortSignal) => post<SourceDraft>(`/sources/${enc(source)}/extract`, {}, signal),
   answers: (id: string, answers: { question: string; answer: string }[]) =>
     post<CaseResponse>(`/cases/${enc(id)}/answers`, { answers }),
   // Cost and time of a plan search before it runs; no model call (D87).

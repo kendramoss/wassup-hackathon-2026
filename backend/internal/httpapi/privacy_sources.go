@@ -1,0 +1,407 @@
+package httpapi
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential/enforce"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential/workflow"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/domain"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/extract"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/jurisdiction"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/media"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/planner"
+)
+
+// reservedSourceKeys are written only by the server from parsed bytes or from
+// the stored source. A client value under any of these names is discarded at
+// every entry, so table facts are always rebuilt from authenticated bytes.
+var reservedSourceKeys = []string{"sheet_facts", "tables", "unreadable", "source_unreadable", "source_facts", "source_facts_status", "source_facts_cut"}
+
+func stripReservedSourceKeys(m map[string]any) {
+	for _, k := range reservedSourceKeys {
+		delete(m, k)
+	}
+}
+
+func sourceMediaFacts(prepared media.Prepared) string {
+	var text strings.Builder
+	text.WriteString(prepared.Text)
+	for _, missing := range prepared.Unreadable {
+		fmt.Fprintf(&text, "\nMISSING SOURCE TEXT: FILE %d PAGE %d: %s. Do not infer missing facts.\n", missing.File, missing.Page, missing.What)
+	}
+	return text.String()
+}
+func (a *api) savePrivacySource(r *http.Request, value any) (map[string]any, error) {
+	op, ok := enforce.OperationFrom(r.Context())
+	if !ok {
+		return nil, confidential.ErrDenied
+	}
+	clean, err := a.privacyPrepared(r.Context(), value)
+	if err != nil {
+		return nil, err
+	}
+	b, err := json.Marshal(clean)
+	if err != nil {
+		return nil, confidential.ErrAmbiguousEntity
+	}
+	sealed, err := a.d.Privacy.Service().SealArtifact(r.Context(), op.Principal(), op.Scope(), op.Purpose(), "source", string(b))
+	if err != nil {
+		return nil, err
+	}
+	ws, _ := a.principalOf(r).wsScope()
+	ref, err := a.d.PrivacyAuthority.SaveUpload(r.Context(), op.Principal(), op.Scope(), sealed, ws)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"source_id": ref.ID, "expires_at": ref.Expires}, nil
+}
+func (a *api) uploadSource(w http.ResponseWriter, r *http.Request) {
+	if !a.principalOf(r).Verified() {
+		writeError(w, 401, "unauthorized", "sign in or use an API key to upload a private source", nil)
+		return
+	}
+	var value map[string]any
+	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/") {
+		files, name, family, hint, err := readSourceFiles(w, r)
+		defer func() {
+			for _, f := range files {
+				clear(f.Data)
+			}
+		}()
+		switch {
+		case errors.Is(err, errMediaTooLarge):
+			writeError(w, http.StatusRequestEntityTooLarge, "invalid_input", err.Error(), nil)
+			return
+		case errors.Is(err, errMediaType):
+			writeError(w, http.StatusUnsupportedMediaType, "invalid_input", err.Error(), nil)
+			return
+		case err != nil:
+			a.fail(w, r, err)
+			return
+		}
+		preparer, ok := a.d.MediaExtractor.(interface {
+			PrepareMedia(context.Context, []extract.File) (media.Prepared, error)
+		})
+		if !ok {
+			a.fail(w, r, &media.PrepareError{Code: media.CodeUnavailable})
+			return
+		}
+		prepared, err := preparer.PrepareMedia(r.Context(), files)
+		if err != nil {
+			a.fail(w, r, err)
+			return
+		}
+		if family != "" {
+			if _, known := a.d.Templates[family]; !known {
+				a.fail(w, r, fmt.Errorf("%w: family %q has no template; known: %s", domain.ErrInvalid, family, a.families()))
+				return
+			}
+		}
+		value = map[string]any{"facts": sourceMediaFacts(prepared), "name": name, "family": family, "unreadable": prepared.Unreadable}
+		if _, known := a.d.Templates[hint]; hint != "" && known {
+			value["family_hint"] = hint
+		}
+		sf := extract.ReadSheetFacts(r.Context(), files)
+		tables, status := extract.BuildTables(r.Context(), files, prepared)
+		if status != "" {
+			// The typed tables are what protects the columns; a document whose
+			// tables cannot be built is refused, never read as legacy text.
+			writeError(w, http.StatusUnprocessableEntity, "invalid_input", "this document's tables are too large or cannot be read safely; split it into smaller files", nil)
+			return
+		}
+		if len(tables) > 0 {
+			if sf == nil {
+				sf = &extract.SheetFacts{Sheets: []extract.SheetRead{}}
+			}
+			sf.Tables = tables
+		}
+		if sf != nil {
+			value["sheet_facts"] = sf
+		}
+	} else {
+		if err := decode(w, r, &value); err != nil {
+			a.fail(w, r, err)
+			return
+		}
+		stripReservedSourceKeys(value)
+		facts, _ := value["facts"].(string)
+		if strings.TrimSpace(facts) == "" && value["product"] == nil {
+			writeError(w, 400, "invalid_input", "facts or a product are required", nil)
+			return
+		}
+	}
+	out, err := a.savePrivacySource(r, value)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, 201, out)
+}
+func (a *api) extractSource(w http.ResponseWriter, r *http.Request) {
+	var in map[string]any
+	if err := decode(w, r, &in); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	if in["product"] != nil {
+		writeJSON(w, 200, in)
+		return
+	}
+	if a.d.Extractor == nil {
+		writeError(w, 503, "internal", "product extraction is unavailable", nil)
+		return
+	}
+	facts, _ := in["facts"].(string)
+	name, _ := in["name"].(string)
+	name = strings.TrimSpace(name)
+	var sf *extract.SheetFacts
+	if raw, ok := in["sheet_facts"]; ok {
+		b, _ := json.Marshal(raw)
+		sf = &extract.SheetFacts{}
+		if json.Unmarshal(b, sf) != nil {
+			sf = nil
+		}
+	}
+	family, _ := in["family"].(string)
+	family = strings.TrimSpace(family)
+	familySource := ""
+	if family != "" {
+		familySource = "given"
+	} else if sf != nil && sf.Family != "" {
+		key := strings.ToLower(strings.TrimSpace(sf.Family))
+		for id, t := range a.d.Templates {
+			if strings.ToLower(id) == key || strings.ToLower(t.Name) == key {
+				family, familySource = id, "file"
+			}
+		}
+	}
+	if family == "" && familySource == "" {
+		if hint, _ := in["family_hint"].(string); hint != "" {
+			if _, known := a.d.Templates[hint]; known {
+				family, familySource = hint, "default"
+			}
+		}
+	}
+	var tm *planner.Template
+	if family != "" {
+		t, known := a.d.Templates[family]
+		if !known {
+			a.fail(w, r, fmt.Errorf("%w: family %q has no template; known: %s", domain.ErrInvalid, family, a.families()))
+			return
+		}
+		tm = &t
+	}
+	nameSource := ""
+	if name == "" && sf != nil && strings.TrimSpace(sf.Product) != "" {
+		name, nameSource = strings.TrimSpace(sf.Product), "file"
+	}
+	draft, err := a.d.Extractor.Extract(r.Context(), facts, name, tm)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	if name == "" && draft.Product.Name != "" {
+		nameSource = "ai"
+	}
+	draft.NameSource = nameSource
+	if tm != nil {
+		draft.Family, draft.FamilySource = family, familySource
+	}
+	sf.Apply(&draft)
+	draft.SourceFacts, draft.SourceFactsCut = sf.FactsBlock(facts)
+	if len(draft.SourceFactsCut) > 0 {
+		draft.Warnings = append(draft.Warnings, "Only part of the document's facts will go into the check: "+strings.Join(draft.SourceFactsCut, "; ")+".")
+	}
+	if metadata, ok := in["source_unreadable"]; ok {
+		raw, _ := json.Marshal(metadata)
+		var missing []extract.Unreadable
+		if json.Unmarshal(raw, &missing) == nil {
+			draft.Unreadable = append(draft.Unreadable, missing...)
+		}
+	}
+	writeJSON(w, 200, draft)
+}
+func (a *api) sourceBody(r *http.Request, body any, ctx context.Context, p confidential.Principal) (any, *workflow.UploadRef, []string, error) {
+	m, ok := body.(map[string]any)
+	if !ok {
+		return body, nil, nil, nil
+	}
+	// The document's facts and their status are decided here from the stored
+	// source; whatever a client sends under these names is discarded.
+	stripReservedSourceKeys(m)
+	sourceID, _ := m["source_id"].(string)
+	if sourceID == "" {
+		sourceID = r.PathValue("source")
+	}
+	if sourceID == "" {
+		return body, nil, nil, nil
+	}
+	actual := a.principalOf(r)
+	if !actual.Verified() && actual.Owner == "" {
+		return nil, nil, nil, confidential.ErrDenied
+	}
+	ref, sealed, err := a.d.PrivacyAuthority.ResolveUpload(ctx, p, sourceID)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	sourcePrincipal := p
+	sourcePrincipal.Tenant = ref.Scope.Tenant
+	sourceContext := a.d.PrivacyAuthority.WithAccess(ctx, sourcePrincipal, a.privacyAccess(r, actual))
+	raw, err := a.d.Privacy.Service().OpenArtifact(sourceContext, sourcePrincipal, ref.Scope, confidential.PurposeCustomerWorkflow, "source", sealed)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	var stored map[string]any
+	if json.Unmarshal([]byte(raw), &stored) != nil {
+		return nil, nil, nil, confidential.ErrStale
+	}
+	out := map[string]any{}
+	// A supplied product or narrative is a replacement, not a request to revive
+	// omitted narrative/holding/cost inputs. Explicit request values still win below.
+	replacement := m["product"] != nil || m["facts"] != nil
+	for _, k := range []string{"facts", "product", "family", "name", "date", "current_origin", "jurisdiction", "japan", "economics"} {
+		if replacement && (k == "facts" || k == "current_origin" || k == "economics") {
+			continue
+		}
+		if v, yes := stored[k]; yes {
+			out[k] = v
+		}
+	}
+	for k, v := range m {
+		if k != "source_id" {
+			out[k] = v
+		}
+	}
+	if strings.HasSuffix(r.URL.Path, "/extract") {
+		if missing, ok := stored["unreadable"]; ok {
+			out["source_unreadable"] = missing
+		}
+		for _, k := range []string{"sheet_facts", "family_hint"} {
+			if v, ok := stored[k]; ok {
+				if sf, isMap := v.(map[string]any); isMap && k == "sheet_facts" && m["facts"] != nil {
+					// The caller's own facts replace the document's text; the
+					// stored tables would regenerate it, so they are not carried.
+					cp := make(map[string]any, len(sf))
+					for name, field := range sf {
+						if name != "tables" {
+							cp[name] = field
+						}
+					}
+					v = cp
+				}
+				out[k] = v
+			}
+		}
+	}
+	if r.URL.Path == "/v1/cases/predict" {
+		delete(out, "name")
+		if block, _ := stored["source_facts"].(string); block != "" {
+			out["source_facts"], out["source_facts_status"] = block, "included"
+			if cut, _ := stored["source_facts_cut"].([]any); len(cut) > 0 {
+				out["source_facts_status"] = "included_partial"
+			}
+			switch {
+			case m["facts"] != nil && !generatedFacts(stored["product"], m):
+				// the caller's own facts replace the narrative
+				delete(out, "source_facts")
+				out["source_facts_status"] = "omitted_facts_replaced"
+			case m["product"] != nil && !sameProduct(stored["product"], m["product"]):
+				delete(out, "source_facts")
+				out["source_facts_status"] = "omitted_product_edited"
+			}
+		}
+	}
+	var sealedTyped []string
+	for _, k := range []string{"facts", "source_facts"} {
+		if s, ok := out[k].(string); ok && s != "" && m[k] == nil {
+			sealedTyped = append(sealedTyped, s)
+		}
+	}
+	return out, &ref, sealedTyped, nil
+}
+func (a *api) addDraftReference(r *http.Request, b *privacyBuffer) error {
+	if b.status >= 400 {
+		return nil
+	}
+	p := r.URL.Path
+	if p != "/v1/products/extract" && p != "/v1/products/extract-media" && p != "/v1/products/import" && !strings.HasSuffix(p, "/extract") && !(r.Method == "GET" && (strings.HasPrefix(p, "/v1/cases/") || strings.HasPrefix(p, "/v1/demos/")) && r.PathValue("id") != "") {
+		return nil
+	}
+	principal := a.principalOf(r)
+	if !principal.mayCreateCases() {
+		return nil
+	}
+	if !principal.Verified() && principal.Owner == "" {
+		return nil
+	}
+	var draft map[string]any
+	if json.Unmarshal(b.body.Bytes(), &draft) != nil {
+		return confidential.ErrAmbiguousEntity
+	}
+	var payload any = draft
+	if prediction, ok := draft["predict"].(map[string]any); ok {
+		payload = prediction
+	}
+	if state := privacyStateOf(r.Context()); state != nil && state.snapshot != nil && r.Method == "GET" {
+		snapshot := state.snapshot
+		payload = map[string]any{"facts": a.withSupplierFacts(*snapshot, snapshot.Facts), "product": snapshot.Product, "family": snapshot.Family, "date": snapshot.Date, "economics": snapshot.Economics, "jurisdiction": jurisdiction.Of(snapshot.Jurisdiction).Code, "japan": snapshot.Japan}
+	}
+	ref, err := a.savePrivacySource(r, payload)
+	if err != nil {
+		return err
+	}
+	for k, v := range ref {
+		draft[k] = v
+	}
+	raw, err := json.Marshal(draft)
+	if err != nil {
+		return err
+	}
+	b.body = *bytes.NewBuffer(raw)
+	return nil
+}
+
+// generatedFacts reports whether the request's facts are exactly what the page
+// writes from the request's own product when no family applies, and that
+// product's description is the draft's: then the request holds no narrative of
+// its own, and the sealed document block may follow (the product check still
+// runs). Anything else, even a changed line, is the caller's own narrative. A
+// client flag is never read; this is decided from the text and the stored draft.
+func generatedFacts(stored any, m map[string]any) bool {
+	facts, ok := m["facts"].(string)
+	if !ok || m["product"] == nil || m["family"] != nil && m["family"] != "" {
+		return false
+	}
+	was, now := asProduct(stored), asProduct(m["product"])
+	if was == nil || now == nil || strings.TrimSpace(was.Description) != strings.TrimSpace(now.Description) {
+		return false
+	}
+	return facts == extract.StructuredFacts(*now)
+}
+
+// sameProduct reports whether a request's product reads the same, for a
+// prediction, as the draft the source stored (extract.ProductFingerprint).
+// Anything that does not decode as a product is a difference.
+func sameProduct(stored, request any) bool {
+	a, b := asProduct(stored), asProduct(request)
+	return a != nil && b != nil && extract.ProductFingerprint(*a) == extract.ProductFingerprint(*b)
+}
+
+func asProduct(v any) *domain.Product {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return nil
+	}
+	var p domain.Product
+	if json.Unmarshal(raw, &p) != nil {
+		return nil
+	}
+	return &p
+}
