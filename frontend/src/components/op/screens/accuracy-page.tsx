@@ -162,26 +162,23 @@ function PlanBars({ rows }: { rows: { label: string; correct: number; total: num
 const outcomeGroups = [
   { key: "auto-right", label: "Auto-accepted, right", count: autoRight, tone: "border-ok bg-ok" },
   { key: "auto-wrong", label: "Auto-accepted, wrong", count: autoWrong, tone: "border-fail bg-fail" },
-  { key: "review-right", label: "Human review, right", count: reviewRight, tone: "border-ask-line bg-wash" },
-  { key: "review-wrong", label: "Human review, wrong", count: reviewWrong, tone: "border-dashed border-fail bg-fail-wash" },
+  { key: "review-right", label: "Human review, right", count: reviewRight, tone: "border-ok bg-ok-wash" },
+  { key: "review-wrong", label: "Human review, wrong", count: reviewWrong, tone: "border-fail bg-fail-wash" },
 ];
 
 function Kpi({ title, value, lead, children }: { title: string; value: string; lead?: boolean; children: React.ReactNode }) {
   return (
-    <div className={cx(
-      "flex min-w-0 flex-col rounded-[2px] border p-4 sm:p-5",
-      lead ? "border-ink bg-ink text-paper" : "border-edge bg-sheet text-ink",
-    )}>
-      <dt className="text-sm font-medium leading-snug">{title}</dt>
-      <dd className="mt-3 text-[clamp(2.55rem,6.2vw,4.5rem)] font-bold leading-none tracking-[-0.075em] tabular-nums">{value}</dd>
-      <dd className={cx("duo mt-3 text-sm leading-relaxed", lead ? "text-paper" : "text-dim")}>{children}</dd>
+    <div className={cx("biz-card flex min-w-0 flex-col p-6", lead && "shadow-[0_8px_24px_rgba(19,33,58,0.05),inset_0_0_0_2px_var(--ok)]")}>
+      <dt className="text-sm text-dim">{title}</dt>
+      <dd className="mt-2 font-mono text-[clamp(2.4rem,4.6vw,3.4rem)] font-medium leading-none tracking-[-0.03em] tabular-nums">{value}</dd>
+      <dd className="duo mt-3 text-sm leading-relaxed text-dim">{children}</dd>
     </div>
   );
 }
 
 function OutcomeMatrix() {
   return (
-    <section aria-labelledby="acc-outcomes" className="mt-5 rounded-[2px] border border-edge bg-sheet px-4 py-5 sm:px-6">
+    <section aria-labelledby="acc-outcomes" className="biz-card mt-5 px-4 py-5 sm:px-6">
       <Head id="acc-outcomes" title="Where every ruling landed" meta="one tile per CBP ruling" />
       <div className="mt-4 grid items-start gap-5 md:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
         <div
@@ -658,7 +655,11 @@ export function AccuracyPage() {
           <Term explain="Substantial transformation: the origin is the last country where the product became a new article, with a new name, character or use.">CBP’s main origin test</Term> only, not every market or rule set.</p>
         {/* #685: the pretraining caveat is visible without a click; the full
             wording stays in the "Test set and confidence intervals" fold. */}
-        <p className="read mt-1 max-w-[65ch] text-sm text-dim">Gemini may have seen some of these rulings in pretraining; we can’t measure how many.</p>
+        <p className="read mt-3 flex max-w-[92ch] flex-wrap gap-x-5 gap-y-1.5 text-sm text-dim">
+          <span className="flex items-center gap-1.5"><span aria-hidden="true" className="size-1.5 rounded-full bg-ok" />No fine-tuning: Gemini on Vertex AI with retrieval and calibration</span>
+          <span className="flex items-center gap-1.5"><span aria-hidden="true" className="size-1.5 rounded-full bg-ok" />Gemini may have seen some of these rulings in pretraining; we can’t measure how many.</span>
+          <a href="#misses" onClick={openFailures} className="flex items-center gap-1.5 text-ok hover:underline"><span aria-hidden="true" className="size-1.5 rounded-full bg-ok" />All {misses.length} misses listed below</a>
+        </p>
       </header>
       <dl className="mt-6 grid gap-3 md:grid-cols-3">
         <Kpi title="Overall accuracy" value={pct(correct / n)} lead>
@@ -674,13 +675,34 @@ export function AccuracyPage() {
         </Kpi>
       </dl>
 
+      <MovesMatched />
       <OutcomeMatrix />
-      <ChallengeEvidence features={challengeStudies} />
-      <PlanEvidence calibration={data?.verifier_calibration} />
-      <MarketEvidence />
-      <TariffWatchEvidence />
 
-      <section className="mt-8" aria-labelledby="acc-limits">
+      {/* Canvas 09 (1 Dec): every other result is one row you open. */}
+      <h2 className="mt-10 text-[22px] font-medium tracking-[-0.02em]">Other tests</h2>
+      <div className="mt-3">
+      <details ref={failures} id="misses" className="group scroll-mt-20 border-b border-t border-line">
+        <summary className="flex min-h-12 list-none items-center gap-2.5 text-[15px] text-ink hover:text-ok [&::-webkit-details-marker]:hidden">
+          <span aria-hidden="true" className="inline-block w-3 text-dim group-open:rotate-90">▸</span>
+          <span className="font-medium">Where it was wrong</span>
+          <span className="text-sm text-dim">· the {misses.length} misses, one by one</span>
+        </summary>
+        <KnownFailures all={allMisses} onAllChange={setAllMisses} />
+      </details>
+      <Fold title="Production-move plans" meta="how often the suggested move matched">
+        <PlanEvidence calibration={data?.verifier_calibration} />
+      </Fold>
+      <Fold title="Other markets" meta="RCEP, Japan, USMCA, ASEAN">
+        <MarketEvidence />
+      </Fold>
+      <Fold title={<>Generated challenge tests<Tech /></>} meta="made-up cases it should refuse">
+        <ChallengeEvidence features={challengeStudies} />
+      </Fold>
+      <Fold title={<>Tariff watch<Tech /></>} meta="how changes are tracked">
+        <TariffWatchEvidence />
+      </Fold>
+      <Fold title={<>Test set, intervals and limits<Tech /></>} meta={`how the ${n} were picked`}>
+      <section aria-labelledby="acc-limits">
         <h2 id="acc-limits" className="eyebrow">Test limits</h2>
         <ul className="read mt-2 flex max-w-[92ch] list-disc flex-col gap-1.5 pl-5 text-sm text-dim">
           <li>{copy.jurisdiction.notCovered}</li>
@@ -988,17 +1010,38 @@ export function AccuracyPage() {
         </Fold>
       </div>
 
+      </Fold>
+      </div>
+
       <nav aria-label="Explore the evidence" className="mt-8 flex flex-wrap gap-3 border-t border-line pt-5">
         <ButtonLink href="#misses" onClick={openFailures} className="max-sm:min-h-11">See all {misses.length} known failures →</ButtonLink>
         <ButtonLink href="/technical/method" variant="ghost" className="max-sm:min-h-11">How it is built →</ButtonLink>
       </nav>
-      <details ref={failures} id="misses" className="group mt-4 scroll-mt-20 border-b border-line">
-        <summary className="flex min-h-11 list-none items-center gap-2 text-sm text-ink hover:text-ok [&::-webkit-details-marker]:hidden">
-          <span aria-hidden="true" className="inline-block w-3 text-dim group-open:rotate-90">▸</span>
-          Failure table and patterns
-        </summary>
-        <KnownFailures all={allMisses} onAllChange={setAllMisses} />
-      </details>
     </Main>
+  );
+}
+
+function Tech() {
+  return <span className="ml-2 rounded-md bg-wash px-2 py-0.5 text-xs font-normal text-dim">Technical</span>;
+}
+
+// The moves result in one line (canvas 09), from the same pinned pairs the
+// Production-move plans fold breaks down.
+function MovesMatched() {
+  const [precision, found] = planOutcomes;
+  return (
+    <section aria-labelledby="acc-moves" className="biz-card mt-5 flex flex-wrap items-center gap-x-8 gap-y-2 px-6 py-5">
+      <p className="font-mono text-[40px] font-medium leading-none tracking-[-0.03em] tabular-nums">
+        {precision.correct} of {precision.total}
+      </p>
+      <div className="min-w-0">
+        <h2 id="acc-moves" className="text-base font-semibold">
+          Moves that matched Customs&apos; later answer
+        </h2>
+        <p className="mt-1 text-sm text-dim">
+          18 before-and-after Customs cases · every move it showed was right · it found {found.correct} of the {found.total} real changes
+        </p>
+      </div>
+    </section>
   );
 }

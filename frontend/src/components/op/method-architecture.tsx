@@ -22,6 +22,25 @@ function Schema({ title, fields }: { title: string; fields: ReadonlyArray<readon
   );
 }
 
+// Every step's inputs and outputs, for the Technical fold (canvas 10).
+export function MethodSchemas() {
+  return (
+    <div className="flex flex-col gap-6">
+      {methodStages.map((st, i) => (
+        <section key={st.id} aria-label={st.title}>
+          <h4 className="text-sm font-semibold">
+            {String(i + 1).padStart(2, "0")} {st.title} <span className="font-normal text-dim">· {st.label}</span>
+          </h4>
+          <div className="mi-schema-pair mt-2">
+            <Schema title="Input" fields={st.input} />
+            <Schema title="Output" fields={st.output} />
+          </div>
+        </section>
+      ))}
+    </div>
+  );
+}
+
 export function MethodArchitecture() {
   const [active, setActive] = useState<number>(0);
   const nodes = useRef<Array<HTMLButtonElement | null>>([]);
@@ -46,8 +65,8 @@ export function MethodArchitecture() {
   return (
     <section id="how-its-built" className="mi-section" aria-labelledby="mi-architecture">
       <header className="mi-section-title">
-        <h2 id="mi-architecture">System architecture</h2>
-        <span>U.S. origin and production moves</span>
+        <h2 id="mi-architecture">Six steps</h2>
+        <span>each names its model</span>
       </header>
       <div className="mi-architecture">
         <div className="mi-node-rail" role="tablist" aria-label="Architecture stages" aria-orientation="vertical">
@@ -92,10 +111,6 @@ export function MethodArchitecture() {
           <div className="mi-inspector-heading">
             <h3>{stage.title}</h3>
             <span className="mi-badge">{stage.label}</span>
-          </div>
-          <div className="mi-schema-pair">
-            <Schema title="Input" fields={stage.input} />
-            <Schema title="Output" fields={stage.output} />
           </div>
           <section className="mi-enforced" aria-labelledby="mi-enforced">
             <h4 id="mi-enforced">Guardrail</h4>
