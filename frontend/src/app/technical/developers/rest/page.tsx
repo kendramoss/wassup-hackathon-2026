@@ -7,7 +7,7 @@ export default function Page() {
   return (
     <>
       <div className="dev-head">
-        <h1>Look at each endpoint closely</h1>
+        <h1>What each endpoint does</h1>
       </div>
       <RestPicker />
     </>

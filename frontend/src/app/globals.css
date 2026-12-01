@@ -373,8 +373,13 @@ html { scrollbar-width: none; }
 html::-webkit-scrollbar { display: none; }
 * { scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
 .page-scroll { user-select: none; position: fixed; right: 20px; top: 50%; transform: translateY(-50%); z-index: 45; width: 20px; cursor: pointer; touch-action: none; }
-.page-scroll-track { position: absolute; left: 9.5px; top: 0; bottom: 0; width: 1px; background: var(--edge); }
-.page-scroll-pill { position: absolute; left: 7px; width: 6px; height: 18px; border-radius: 3px; background: var(--ok); cursor: grab; }
+.page-scroll-track { position: absolute; left: 9.5px; top: 0; bottom: 0; width: 1px; background: var(--line); }
+.page-scroll-pill { position: absolute; left: 8px; width: 4px; border-radius: 2px; background: var(--ok); cursor: grab; }
+/* The inchworm: the leading end goes first and holds, then the trailing end
+   catches up, so the bar stretches and settles back to its length. */
+.page-scroll-pill[data-dir="down"] { transition: bottom 140ms cubic-bezier(.22, 1, .36, 1), top 360ms cubic-bezier(.65, 0, .35, 1) 180ms; }
+.page-scroll-pill[data-dir="up"] { transition: top 140ms cubic-bezier(.22, 1, .36, 1), bottom 360ms cubic-bezier(.65, 0, .35, 1) 180ms; }
 .page-scroll:active .page-scroll-pill { cursor: grabbing; }
+@media (prefers-reduced-motion: reduce) { .page-scroll-pill { transition: none !important; } }
 @media (pointer: coarse) { .page-scroll { display: none; } }
 @media print { .page-scroll { display: none; } }
