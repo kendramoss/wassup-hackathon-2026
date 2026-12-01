@@ -8,13 +8,13 @@ import { VIEWER_REASON, caseReadOnly } from "@/lib/roles";
 import { copy } from "@/lib/copy";
 import { conf, money, originShort } from "@/lib/format";
 import { CaseShell, type CaseCtx } from "../case-shell";
-import { DemoNote, Elapsed, ErrorBox, Footer, Main, Next } from "../chrome";
+import { Elapsed, ErrorBox, Footer, Main, Next } from "../chrome";
 import { BandNet, OpsDetail, OpsScope, StaleMoneyBanner } from "../ops-result";
 import { netText } from "../ops-view";
 import { TierChip, moveKey, movePhrase } from "../plan-bits";
 import { PlanRuleChip, PlanRuleNote } from "../plan-rule";
 import { ReviewNote } from "../review-note";
-import { Button, ButtonLink, Chip, Country, Dimension, Flag, Fold, MiniRuler, Ruler, cx } from "../ui";
+import { Button, ButtonLink, Chip, Country, Flag, Fold, MiniRuler, Ruler, cx } from "../ui";
 
 export function CompareView() {
   return <CaseShell tab="plan">{(ctx) => <Compare {...ctx} />}</CaseShell>;
@@ -136,22 +136,27 @@ function Compare({ id, c, setCase }: CaseCtx) {
               </div>
             </>
           ) : (
-            <div>
-              <p className="eyebrow">Step 3 of 4 · {copy.plan.compare}</p>
-              <h1 className="duo mt-1 text-[26px] font-normal leading-tight tracking-[-0.05em]">Plans per country, ranked.</h1>
-              {ranked && <p className="duo mt-2 text-sm text-ask">No country found a precedent-supported move.</p>}
+            // Canvas 07 (1 Dec): say what the page does before anything runs.
+            <div className="flex flex-col gap-2.5">
+              <p className="eyebrow">Optional · {copy.plan.compare}</p>
+              <h1 className="text-[34px] font-medium leading-tight tracking-[-0.03em] sm:text-[40px]">Where should the parts go?</h1>
+              <p className="read max-w-[760px] text-lg text-body">Pick 2 to 4 countries. Each one is checked with the same move, and the results line up here.</p>
+              {ranked && <p className="duo text-sm text-ask">No country found a precedent-supported move.</p>}
             </div>
           )}
         </div>
       </section>
       <Main className="flex flex-col gap-7">
-        <fieldset>
-          <legend className="text-[11px] uppercase tracking-[0.08em] text-dimension">Countries to compare · 2–4</legend>
-          <div className="mt-2.5 flex flex-wrap gap-2.5">
+        <fieldset className="biz-card p-6">
+          <legend className="sr-only">Countries to compare, 2 to 4</legend>
+          <p aria-hidden="true" className="text-base font-semibold">
+            Countries to compare
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2.5">
             {options.map((o) => {
               const on = picked.includes(o);
               return (
-                <label key={o} className={cx("inline-flex cursor-pointer items-center gap-2 border px-2.5 py-1.5 text-[13px]", on ? "border-ok text-ok shadow-[2px_2px_0_var(--shadow)]" : "border-line bg-sheet")}>
+                <label key={o} className={cx("inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-full border px-3.5 text-sm", on ? "border-ok bg-ok-wash text-ok" : "border-line bg-white text-body hover:border-edge")}>
                   <input
                     type="checkbox"
                     className="sr-only"
@@ -160,7 +165,7 @@ function Compare({ id, c, setCase }: CaseCtx) {
                     onChange={() => setPicked(on ? picked.filter((x) => x !== o) : picked.length < 4 ? [...picked, o] : picked)}
                   />
                   <Country name={o} />
-                  <span aria-hidden="true">{on ? "×" : "+"}</span>
+                  <span aria-hidden="true" className="text-dim">{on ? "×" : "+ Add"}</span>
                 </label>
               );
             })}
@@ -171,25 +176,28 @@ function Compare({ id, c, setCase }: CaseCtx) {
             saved, so its drafts couldn't be made (18 Oct). */}
         {c.pinned ? (
           <>
-            <DemoNote
-              title={c.display_name}
-              message={
-                ranked
-                  ? "Pinned demo: its recorded comparison is shown. Start a new check to compare others."
-                  : "Pinned demo: comparisons here are not saved."
-              }
-            />
+            <p className="text-sm text-dim">
+              {ranked ? "This example's recorded comparison is shown. Start a new check to compare other countries." : "This example's comparisons aren't saved."}
+            </p>
             {!ranked && <RecordedCompare c={c} />}
           </>
         ) : (
           !since && (
-            <div>
+            // One clear button with the time it takes beside it (canvas 07).
+            <div className="flex flex-wrap items-center gap-4">
               <Button onClick={run} disabled={picked.length < 2 || caseReadOnly(c)} title={caseReadOnly(c) ? VIEWER_REASON : undefined}>
-                {ranked ? "Compare again" : "Compare these countries"}
+                {ranked ? "Compare again" : `Compare ${picked.length} ${picked.length === 1 ? "country" : "countries"}`}
               </Button>
+              <span className="text-sm text-dim">About 30 seconds.</span>
             </div>
           )
         )}
+        {!c.pinned && !ranked && !since ? (
+          <section aria-label="Results" className="biz-card flex flex-col items-center gap-1.5 border-2 border-dashed border-line p-10 text-center">
+            <p className="text-base font-medium">Results show here</p>
+            <p className="text-sm text-dim">For each country: the likely answer, the import tax and the money kept a year.</p>
+          </section>
+        ) : null}
         {error ? <ErrorBox error={error} onRetry={run} demoTitle={c.display_name} /> : null}
         {stale && ranked && !since && <StaleMoneyBanner kind="targets" onRun={c.pinned ? undefined : run} readOnly={caseReadOnly(c)} busy={picked.length < 2} />}
 
@@ -286,7 +294,15 @@ function Compare({ id, c, setCase }: CaseCtx) {
         )}
         {ranked && !since && <ReviewNote place="compare" />}
         <div>
-          <Fold title="How the ranking works">
+          <Fold
+            title={
+              <>
+                How the ranking works
+                <span className="ml-2 rounded-md bg-wash px-2 py-0.5 text-xs font-normal text-dim">Technical</span>
+              </>
+            }
+            meta="backed moves first, then money"
+          >
             <p className="duo max-w-[90ch] text-[13px] text-dim">
               Countries with a shown plan rank by their best plan, the same way plans rank on the Plan step: a clear-margin plan (check 0.93 or more, no counter-ruling) ranks above one at the bar, then by net per year. After them come countries whose best move is below the bar, then those with no supported plan. Moves only go to plants your product lists; a country with no capable plant ranks last rather than being invented. Money is illustrative — editable on the Plan step. Precedent checks vary between runs.
             </p>

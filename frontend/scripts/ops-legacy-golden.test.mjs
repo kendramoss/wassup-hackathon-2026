@@ -44,6 +44,9 @@ import { html } from "./render-support.mjs";
 // "Every page, proposed" 04): the band is a headline with the yearly money
 // card; the moves table has four columns and no per-row trail; the evidence
 // is five folds; no money or ops markup changed.
+// 1 Dec re-captured compare once, on purpose (canvas 07): a plain heading
+// and lead, the country picker in a card, the button says how many
+// countries, and the ranking fold is tagged Technical. No money markup changed.
 globalThis.window = new EventTarget();
 globalThis.document = Object.assign(new EventTarget(), { body: { style: {} }, activeElement: null });
 stubNavigation({ id: "c1", search: "target=Thailand" });
