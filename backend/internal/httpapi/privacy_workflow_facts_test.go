@@ -170,8 +170,7 @@ func TestPrivacyScopeReaderStillHidesNamesInThePartText(t *testing.T) {
 // hidden and the decision facts intact.
 func TestPrivacyScenariosReceiveTheDecisionFacts(t *testing.T) {
 	raw := llm.FakeText(`{"route":"substantial_transformation","subfamily":"power_tools","regime":"substantial_transformation","reason":"tool"}`)
-	var hs harness
-	hs = newHarnessWith(t, RegimeGeneral, func(d *Deps) {
+	hs := newHarnessWith(t, RegimeGeneral, func(d *Deps) {
 		enableWorkflowPrivacy(t, d)
 		d.Router = router.New(d.Privacy.GuardModel(raw, "router"), "m", 512)
 	})
