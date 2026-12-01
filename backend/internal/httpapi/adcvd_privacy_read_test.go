@@ -37,6 +37,8 @@ type barrierModel struct {
 	screenAll bool
 	// onRead runs inside a reading call, before it answers.
 	onRead func()
+	smu    sync.Mutex
+	seen   []llm.Request
 }
 
 func (m *barrierModel) Provider() string { return "fake" }
@@ -58,6 +60,9 @@ func (m *barrierModel) barrier() chan struct{} {
 
 func (m *barrierModel) Generate(ctx context.Context, req llm.Request) (llm.Response, error) {
 	m.calls.Add(1)
+	m.smu.Lock()
+	m.seen = append(m.seen, req)
+	m.smu.Unlock()
 	select {
 	case m.entered <- struct{}{}:
 	default:
