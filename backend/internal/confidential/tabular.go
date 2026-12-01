@@ -26,6 +26,7 @@ type tabularPolicy struct {
 	scope   string
 	known   func(string) bool
 	matched bool
+	groups  map[string]bool
 }
 
 // maxTabularCell is the longest cell, in runes, of a delimiter-split line that
@@ -407,7 +408,7 @@ func (p *Projector) knownCell() func(string) bool {
 }
 
 func (p *Projector) tabularPolicy() *tabularPolicy {
-	return &tabularPolicy{scope: p.scope.typedKey(), known: p.knownCell()}
+	return &tabularPolicy{scope: p.scope.typedKey(), known: p.knownCell(), groups: p.groups}
 }
 
 // RegisterTypedText records, for this scope, the table regions of text just

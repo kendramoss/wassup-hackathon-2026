@@ -1,6 +1,7 @@
 package confidential_test
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -95,6 +96,9 @@ func TestLexiconOnlyNamesInPersonColumnsStayTokenized(t *testing.T) {
 			t.Run("legacy/"+h+"/"+name, func(t *testing.T) {
 				partProject(t, fmt.Sprintf("f1l%d", id), func(p *confidential.Projector) error {
 					out, err := p.Text(confidential.FieldFree, "=== FILE 1 PAGE 1 ===\nL1: Part | "+h+" | Country\nL2: Housing | "+name+" | Norway\n")
+					if errors.Is(err, confidential.ErrTabularParty) {
+						return nil // refused before any send: safe
+					}
 					if err == nil && strings.Contains(out, name) {
 						t.Errorf("leaked: %q", out)
 					}

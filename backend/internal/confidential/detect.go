@@ -371,8 +371,8 @@ func (d *Detector) detect(ctx context.Context, text string, inv *Inventory, pol 
 		}
 	}
 	var groups map[string]bool
-	if taint != nil {
-		groups = taint.groups
+	if pol != nil {
+		groups = pol.groups
 	}
 	for _, f0 := range productPhrases(t, combineNER(found, strongSpans), inv, groups, strongSpans, &stats) {
 		if f0.ner && !overlapsAny(f0, strongSpans) && (technicalDescriptor(t[f0.s:f0.e]) || fullyInside(f0, rulingLabels)) {
