@@ -311,9 +311,9 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
       ? { ...bom.product, name: name.trim() }
       : {
           name: name.trim(),
-          plants: [{ id: "assembly", name: "Assembly plant", country: matchCountry(assembly)! }],
+          plants: [{ id: "p1", name: "Assembly plant", country: matchCountry(assembly)! }],
           components,
-          operations: [{ name: "Final assembly", plant: "assembly" }],
+          operations: [{ name: "Final assembly", plant: "p1" }],
         };
     const base = predictBody({ date: today(), tab: "parts", name, hts: bom?.product.hts ?? "", family: bom?.family ?? "", facts: "", product, extra: {} });
     // One check per ticked country, all at the same time (#945). The steps
