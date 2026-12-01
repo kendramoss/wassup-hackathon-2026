@@ -208,9 +208,14 @@ func (rt *Runtime) prepareCustomer(ctx context.Context, op *Operation, req llm.R
 	}); err != nil {
 		return prepared{}, err
 	}
-	if err := requestStringsOutsideLiterals(out, projectedLiterals, func(s string) error {
-		if len(prep.View.FindKnown(s)) > 0 {
-			return errLeft
+	if err := requestStringsOutsideLiterals(out, projectedLiterals, func(s string, server bool) error {
+		// SeedKnown leaves plant ids unprojected, so a plant id (often a plain
+		// word such as "assembly") in the server's own instruction text is not
+		// a leak; the same word in any user-supplied string still is.
+		for _, sp := range prep.View.FindKnown(s) {
+			if !server || sp.Class != confidential.ClassPlantID {
+				return errLeft
+			}
 		}
 		return nil
 	}); err != nil {
