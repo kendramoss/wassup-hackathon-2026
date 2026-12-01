@@ -66,7 +66,7 @@ export function CaseTabs({
   // Ask, then the step's main button (17 Oct).
   return (
     <>
-    <div className="no-print z-20 flex min-h-[60px] flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-paper px-4 py-2 text-[13px] sm:sticky sm:top-0 sm:px-10">
+    <div className="no-print z-20 flex min-h-[60px] flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-paper px-4 py-2 text-[13px] sm:sticky sm:top-[67px] sm:px-10">
     {/* The steps wrap onto a second row on a phone instead of scrolling
         sideways, where "4 Draft for broker" was cut off (judge panel round 5). */}
     <nav aria-label="Check" className="w-full sm:w-auto">

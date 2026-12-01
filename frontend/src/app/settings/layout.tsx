@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import { AppBar, Main } from "@/components/op/chrome";
 import "@/components/op/biz-skin.css";
 import { SettingsTabs } from "./tabs";
@@ -14,7 +14,9 @@ export default function SettingsLayout({ children }: { children: ReactNode }) {
           <h1 className="text-[40px] font-medium leading-tight tracking-[-0.03em]">Settings</h1>
           <p className="read max-w-[760px] text-lg text-body">API keys for your agents and code, and who is in your workspace.</p>
         </header>
-        <SettingsTabs />
+        <Suspense fallback={null}>
+          <SettingsTabs />
+        </Suspense>
         {children}
       </Main>
     </div>

@@ -9,7 +9,8 @@
   border-bottom: 1px solid var(--hair); background: var(--paper);
   font-family: var(--font-instrument), system-ui, sans-serif; color: var(--ink);
 }
-.site-bar.sticky { position: sticky; top: 0; }
+/* The top bar always stays in view while the page scrolls (1 Dec). */
+.site-bar, .site-bar.sticky { position: sticky; top: 0; }
 .site-bar :focus-visible { outline: 2px solid var(--ok); outline-offset: 2px; border-radius: 6px; }
 .site-start { display: flex; align-items: center; gap: 20px; min-width: 0; }
 .site-bar .site-logo { display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 600; color: var(--ink); text-decoration: none; white-space: nowrap; }
