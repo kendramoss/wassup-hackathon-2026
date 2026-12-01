@@ -1,0 +1,30 @@
+name: Public pages check
+
+on:
+  workflow_run:
+    workflows: [Deploy]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Examples list is served
+        run: |
+          body=$(curl -fsS --retry 3 --retry-delay 10 https://undelabs.dev/api/v1/demos)
+          n=$(jq '.demos | length' <<<"$body")
+          echo "demos: $n"
+          test "$n" -ge 1
+      - name: Public pages load
+        run: |
+          for path in / /examples; do
+            code=$(curl -sL -o /dev/null -w '%{http_code}' --retry 3 --retry-delay 10 "https://undelabs.dev$path")
+            echo "$path $code"
+            test "$code" = 200
+          done

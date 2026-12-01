@@ -29,6 +29,8 @@ export function CasesHome() {
   const [cases, setCases] = useState<CaseSummary[] | null>(null);
   const [demos, setDemos] = useState<DemoList["demos"]>([]);
   const [error, setError] = useState<unknown>(null);
+  // #1146: a failed examples list shows an error, not an empty page.
+  const [demosError, setDemosError] = useState<unknown>(null);
   // Signed out on a site that requires sign-in (STRICT_AUTH): the examples
   // still show and open; only "Your cases" asks to sign in (#888).
   const [signedOut, setSignedOut] = useState(false);
@@ -42,16 +44,31 @@ export function CasesHome() {
       async (e) => {
         if (!isSigninRequired(e)) return setError(e);
         setSignedOut(true);
-        setCases(await api.publicDemoCases((rows) => rows.length && setCases(rows)).catch(() => []));
+        setCases(
+          await api.publicDemoCases((rows) => rows.length && setCases(rows)).catch((err) => {
+            setDemosError(err);
+            return [];
+          }),
+        );
+      },
+    );
+  const fetchDemos = () =>
+    api.demos().then(
+      (r) => setDemos(r.demos ?? []),
+      (e) => {
+        setDemos([]);
+        setDemosError(e);
       },
     );
   const load = () => {
     setError(null);
+    setDemosError(null);
     fetchCases();
+    fetchDemos();
   };
   useEffect(() => {
     fetchCases();
-    api.demos().then((r) => setDemos(r.demos ?? []), () => setDemos([]));
+    fetchDemos();
   }, []);
 
   const pinned = cases?.filter((c) => c.pinned) ?? [];
@@ -105,9 +122,9 @@ export function CasesHome() {
           </span>
         </div>
 
-        {error ? (
+        {error || demosError ? (
           <div className="mt-6">
-            <ErrorBox error={error} onRetry={load} />
+            <ErrorBox error={error || demosError} onRetry={load} />
           </div>
         ) : null}
         {cases === null && !error && <CasesSkeleton />}
