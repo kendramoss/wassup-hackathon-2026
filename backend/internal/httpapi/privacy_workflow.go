@@ -210,6 +210,10 @@ func (a *api) beginPrivacy(r *http.Request, body any) (*http.Request, func(), an
 		return r, nil, nil, sourceErr
 	}
 	body = resolvedBody
+	legacy := legacyTextRoute(r, body)
+	if legacy {
+		ctx = workflow.WithTextTaint(ctx)
+	}
 	if caseID == "" {
 		caseID = newCaseID()
 	}
@@ -265,6 +269,7 @@ func (a *api) beginPrivacy(r *http.Request, body any) (*http.Request, func(), an
 	}
 	state := &privacyState{caseID: caseID, op: op}
 	out := projected.(map[string]any)
+	op.SetTextPolicy(legacy, a.privacyGroups())
 	if raw != nil {
 		b, e := json.Marshal(out["case"])
 		if e != nil {
@@ -448,6 +453,7 @@ func (a *api) detachPrivacy(ctx context.Context) (context.Context, func(), error
 	if err != nil {
 		return ctx, nil, err
 	}
+	child.InheritTextPolicy(op)
 	return bound, child.End, nil
 }
 
@@ -460,4 +466,16 @@ func (a *api) privacyPrepared(ctx context.Context, v any) (any, error) {
 		return nil, err
 	}
 	return workflow.PrepareValue(ctx, a.d.Privacy, a.privacyGroups(), j)
+}
+
+// legacyTextRoute reports whether the request's text is of unknown origin and
+// read as text, not as typed tables: the media and text extraction routes, the
+// media import, and the extraction of a source that carries no typed tables (a
+// JSON facts source). Table regions with a party word are tainted there.
+func legacyTextRoute(r *http.Request, body any) bool {
+	switch r.URL.Path {
+	case "/v1/products/extract", "/v1/products/extract-media", "/v1/products/import":
+		return true
+	}
+	return r.Method == "POST" && strings.HasPrefix(r.URL.Path, "/v1/sources/") && strings.HasSuffix(r.URL.Path, "/extract") && !workflow.CarriesTypedText(body)
 }

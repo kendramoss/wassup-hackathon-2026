@@ -436,7 +436,7 @@ func TestSourceUploadCSVWithTitleBlankRowsAndQuotedMultilineCellsRoundTrips(t *t
 }
 
 func TestSourceUploadMixedWorkbookAndImageKeepsUploadPositions(t *testing.T) {
-	hs, raw, keys := sourceFilesHarness(t, &simulatedOCR{text: "=== FILE 1 PAGE 1 ===\nL1: Part | Supplier | Country\nL2: Cord | " + srcSupplier + " | Malaysia\n"})
+	hs, raw, keys := sourceFilesHarness(t, &simulatedOCR{text: "=== FILE 1 PAGE 1 ===\nL1: Cord made in Malaysia\n"})
 	key := issueSourceKey(t, keys, "owner")
 	code, up := postSource(t, hs, key, []upload{{"a.xlsx", xlsxMIME, bomWorkbook(t)}, {"b.png", "image/png", testPNG(t, 64, 48)}})
 	if code != 201 {
@@ -673,6 +673,21 @@ func TestSourceUploadNeighbourHeadingsAndOCRSubtotalNeverLeakTheVendor(t *testin
 			hs, raw, keys := sourceFilesHarness(t, tc.prep)
 			key := issueSourceKey(t, keys, "owner")
 			code, out := postSource(t, hs, key, []upload{tc.up})
+			if name == "ocr" {
+				// AMENDMENT 2: OCR text without cell anchors is a raw unit; a
+				// party word anywhere in its table region refuses the upload.
+				if code != 422 {
+					t.Fatalf("a tainted raw OCR region was not refused: %d %v", code, out)
+				}
+				for _, c := range raw.Calls() {
+					for _, leak := range []string{"Quillfeather", "Brightwater", "Acme"} {
+						if strings.Contains(stringMustJSON(c), leak) {
+							t.Errorf("%q reached the provider", leak)
+						}
+					}
+				}
+				return
+			}
 			if code != 201 {
 				t.Fatal(code, out)
 			}

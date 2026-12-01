@@ -386,14 +386,18 @@ func partyHeaderRow(cells []string) (cols []int, header bool) {
 }
 
 // rawUnsafe reports whether legacy text (a file whose columns could not be
-// separated) holds, on any line anywhere, a party header row the legacy column
-// rules do not read themselves ("Supplier & Contact Country Code", "Vendor
-// Details", "Approved Supplier", "Supplier 1"), or an ambiguous row: a
-// party-word cell, no value cell, and no header reading. The legacy path would
-// send the names under such a header, so the file is refused, not read as
-// text. A row with a value cell and no strict header shape is data and never
-// refuses ("Contact Spring | Casting | Vietnam").
+// separated) must be refused. AMENDMENT 2: a table region (a run of table
+// lines plus the one-cell lines before it) with a party word anywhere in it is
+// tainted and refuses the document; no header is read. Outside table regions
+// the earlier rules stand: on any line a party header row the legacy column
+// rules do not read themselves, or an ambiguous row (a party-word cell, no
+// value cell, no header reading), refuses.
 func rawUnsafe(text string) bool {
+	for _, tainted := range taintedLines(strings.SplitAfter(text, "\n"), true) {
+		if tainted {
+			return true
+		}
+	}
 	for _, line := range strings.Split(text, "\n") {
 		content := strings.TrimRight(line, "\r")
 		if loc := reOCRLine.FindStringIndex(content); loc != nil {

@@ -71,6 +71,9 @@ func validTyped(f Field, s string) bool {
 		if n == "" {
 			return false
 		}
+		if domain.ISOCountry(t) {
+			return true
+		}
 		for _, part := range domain.CountryParts(n) {
 			if _, ok := domain.KnownCountry(part); !ok {
 				return false
@@ -117,14 +120,19 @@ type Report struct {
 // Service.Compile for the duration of one build function and must not be used
 // afterwards. Not safe for concurrent use.
 type Projector struct {
-	scope  Scope
-	ctx    context.Context
-	vocab  *Vocab
-	det    *Detector
-	inv    *Inventory
-	rep    Report
-	groups map[string]bool
-	rebase map[string]string
+	scope Scope
+	ctx   context.Context
+	vocab *Vocab
+	det   *Detector
+	inv   *Inventory
+	// taintTables: the text is of unknown origin (OCR of an upload, a JSON
+	// facts string), so a table region with a party word is tokenized cell by
+	// cell. Off for everything else, and for typed tables, which are projected
+	// from authenticated parsed bytes.
+	taintTables bool
+	rep         Report
+	groups      map[string]bool
+	rebase      map[string]string
 }
 
 func newProjector(ctx context.Context, v *Vocab, d *Detector) *Projector {
@@ -148,6 +156,12 @@ func (p *Projector) SeedKnown() {
 		p.inv.Add(e.Class, e.Value)
 	}
 }
+
+// TaintTables turns the table-region taint on for this projector: a region of
+// table lines with a party word anywhere in it is tokenized cell by cell except
+// closed-domain values. Use it for text of unknown origin only; typed tables
+// are already projected cell by cell and must not be tainted.
+func (p *Projector) TaintTables() { p.taintTables = true }
 
 // Known is how many values this context holds right now, including those
 // minted during this build. The guard re-projects until it stops growing.
@@ -235,7 +249,11 @@ func (p *Projector) Text(f Field, s string) (string, error) {
 			return "", ErrUnknownToken // a token this context did not mint is forged or from another context
 		}
 	}
-	res, err := p.det.Detect(p.ctx, s, p.inv)
+	var taint *tableTaint
+	if p.taintTables {
+		taint = &tableTaint{groups: p.groups}
+	}
+	res, err := p.det.detect(p.ctx, s, p.inv, taint)
 	if err != nil {
 		return "", err
 	}

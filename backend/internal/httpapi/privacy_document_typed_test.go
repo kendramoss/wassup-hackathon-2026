@@ -488,7 +488,24 @@ func TestTypedWrappedLineMidTableKeepsEveryRowAndHidesPartyNames(t *testing.T) {
 		{"Hub Cap", "Assembly", "Kestrelmoor Holdings", "Ainsworth Pryce", "Czechia"},
 	})
 	p1 = append(p1, more...)
-	sent, run := runPDFOnce(t, "wrapped.pdf", multiPagePDF([][]pdfText{p1}))
+	run := typedHarness(t, nativeOCRFor(t))
+	code, up := postSourceFields(t, run.hs, run.key, []upload{{"wrapped.pdf", "application/pdf", multiPagePDF([][]pdfText{p1})}}, map[string]string{"family": "vehicle_parts"})
+	if code == 422 {
+		// AMENDMENT 2: the one-cell line makes the document a raw unit, and a
+		// raw unit with a party word anywhere in its table region is refused.
+		// Fail closed: nothing was sent.
+		assertNoFragments(t, "every provider request", run.allRequests(), []string{"Kestrelmoor", "Ainsworth", "Pryce"})
+		return
+	}
+	if code != 201 {
+		t.Fatalf("upload %d %v", code, up)
+	}
+	before := len(run.raw.Calls())
+	c, d := run.hs.doAs(t, "POST", "/v1/sources/"+up["source_id"].(string)+"/extract", `{}`, map[string]string{"X-API-Key": run.key})
+	if c != 200 {
+		t.Fatalf("extract %d %v", c, d)
+	}
+	sent := run.userTexts(before)
 	t.Logf("extract text sent:\n%s", sent)
 	for _, row := range []string{"Frame Rail", "Axle Plate", "Bracket Arm", "Hub Cap", "Shipped together"} {
 		if !strings.Contains(sent, row) && !strings.Contains(sent, "[PERSON_") {

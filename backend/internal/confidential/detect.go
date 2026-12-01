@@ -197,6 +197,11 @@ type nspan struct {
 
 // Detect finds confidential spans in text. inv may be nil.
 func (d *Detector) Detect(ctx context.Context, text string, inv *Inventory) (Detection, error) {
+	return d.detect(ctx, text, inv, nil)
+}
+
+// detect is Detect with the optional table-region taint (see ocrRoles).
+func (d *Detector) detect(ctx context.Context, text string, inv *Inventory, taint *tableTaint) (Detection, error) {
 	if err := ctx.Err(); err != nil {
 		return Detection{}, err
 	}
@@ -286,7 +291,7 @@ func (d *Detector) Detect(ctx context.Context, text string, inv *Inventory) (Det
 	found = append(found, labelledRoles(t)...)
 	found = append(found, csvRoles(t)...)
 	found = append(found, htmlRoles(t)...)
-	ocr, ocrErr := ocrRoles(maskSheets(t, n.sheetArea))
+	ocr, ocrErr := ocrRoles(maskSheets(t, n.sheetArea), inv, taint)
 	if ocrErr != nil {
 		return Detection{}, ocrErr
 	}

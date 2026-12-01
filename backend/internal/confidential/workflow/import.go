@@ -180,6 +180,9 @@ func CompileImportedValue(ctx context.Context, rt *enforce.Runtime, p confidenti
 	var out any
 	c, e := rt.Service().Compile(ctx, p, target, purpose, func(pr *confidential.Projector) error {
 		pr.AllowFunctionalIDs(groups...)
+		if TextTaintFrom(ctx) {
+			pr.TaintTables()
+		}
 		if e := rt.Service().RebaseCase(ctx, p, target, pr); e != nil {
 			return e
 		}

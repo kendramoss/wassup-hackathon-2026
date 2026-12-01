@@ -294,11 +294,16 @@ var ErrUnsupportedContinuation = fmt.Errorf("%w: a continued table page cannot b
 // (ErrUnsupportedContinuation). A different file, a page number that does not
 // advance or a new header drops the carry. A carried column only ever adds
 // spans; it never exempts a cell.
-func ocrRoles(t string) ([]nspan, error) {
+func ocrRoles(t string, inv *Inventory, taint *tableTaint) ([]nspan, error) {
 	if !reOCRLine.MatchString(t) && !strings.Contains(t, "\nL") {
 		return nil, nil
 	}
 	var out []nspan
+	var tainted []bool
+	if taint != nil {
+		tainted = taintedLines(strings.SplitAfter(t, "\n"), false)
+	}
+	lineNo := -1
 	var roles, carry map[int]Class
 	width, carryWidth := 0, 0
 	file, page := -1, -1
@@ -306,6 +311,7 @@ func ocrRoles(t string) ([]nspan, error) {
 	singleOnly := false
 	pos := 0
 	for _, line := range strings.SplitAfter(t, "\n") {
+		lineNo++
 		start := pos
 		pos += len(line)
 		body := strings.TrimRight(line, "\r\n")
@@ -340,6 +346,9 @@ func ocrRoles(t string) ([]nspan, error) {
 		}
 		content := body[len(prefix):]
 		cells := tableCells(content, '|')
+		if tainted != nil && tainted[lineNo] {
+			out = append(out, taintSpans(content, cells, start+len(prefix), inv, taint)...)
+		}
 		if singleOnly && len(cells) >= 2 {
 			// Roles from one-cell lines alone (a title) do not carry into a
 			// real multi-column table.
@@ -539,4 +548,108 @@ func knownColumnHeader(content string, cells []atomSpan) bool {
 		}
 	}
 	return true
+}
+
+// tableTaint carries what the taint rule needs beyond the text: the registered
+// process ids. A nil taint leaves ocrRoles as the typed path's guard re-scan
+// has always used it.
+type tableTaint struct{ groups map[string]bool }
+
+// taintedLines marks, per line, whether the line belongs to a tainted table
+// region. A region is a maximal run of table lines (two or more cells) plus the
+// one-cell lines immediately before it, since the last blank line or wrapper.
+// It is tainted when ANY of its cells holds a party word, whatever the cell is
+// (a header, a data cell, a title). No header or position is read. With
+// anyLine every non-blank line counts, with or without the row prefix (the raw
+// fallback's text).
+func taintedLines(lines []string, anyLine bool) []bool {
+	out := make([]bool, len(lines))
+	var pre, run []int
+	stem := false
+	flush := func() {
+		if stem {
+			for _, i := range pre {
+				out[i] = true
+			}
+			for _, i := range run {
+				out[i] = true
+			}
+		}
+		pre, run, stem = nil, nil, false
+	}
+	for i, line := range lines {
+		body := strings.TrimRight(line, "\r\n")
+		if reOCRWrapper.MatchString(body) || reOCRSheetWrapper.MatchString(body) || strings.TrimSpace(body) == "" {
+			flush()
+			continue
+		}
+		prefix := reOCRLine.FindString(body)
+		if prefix == "" && !anyLine {
+			continue
+		}
+		content := body[len(prefix):]
+		cells := tableCells(content, '|')
+		lineStem := false
+		for _, c := range cells {
+			lineStem = lineStem || stemCell(content[c.s:c.e])
+		}
+		if len(cells) >= 2 {
+			run = append(run, i)
+			stem = stem || lineStem
+			continue
+		}
+		if len(run) > 0 {
+			flush()
+		}
+		pre = append(pre, i)
+		stem = stem || lineStem
+	}
+	flush()
+	return out
+}
+
+// taintSpans tokenizes every cell of a tainted region line except a label of
+// the known header vocabulary and a value a closed domain validates (country,
+// number, quantity, money, percent, date, unit, HTS code, edition, a registered
+// process id) that no private entity of the case spells. Parts, descriptions
+// and unknown words are free text and are tokenized: the cost of not reading
+// headers.
+func taintSpans(content string, cells []atomSpan, base int, inv *Inventory, taint *tableTaint) []nspan {
+	var out []nspan
+	for _, c := range cells {
+		raw := content[c.s:c.e]
+		v := strings.TrimSpace(raw)
+		if blankCell(v) || v == "[unclear]" || columnLabel(v) {
+			continue
+		}
+		if _, party := tablePartyRole(v); party {
+			continue
+		}
+		if closedValue(v, taint) && (inv == nil || !inv.Contains(v)) {
+			continue
+		}
+		pos := 0
+		for _, loc := range append(TokenPattern.FindAllStringIndex(raw, -1), []int{len(raw), len(raw)}) {
+			segStart := pos
+			seg := raw[segStart:loc[0]]
+			pos = loc[1]
+			sv := strings.TrimSpace(seg)
+			if sv == "" || !hasLetter(sv) {
+				continue
+			}
+			off := base + c.s + segStart + strings.Index(seg, sv)
+			out = append(out, nspan{s: off, e: off + len(sv), class: ClassCompany, strong: true})
+		}
+	}
+	return out
+}
+
+// closedValue reports whether a cell is a value of a closed domain.
+func closedValue(v string, taint *tableTaint) bool {
+	if hasToken(v) {
+		return false
+	}
+	return validTyped(FieldCountry, v) || validTyped(FieldHTS, v) || validTyped(FieldEdition, v) || validTyped(FieldValueUnit, v) ||
+		plainNumber.MatchString(v) || rePercentCell.MatchString(v) || reDateCell.MatchString(v) ||
+		units[strings.ToLower(strings.Trim(v, ". "))] || taint != nil && taint.groups[strings.ToLower(v)]
 }

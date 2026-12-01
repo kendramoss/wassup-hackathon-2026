@@ -271,7 +271,7 @@ func TestDocRowsRawLegacyTextWithAnUnreadablePartyHeaderIsRefused(t *testing.T) 
 	}
 }
 
-func TestDocRowsRawLegacyTextWithAHeaderTheLegacyRulesProtectStays(t *testing.T) {
+func TestDocRowsRawLegacyTextWithAHeaderTheLegacyRulesReadIsRefusedAsATaintedRegion(t *testing.T) {
 	e := newEnv(t)
 	grantAll(e, "t1", "c1")
 	var out []confidential.DocRow
@@ -280,8 +280,8 @@ func TestDocRowsRawLegacyTextWithAHeaderTheLegacyRulesProtectStays(t *testing.T)
 		out, _, err = p.DocRows([]confidential.DocRow{{Kind: confidential.DocRaw, Text: "=== FILE 1 PAGE 1 ===\nL1: Part | Supplier | Country\nL2: Housing | Bellweather Ostrander | Norway\n"}})
 		return err
 	})
-	if err != nil || strings.Contains(out[0].Text, "Ostrander") || !strings.Contains(out[0].Text, "Norway") {
-		t.Fatalf("%v %+v", err, out)
+	if err == nil {
+		t.Fatalf("a tainted region (a party word in the header) was not refused: %+v", out)
 	}
 }
 
@@ -291,6 +291,8 @@ func projectLegacy(t *testing.T, id, text string) (string, error) {
 	grantAll(e, "t1", id)
 	var out string
 	_, err := e.svc.Compile(context.Background(), alice("t1"), scope("t1", id, 1), confidential.PurposeCustomerWorkflow, func(p *confidential.Projector) error {
+		p.AllowFunctionalIDs("casting", "machining", "stamping", "welding")
+		p.TaintTables()
 		var err error
 		out, err = p.Text(confidential.FieldFree, text)
 		return err
@@ -360,9 +362,14 @@ const dataCellWordsText = "=== FILE 1 PAGE 1 ===\nL1: Part | Process | Supplier 
 
 func assertDataCellWordsKept(t *testing.T, side, out string) {
 	t.Helper()
-	for _, keep := range []string{"Contact Spring", "Owner's Manual Holder", "Designer Hook", "Authority Plating", "Casting", "Machining", "Stamping", "Welding", "Norway", "Egypt", "Serbia", "Greece"} {
+	for _, keep := range []string{"Casting", "Machining", "Stamping", "Welding", "Norway", "Egypt", "Serbia", "Greece"} {
 		if !strings.Contains(out, keep) {
 			t.Errorf("%s: %q was tokenized or lost: %q", side, keep, out)
+		}
+	}
+	for _, part := range []string{"Contact Spring", "Owner's Manual Holder", "Designer Hook", "Authority Plating"} {
+		if strings.Contains(out, part) {
+			t.Errorf("%s: part name %q was sent from a tainted region: %q", side, part, out)
 		}
 	}
 	for _, name := range []string{"Bellweather", "Ostrander", "Oakhurst", "Lindgren", "Cordelia", "Featherstone", "Montague", "Pennywhistle"} {
@@ -372,9 +379,9 @@ func assertDataCellWordsKept(t *testing.T, side, out string) {
 	}
 }
 
-// A data cell with a party word ("Contact Spring") never adds a column role:
-// the part and process columns stay readable, the supplier column is still
-// tokenized, on the legacy text side and on the raw fallback side.
+// A data cell with a party word ("Contact Spring") taints its table region
+// (AMENDMENT 2): legacy text keeps countries and registered processes and
+// tokenizes the part and supplier cells; the raw fallback refuses the region.
 func TestDataCellsWithPartyWordsDoNotProtectTheirColumnLegacyText(t *testing.T) {
 	out, err := projectLegacy(t, "dc1", dataCellWordsText)
 	if err != nil {
@@ -386,14 +393,11 @@ func TestDataCellsWithPartyWordsDoNotProtectTheirColumnLegacyText(t *testing.T) 
 func TestDataCellsWithPartyWordsDoNotProtectTheirColumnRawFallback(t *testing.T) {
 	e := newEnv(t)
 	grantAll(e, "t1", "dc2")
-	var out []confidential.DocRow
 	_, err := e.svc.Compile(context.Background(), alice("t1"), scope("t1", "dc2", 1), confidential.PurposeCustomerWorkflow, func(p *confidential.Projector) error {
-		var err error
-		out, _, err = p.DocRows([]confidential.DocRow{{Kind: confidential.DocRaw, Text: strings.NewReplacer("Serbia", "Japan", "Greece", "Spain").Replace(dataCellWordsText)}})
+		_, _, err := p.DocRows([]confidential.DocRow{{Kind: confidential.DocRaw, Text: dataCellWordsText}})
 		return err
 	})
-	if err != nil {
-		t.Fatalf("raw fallback refused a table whose header is protected: %v", err)
+	if err == nil {
+		t.Fatal("raw fallback accepted a tainted region")
 	}
-	assertDataCellWordsKept(t, "raw fallback", strings.NewReplacer("Japan", "Serbia", "Spain", "Greece").Replace(out[0].Text))
 }

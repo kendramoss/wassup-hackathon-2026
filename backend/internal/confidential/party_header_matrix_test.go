@@ -101,9 +101,11 @@ func TestPartyHeaderMatrixLeakHalfRawAndLegacyAtEveryPosition(t *testing.T) {
 	}
 }
 
-// The data-cell names of a Supplier column stay tokenized whole at every
-// position, and the part, process and country values of the same table are
-// preserved. The raw fallback accepts such a table.
+// AMENDMENT 2: a table region with a party word anywhere in it is tainted.
+// The raw fallback refuses it. Legacy text tokenizes every cell of it except
+// the closed-domain values (countries, quantities, registered process ids), so
+// the supplier names are gone, the countries (Greece and Serbia included) and
+// registered processes stay, and part names are an accepted utility loss.
 func TestPartyHeaderMatrixPreserveHalfRawAndLegacyAtEveryPosition(t *testing.T) {
 	rowsOf := func(start int) string {
 		return matrixLine(start, "Contact Spring", "Casting", "Ostrander Customer Services", "Norway") +
@@ -120,58 +122,29 @@ func TestPartyHeaderMatrixPreserveHalfRawAndLegacyAtEveryPosition(t *testing.T) 
 		"second table":           "=== FILE 1 PAGE 1 ===\n" + matrixLine(1, "Part", "Qty") + matrixLine(2, "Seal", "3") + "\n" + hdr(3) + rowsOf(4),
 		"after a one-cell title": "=== FILE 1 PAGE 1 ===\nL1: Bill of materials\n" + hdr(2) + rowsOf(3),
 	}
-	keep := []string{"Contact Spring", "Owner's Manual Holder", "Authority Plating", "Customer Specific Coating", "Designer Hook",
-		"Casting", "Machining", "Stamping", "Welding", "Norway", "Greece", "Egypt", "Serbia", "Vietnam"}
-	gone := []string{"Bellweather", "Ostrander", "Tarquin", "Oddleigh", "Quillfeather", "Wren"}
-	rawRows := func(start int) string {
-		return matrixLine(start, "Contact Spring", "Casting", "Ostrander Customer Services", "Norway") +
-			matrixLine(start+1, "Owner's Manual Holder", "Machining", "Quillfeather Supplier Holdings", "Japan") +
-			matrixLine(start+2, "Authority Plating", "Stamping", "Bellweather Ostrander", "Egypt") +
-			matrixLine(start+3, "Customer Specific Coating", "Welding", "Tarquin Oddleigh", "Spain") +
-			matrixLine(start+4, "Designer Hook", "Casting", "Wren Quillfeather", "Vietnam")
-	}
-	rawBuilds := map[string]string{}
-	for k, v := range builds {
-		rawBuilds[k] = strings.ReplaceAll(strings.ReplaceAll(v, "Greece", "Japan"), "Serbia", "Spain")
-	}
-	_ = rawRows
-	check := func(t *testing.T, side, pos, out string) {
-		t.Helper()
-		for _, k := range keep {
-			if !strings.Contains(out, k) {
-				t.Errorf("%s / %s: %q was tokenized or lost: %q", side, pos, k, out)
-			}
-		}
-		for _, g := range gone {
-			if strings.Contains(out, g) {
-				t.Errorf("%s / %s: supplier fragment %q was sent: %q", side, pos, g, out)
-			}
-		}
-	}
+	keep := []string{"Casting", "Machining", "Stamping", "Welding", "Norway", "Greece", "Egypt", "Serbia", "Vietnam"}
+	gone := []string{"Bellweather", "Ostrander", "Tarquin", "Oddleigh", "Quillfeather", "Wren",
+		"Contact Spring", "Owner's Manual Holder", "Authority Plating", "Customer Specific Coating", "Designer Hook"}
 	i := 0
 	for pos, text := range builds {
 		i++
-		raw, err := matrixRaw(t, "pr"+strconv.Itoa(i), rawBuilds[pos])
-		if err != nil {
-			t.Errorf("raw / %s: a table whose only party words are in the preserve set was refused: %v", pos, err)
-		} else {
-			rawKeep := strings.NewReplacer("Greece", "Japan", "Serbia", "Spain")
-			for _, k := range keep {
-				if k2 := rawKeep.Replace(k); !strings.Contains(raw, k2) {
-					t.Errorf("raw / %s: %q was tokenized or lost: %q", pos, k2, raw)
-				}
-			}
-			for _, g := range gone {
-				if strings.Contains(raw, g) {
-					t.Errorf("raw / %s: supplier fragment %q was sent: %q", pos, g, raw)
-				}
-			}
+		if out, err := matrixRaw(t, "pr"+strconv.Itoa(i), text); err == nil {
+			t.Errorf("raw / %s: a tainted region was not refused: %q", pos, out)
 		}
 		leg, err := projectLegacy(t, "pl"+strconv.Itoa(i), text)
 		if err != nil {
 			t.Errorf("legacy / %s: %v", pos, err)
-		} else {
-			check(t, "legacy", pos, leg)
+			continue
+		}
+		for _, k := range keep {
+			if !strings.Contains(leg, k) {
+				t.Errorf("legacy / %s: %q was tokenized or lost: %q", pos, k, leg)
+			}
+		}
+		for _, g := range gone {
+			if strings.Contains(leg, g) {
+				t.Errorf("legacy / %s: %q was sent: %q", pos, g, leg)
+			}
 		}
 	}
 }
@@ -200,30 +173,24 @@ func TestPartyHeaderMatrixSingleColumnHeaderRawAndLegacy(t *testing.T) {
 	}
 }
 
-// Data rows that hold a party word and a value cell never set a role: they sit
-// directly under a header row without a party column and stay readable, on the
-// raw fallback (accepted) and the legacy text.
+// A data row that holds a party word taints its region (AMENDMENT 2): raw
+// refuses it, legacy keeps the closed-domain values (countries, quantities,
+// registered processes) and tokenizes the part names.
 func TestPartyHeaderMatrixDataRowsWithAValueCellStayData(t *testing.T) {
 	texts := map[string]string{
 		"country value": "=== FILE 1 PAGE 1 ===\n" + matrixLine(1, "Part", "Process", "Country") + matrixLine(2, "Contact Spring", "Casting", "Vietnam") + matrixLine(3, "Gasket", "Welding", "Norway"),
 		"number value":  "=== FILE 1 PAGE 1 ===\n" + matrixLine(1, "Part", "Qty", "Process") + matrixLine(2, "Owner's Manual Holder", "4", "Machining") + matrixLine(3, "Gasket", "5", "Stamping"),
 	}
 	keep := map[string][]string{
-		"country value": {"Contact Spring", "Casting", "Vietnam", "Gasket", "Welding", "Norway"},
-		"number value":  {"Owner's Manual Holder", "Machining", "Gasket", "Stamping"},
+		"country value": {"Casting", "Vietnam", "Welding", "Norway"},
+		"number value":  {"| 4 |", "| 5 |", "Machining", "Stamping"},
 	}
+	gone := []string{"Contact Spring", "Owner's Manual Holder", "Gasket"}
 	i := 0
 	for name, text := range texts {
 		i++
-		raw, err := matrixRaw(t, "dr"+strconv.Itoa(i), text)
-		if err != nil {
-			t.Errorf("raw / %s: refused: %v", name, err)
-		} else {
-			for _, k := range keep[name] {
-				if !strings.Contains(raw, k) {
-					t.Errorf("raw / %s: %q was tokenized or lost: %q", name, k, raw)
-				}
-			}
+		if out, err := matrixRaw(t, "dr"+strconv.Itoa(i), text); err == nil {
+			t.Errorf("raw / %s: a tainted region was not refused: %q", name, out)
 		}
 		leg, err := projectLegacy(t, "dl"+strconv.Itoa(i), text)
 		if err != nil {
@@ -235,19 +202,31 @@ func TestPartyHeaderMatrixDataRowsWithAValueCellStayData(t *testing.T) {
 				t.Errorf("legacy / %s: %q was tokenized or lost: %q", name, k, leg)
 			}
 		}
+		for _, g := range gone {
+			if strings.Contains(leg, g) {
+				t.Errorf("legacy / %s: %q was sent: %q", name, g, leg)
+			}
+		}
 	}
 }
 
-// The exact limit of the amendment: the closed country validator is the
-// website's picker table, which does not hold Greece or Serbia. A raw fallback
-// table whose party-word row carries only such a country has no value cell, is
-// ambiguous, and is refused (the safe direction). Pinned so the cost is visible.
-func TestPartyHeaderMatrixRawRefusesAPartyWordRowWhoseOnlyValueIsNotInTheClosedCountryTable(t *testing.T) {
-	text := "=== FILE 1 PAGE 1 ===\n" + matrixLine(1, "Part", "Process", "Country") + matrixLine(2, "Contact Spring", "Casting", "Greece")
+// Greece and Serbia are ISO 3166-1 countries and a closed-domain value now:
+// legacy keeps them in a tainted region. The raw fallback refuses the region.
+func TestPartyHeaderMatrixISOCountriesSurviveInATaintedLegacyRegion(t *testing.T) {
+	text := "=== FILE 1 PAGE 1 ===\n" + matrixLine(1, "Part", "Process", "Country") + matrixLine(2, "Contact Spring", "Casting", "Greece") + matrixLine(3, "Gasket", "Welding", "Serbia") + matrixLine(4, "Bolt", "Stamping", "Bulgaria")
 	if _, err := matrixRaw(t, "lim1", text); err == nil {
-		t.Fatal("expected the ambiguous row to be refused on the raw fallback")
+		t.Fatal("expected the tainted region to be refused on the raw fallback")
 	}
-	if out, err := projectLegacy(t, "lim2", text); err != nil || !strings.Contains(out, "Contact Spring") || !strings.Contains(out, "Greece") {
-		t.Fatalf("legacy text keeps the row: %v %q", err, out)
+	out, err := projectLegacy(t, "lim2", text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"Greece", "Serbia", "Bulgaria"} {
+		if !strings.Contains(out, k) {
+			t.Errorf("%q was tokenized or lost: %q", k, out)
+		}
+	}
+	if strings.Contains(out, "Contact Spring") {
+		t.Errorf("part name sent: %q", out)
 	}
 }

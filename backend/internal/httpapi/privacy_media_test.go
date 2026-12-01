@@ -55,8 +55,10 @@ func TestPrivacyMediaImportSendsSanitizedTextNotPixels(t *testing.T) {
 			t.Fatal("original media bytes were sent as model parts")
 		}
 	}
-	if !strings.Contains(string(payload), "Cotton shirt | Vietnam") {
-		t.Errorf("legal row lost: %s", payload)
+	// AMENDMENT 2: "Contact" before the table taints its region; the part name
+	// is tokenized (documented utility loss), the country stays.
+	if !strings.Contains(string(payload), "| Vietnam") || strings.Contains(string(payload), "Cotton shirt") {
+		t.Errorf("legal value lost or part name sent from a tainted region: %s", payload)
 	}
 }
 
@@ -119,7 +121,12 @@ func TestPrivacyMediaImportWithRealOCR(t *testing.T) {
 			t.Errorf("%q reached the raw model boundary", leak)
 		}
 	}
-	for _, keep := range []string{"3 | Battery pack | 1 | (blank) | P3 | 9.80", "HTS 8467.21.0030", "12,500", "Malaysia"} {
+	// AMENDMENT 2: the printed party column taints the table region, so cells
+	// that are not closed-domain values (a part name, a code) are tokenized.
+	if bytes.Contains(payload, []byte("Battery pack")) {
+		t.Error("a part name was sent from a tainted region")
+	}
+	for _, keep := range []string{"HTS 8467.21.0030", "12,500", "Malaysia"} {
 		if !bytes.Contains(payload, []byte(keep)) {
 			t.Errorf("fact %q lost before the model", keep)
 		}
@@ -151,22 +158,18 @@ func TestPrivacyMediaOCRPartyColumnNeverReachesTheRawRequest(t *testing.T) {
 		}
 		content += m.Content
 	}
-	supplier := ""
-	for _, l := range strings.Split(content, "\n") {
-		if strings.HasPrefix(l, "L3: Motor") {
-			supplier = l
-		}
-	}
-	if supplier == "" || strings.Contains(supplier, "Jordan Steel") {
-		t.Fatalf("the supplier column value reached the raw request: %q", supplier)
-	}
-	for _, keep := range []string{"Vietnam Cotton", "Thailand Wool", "| China", "L4: Fan | (blank)", "[unclear]"} {
+	// AMENDMENT 2: the Supplier header taints the page-1 region, so every
+	// non-closed cell is tokenized (parts, materials); countries and the
+	// missing-cell markers stay.
+	for _, keep := range []string{"| China", "[unclear]", "(blank)"} {
 		if !strings.Contains(content, keep) {
 			t.Errorf("fact %q lost before the model: %q", keep, content)
 		}
 	}
-	if strings.Contains(content, "Jordan Steel") || strings.Count(content, "[COMPANY_") != 2 {
-		t.Errorf("a known party was not tokenised consistently across pages: %q", content)
+	for _, gone := range []string{"Jordan Steel", "Vietnam Cotton", "Thailand Wool", "Motor"} {
+		if strings.Contains(content, gone) {
+			t.Errorf("%q reached the raw request: %q", gone, content)
+		}
 	}
 }
 
@@ -196,11 +199,12 @@ func TestPrivacyMediaAdjacentTablesKeepTheEarlierPartyColumnProtectedAtTheRawReq
 	if strings.Contains(content, "Jordan Steel") {
 		t.Fatalf("a supplier value reached the raw request: %q", content)
 	}
-	if strings.Contains(content, "Vietnam Cotton") || !strings.Contains(content, "L5: Cord | [COMPANY_") || !strings.Contains(content, "L4: Part | [COMPANY_") {
-		t.Fatalf("the earlier party column was released or the contract changed: %q", content)
-	}
-	if strings.Contains(strings.SplitN(strings.SplitN(content, "L3:", 2)[1], "L4:", 2)[0], "Thailand Wool") {
-		t.Fatalf("the second supplier row (a country+material-shaped name) escaped: %q", content)
+	// AMENDMENT 2: the whole run of table lines is one tainted region, so no
+	// free-text cell of it is sent.
+	for _, gone := range []string{"Vietnam Cotton", "Thailand Wool", "Motor", "Cord", "Fan"} {
+		if strings.Contains(content, gone) {
+			t.Fatalf("%q reached the raw request: %q", gone, content)
+		}
 	}
 }
 

@@ -141,14 +141,16 @@ func TestPartyHeaderMatrixPreserveHalfOnTheThreeRoutes(t *testing.T) {
 		"after quotation no": "=== FILE 1 PAGE 1 ===\n" + mxLine(1, "Quotation", "No. 4471") + hdr + rows,
 		"second table":       "=== FILE 1 PAGE 1 ===\n" + mxLine(1, "Part", "Qty") + "\n" + hdr + rows,
 	}
-	keep := []string{"Contact Spring", "Owner's Manual Holder", "Authority Plating", "Customer Specific Coating", "Designer Hook",
-		"Casting", "Machining", "Stamping", "Welding", "Norway", "Greece", "Egypt", "Serbia", "Vietnam"}
-	gone := []string{"Bellweather", "Ostrander", "Tarquin", "Oddleigh", "Quillfeather", "Wren"}
+	// AMENDMENT 2: the table region is tainted; countries (Greece and Serbia
+	// included) reach the provider, part names and suppliers do not.
+	keep := []string{"Norway", "Greece", "Egypt", "Serbia", "Vietnam"}
+	gone := []string{"Bellweather", "Ostrander", "Tarquin", "Oddleigh", "Quillfeather", "Wren",
+		"Contact Spring", "Owner's Manual Holder", "Authority Plating", "Customer Specific Coating", "Designer Hook"}
 	for _, rt := range matrixRoutes() {
 		for pos, text := range texts {
 			run, code, out := rt.run(t, text)
 			if code != 200 && code != 201 {
-				t.Errorf("%s / %s: a table whose party words are only in part names was refused: %d", rt.name, pos, code)
+				t.Errorf("%s / %s: refused: %d", rt.name, pos, code)
 				continue
 			}
 			sent := run.userTexts(0)
@@ -160,7 +162,7 @@ func TestPartyHeaderMatrixPreserveHalfOnTheThreeRoutes(t *testing.T) {
 			all := run.allRequests() + stringMustJSON(out)
 			for _, g := range gone {
 				if strings.Contains(all, g) {
-					t.Errorf("%s / %s: supplier fragment %q reached the provider", rt.name, pos, g)
+					t.Errorf("%s / %s: %q reached the provider", rt.name, pos, g)
 				}
 			}
 		}
@@ -199,10 +201,13 @@ func TestPartyHeaderMatrixDataRowsWithAValueCellStayDataOnTheThreeRoutes(t *test
 		"country value": "=== FILE 1 PAGE 1 ===\n" + mxLine(1, "Part", "Process", "Country") + mxLine(2, "Contact Spring", "Casting", "Vietnam") + mxLine(3, "Gasket", "Welding", "Norway"),
 		"number value":  "=== FILE 1 PAGE 1 ===\n" + mxLine(1, "Part", "Qty", "Process") + mxLine(2, "Owner's Manual Holder", "4", "Machining") + mxLine(3, "Gasket", "5", "Stamping"),
 	}
+	// AMENDMENT 2: a party word in a data cell taints the region too; the closed
+	// values stay, the part names do not.
 	keep := map[string][]string{
-		"country value": {"Contact Spring", "Casting", "Vietnam", "Gasket", "Welding", "Norway"},
-		"number value":  {"Owner's Manual Holder", "Machining", "Gasket", "Stamping"},
+		"country value": {"Vietnam", "Norway"},
+		"number value":  {"| 4 |", "| 5 |"},
 	}
+	gone := []string{"Contact Spring", "Owner's Manual Holder", "Gasket"}
 	for _, rt := range matrixRoutes() {
 		for name, text := range texts {
 			run, code, _ := rt.run(t, text)
@@ -214,6 +219,11 @@ func TestPartyHeaderMatrixDataRowsWithAValueCellStayDataOnTheThreeRoutes(t *test
 			for _, k := range keep[name] {
 				if !strings.Contains(sent, k) {
 					t.Errorf("%s / %s: %q did not reach the provider", rt.name, name, k)
+				}
+			}
+			for _, g := range gone {
+				if strings.Contains(sent, g) {
+					t.Errorf("%s / %s: %q reached the provider", rt.name, name, g)
 				}
 			}
 		}
