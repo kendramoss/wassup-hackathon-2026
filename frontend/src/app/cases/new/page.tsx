@@ -4,6 +4,7 @@ import { Instrument_Sans } from "next/font/google";
 import { AppBar, PageLoading } from "@/components/op/chrome";
 import { ProductStep } from "@/components/op/screens/product-step";
 import { NewCaseBar } from "@/components/op/business/new-case-bar";
+import "@/components/op/biz-skin.css";
 
 export const metadata: Metadata = { title: "New check" };
 
@@ -13,7 +14,8 @@ const instrument = Instrument_Sans({ subsets: ["latin"], variable: "--font-instr
 
 export default function NewCasePage() {
   return (
-    <div className={`${instrument.variable} contents`}>
+    // Canvas 12 (1 Dec): the business look for everyone.
+    <div className={`${instrument.variable} biz-skin`}>
       <Suspense fallback={<AppBar active="cases" />}>
         <NewCaseBar />
       </Suspense>
