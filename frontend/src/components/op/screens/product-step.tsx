@@ -289,9 +289,12 @@ export function ProductStep() {
   // ?via=business: opened from the business view's "full form" links. Same
   // form and checks, with a plain intro, plain tab names and the expert
   // fields folded away (canvas mock "Check a product", option B).
-  const viaBusiness = params.get("via") === "business";
+  // Since 1 Dec (canvas 12) every visitor gets that plain design; the link
+  // parameter still works, it just changes nothing.
+  const viaBusiness = true;
 
-  const [tab, setTab] = useState<Tab>(viaBusiness ? "parts" : "bom");
+  // Upload first: the photo or file read is the quickest way in (canvas 12).
+  const [tab, setTab] = useState<Tab>("bom");
   // The name the import filled in, so a later answer replaces it but never
   // what the user typed.
   const autoName = useRef("");
@@ -558,17 +561,17 @@ export function ProductStep() {
       <CaseTabs current="product" reached={1} title={name || "New check"} followUps={!japan} />
       <Main>
         <div className="min-w-0 max-w-[1020px]">
-          {viaBusiness ? (
+          {!viaBusiness ? (
             <BusinessIntro />
           ) : (
             <>
-          <p className="eyebrow">{japan ? "Step 1 of 2" : "Step 1 of 4"} · Product{demoTitle && <> · demo: {demoTitle}</>}</p>
-          <h1 className="mt-1 text-[28px] tracking-[-0.05em]">{copy.product.title}</h1>
-          <p className="duo mt-1 max-w-[80ch] text-[13px] text-dim">
-            {japan ? copy.japan.scope : copy.product.lede}{" "}
+          <p className="eyebrow">Check a product{demoTitle && <> · example: {demoTitle}</>}</p>
+          <h1 className="mt-1 text-[34px] font-medium leading-tight tracking-[-0.03em] sm:text-[40px]">What are you making?</h1>
+          <p className="read mt-2 max-w-[760px] text-lg text-body">
+            {japan ? copy.japan.scope : "A name, where it is sold, and its parts. The first answer comes in about 5 seconds."}{" "}
             {!demoId && (
-              <Link href="/examples" className="text-ok underline underline-offset-2">
-                Or load a demo.
+              <Link href="/examples" className="text-base text-ok underline underline-offset-2">
+                Or open an example.
               </Link>
             )}
           </p>
@@ -578,7 +581,7 @@ export function ProductStep() {
           {/* Three numbered sections, top to bottom in the order people fill
               them: name it, describe it, check what that unlocks and go. An
               import still fills the name. */}
-          <SectionHead n={1} title="The product" />
+          <SectionHead n={1} title="The product" plain />
           <div className={cx("mt-3 grid gap-4 sm:grid-cols-2", japan ? "lg:grid-cols-[minmax(0,1fr)_170px_200px]" : viaBusiness ? "lg:grid-cols-[minmax(0,1.3fr)_200px]" : "lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_170px_200px]")}>
             <Field label={copy.product.name} help={askName && !name.trim() && !japan ? "Name the product as you would to CBP. It heads the ruling letter." : undefined}>
               {(id) => (
@@ -649,7 +652,7 @@ export function ProductStep() {
 
           {viaBusiness && (
             <details className="mt-3 text-[13px] text-dim">
-              <summary className="flex min-h-11 cursor-pointer items-center">More options for experts: product family, case date</summary>
+              <summary className="flex min-h-11 cursor-pointer items-center">Product type and check date · optional, for plans</summary>
               <div className="mt-2 grid gap-4 sm:grid-cols-2">
             {!japan && (
               <Field label={copy.product.family}>
@@ -724,9 +727,9 @@ export function ProductStep() {
             </div>
           )}
 
-          <SectionHead n={2} title="Describe it" hint={japan ? undefined : "Parts and plants unlock the plan search."} />
+          <SectionHead n={2} title="Its parts" hint={japan ? undefined : "Gemini reads photos and PDFs into a table you check before anything runs."} plain />
           {/* ARIA tabs (#99): one Tab stop, arrow keys move between tabs. */}
-          <div role="tablist" aria-label="How to describe the product" className="mt-3 inline-flex flex-wrap border border-edge bg-sheet">
+          <div role="tablist" aria-label="How to describe the product" className="mt-3 inline-flex flex-wrap gap-1 rounded-xl bg-wash p-1">
             {tabOrder.map((t) => (
               <button
                 key={t}
@@ -750,7 +753,7 @@ export function ProductStep() {
                   setTab(next);
                   document.getElementById(`step1-tab-${next}`)?.focus();
                 }}
-                className={cx("min-h-10 px-4 text-[13px]", tab === t ? "bg-ink text-paper" : "text-body hover:bg-wash")}
+                className={cx("min-h-10 rounded-[9px] px-4 text-sm font-medium", tab === t ? "bg-sheet text-ink shadow-[0_1px_2px_rgba(19,33,58,0.08)]" : "text-dim hover:text-ink")}
               >
                 {viaBusiness ? businessTabs[t] : copy.product.tabs[t]}
               </button>
@@ -981,7 +984,7 @@ export function ProductStep() {
 
           {!japan && (
             <>
-              <SectionHead n={3} title="Check and go" />
+              <SectionHead n={3} title="Check and go" plain />
               <ul aria-label="What this input unlocks" className="mt-3 grid border border-edge bg-sheet shadow-[4px_4px_0_var(--shadow)] sm:grid-cols-3">
                 {tiers.map((t, i) => (
                   <li key={t.key} className={cx("flex gap-3 px-4 py-3.5", i > 0 && "border-t border-dashed border-guide sm:border-l sm:border-t-0")}>
@@ -1176,12 +1179,14 @@ function PredictStatus({ since, date, stages, japan }: { since: number; date: st
 
 // A numbered section heading for Step 1's form, so the order to fill it in
 // is visible at a glance.
-function SectionHead({ n, title, hint }: { n: number; title: string; hint?: string }) {
+function SectionHead({ n, title, hint, plain }: { n: number; title: string; hint?: string; plain?: boolean }) {
   return (
     <div className="mt-9 flex items-baseline gap-3 border-t border-line pt-5">
-      <span aria-hidden="true" className="inline-grid size-6 shrink-0 translate-y-1 place-items-center rounded-full border border-ink text-[12px] text-ink">
-        {n}
-      </span>
+      {plain ? null : (
+        <span aria-hidden="true" className="inline-grid size-6 shrink-0 translate-y-1 place-items-center rounded-full border border-ink text-[12px] text-ink">
+          {n}
+        </span>
+      )}
       <div className="min-w-0">
         <h2 className="text-[15px] font-medium text-ink">
           <span className="sr-only">{n}. </span>
