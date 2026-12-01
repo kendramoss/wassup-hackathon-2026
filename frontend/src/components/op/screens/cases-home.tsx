@@ -86,7 +86,7 @@ export function CasesHome() {
   const [shown, setShown] = useState(0);
   useEffect(() => {
     if (shown >= canShow) return;
-    const t = setTimeout(() => setShown((n) => n + 1), shown === 0 ? 0 : 110);
+    const t = setTimeout(() => setShown((n) => n + 1), shown === 0 ? 0 : 180);
     return () => clearTimeout(t);
   }, [shown, canShow]);
 
