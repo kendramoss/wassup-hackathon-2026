@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState, useSyncExternalStore } from "react";
 import { copy } from "@/lib/copy";
 import { rates } from "../catalog";
-import { CodeBlock, Legend, json, marksFor } from "../dev-ui";
+import { CodeBlock, Legend, json, marksFor, useHoldAtEnd } from "../dev-ui";
 import { fieldInfo, restExample } from "../examples";
 import { endpointId, restEndpoints, restGroups, shortPath, type Endpoint } from "../rest";
 
@@ -42,6 +42,7 @@ export function RestPicker() {
   const shown = restEndpoints.filter((e) => terms.every((t) => `${e.method} ${e.path} ${e.summary}`.toLowerCase().includes(t)));
   const endpoint = ids.get(active) ?? restEndpoints[0];
 
+  useHoldAtEnd();
   return (
     <div className="dev-pick">
       <div className="dev-card dev-list">

@@ -77,3 +77,6 @@ a.cs-card:hover, .cs-card:has(> .cs-cover:hover) { box-shadow: 0 12px 28px rgba(
 .cs-story { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
 .cs-then { display: inline-flex; align-items: baseline; gap: 8px; font-size: 26px; font-weight: 500; letter-spacing: -0.02em; }
 .cs-feature .cs-foot { margin-top: auto; }
+
+/* A card's skeleton does not fade: only the finished card does (1 Dec). */
+.cs-grid > .cs-card.cs-skel { animation: none; }
