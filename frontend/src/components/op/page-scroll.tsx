@@ -11,7 +11,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 // browser's own bar is hidden (globals.css). Keyboard, wheel and touch
 // scrolling are the browser's own, so this is a pointer aid and hidden from
 // screen readers.
-const TRACK = 160; // px
+const TRACK = 100; // px (shorter, 1 Dec)
 const MIN_BAR = 18;
 
 type Dir = "down" | "up" | "drag";

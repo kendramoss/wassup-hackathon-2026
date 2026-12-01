@@ -3,6 +3,7 @@ import { Instrument_Sans } from "next/font/google";
 import localFont from "next/font/local";
 import { SkipLink } from "@/components/op/skip-link";
 import { PageScroll } from "@/components/op/page-scroll";
+import { PageMotion } from "@/components/op/page-motion";
 import { copy } from "@/lib/copy";
 import "./globals.css";
 import "@/components/op/site-bar.css";
@@ -41,6 +42,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <SkipLink />
         {children}
         <PageScroll />
+        <PageMotion />
       </body>
     </html>
   );
