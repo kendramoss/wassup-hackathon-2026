@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"fmt"
 	"io/fs"
 	"os"
@@ -114,23 +115,24 @@ func checkPinned(root string, r *Report) {
 	}
 }
 
-// checkShippedCopies requires the labelled corpora the backend ships to be
-// byte-identical to the evaluated (and checksum-pinned) copies in eval/.
+// checkShippedCopies requires the labelled corpora the backend ships to start
+// with the evaluated (and checksum-pinned) copies in eval/, byte for byte. The
+// pool may only grow by appended rows (eval/rescore/promote_pool.py, #943).
 func checkShippedCopies(root string, r *Report) {
 	ok := true
 	for _, p := range [][2]string{{"eval/data/labels.jsonl", "backend/data/labels.jsonl"}, {"eval/data/labels_usmca.jsonl", "backend/data/labels_usmca.jsonl"}} {
-		a, errA := fileSum(filepath.Join(root, filepath.FromSlash(p[0])))
-		b, errB := fileSum(filepath.Join(root, filepath.FromSlash(p[1])))
+		a, errA := os.ReadFile(filepath.Join(root, filepath.FromSlash(p[0])))
+		b, errB := os.ReadFile(filepath.Join(root, filepath.FromSlash(p[1])))
 		switch {
 		case errA != nil || errB != nil:
 			continue // a missing file is reported where it is read
-		case a != b:
-			r.fail("%s differs from the pinned %s", p[1], p[0])
+		case !bytes.HasPrefix(b, a):
+			r.fail("%s does not start with the pinned %s", p[1], p[0])
 			ok = false
 		}
 	}
 	if ok {
-		r.pass("backend/data labelled corpora are byte-identical to the pinned eval copies")
+		r.pass("backend/data labelled corpora start with the pinned eval copies")
 	}
 }
 
