@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Instrument_Sans } from "next/font/google";
 import localFont from "next/font/local";
 import { SkipLink } from "@/components/op/skip-link";
+import { PageScroll } from "@/components/op/page-scroll";
 import { copy } from "@/lib/copy";
 import "./globals.css";
 import "@/components/op/site-bar.css";
@@ -39,6 +40,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="flex min-h-full flex-col">
         <SkipLink />
         {children}
+        <PageScroll />
       </body>
     </html>
   );

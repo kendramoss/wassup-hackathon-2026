@@ -364,3 +364,17 @@
     animation: none !important;
   }
 }
+
+/* The page scrollbar is the dot column (components/op/page-scroll.tsx, 1 Dec):
+   the browser's own bar is hidden on the page; boxes that scroll inside a page
+   keep a thin bar in the site's colours. */
+html { scrollbar-width: none; }
+html::-webkit-scrollbar { display: none; }
+* { scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
+.page-scroll { user-select: none; position: fixed; right: 20px; top: 50%; transform: translateY(-50%); z-index: 45; width: 20px; cursor: pointer; touch-action: none; }
+.page-scroll-dot { position: absolute; left: 7px; width: 6px; height: 6px; border-radius: 50%; background: var(--edge); transition: background-color 150ms ease; }
+.page-scroll-dot:hover { background: var(--dim); }
+.page-scroll-pill { position: absolute; left: 7px; width: 6px; height: 18px; border-radius: 3px; background: var(--ok); cursor: grab; }
+.page-scroll:active .page-scroll-pill { cursor: grabbing; }
+@media (pointer: coarse) { .page-scroll { display: none; } }
+@media print { .page-scroll { display: none; } }
