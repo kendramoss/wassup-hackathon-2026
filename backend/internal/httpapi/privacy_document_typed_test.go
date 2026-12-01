@@ -51,11 +51,10 @@ func frozenPDF(t *testing.T, name string) []byte {
 }
 
 type typedRun struct {
-	hs      harness
-	raw     *llm.Fake
-	keys    *apikey.Keys
-	key     string
-	sourceI string
+	hs   harness
+	raw  *llm.Fake
+	keys *apikey.Keys
+	key  string
 }
 
 func typedHarness(t *testing.T, prep extract.Preparer) typedRun {
@@ -150,7 +149,6 @@ func TestTypedFrozenPDFKeepsCountriesAndProcessesAcrossEveryRoute(t *testing.T) 
 	}
 	assertHasAll(t, "mcp extract request", run.userTexts(before), []string{"Norway", "Greece", "Egypt", "Serbia"})
 	assertNoFragments(t, "mcp extract result", text(e)+stringMustJSON(ed), typedPDFPrivate)
-	before = len(run.raw.Calls())
 	p, pd := callTool(t, client, "predict_origin", map[string]any{"source_id": id, "date": "2026-11-28"})
 	if p.IsError {
 		t.Fatalf("mcp predict: %s", text(p))

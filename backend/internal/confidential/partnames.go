@@ -163,11 +163,7 @@ func (inv *Inventory) hasWord(w string) bool {
 }
 
 func entityWords(value string) []string {
-	var out []string
-	for _, w := range strings.FieldsFunc(strings.ToLower(value), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
-		out = append(out, w)
-	}
-	return out
+	return strings.FieldsFunc(strings.ToLower(value), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
 }
 
 // productPhrases applies the product noun phrase rule to the recognizer hits

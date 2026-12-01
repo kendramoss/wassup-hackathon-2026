@@ -39,8 +39,6 @@ import (
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/media/mediatest"
 )
 
-const cohortGeneratorVersion = "document-input-v1/gen-1"
-
 const (
 	cohortDir   = "../../../eval/privacy/document-input-v1"
 	cohortDir11 = "../../../eval/privacy/document-input-v1.1"
@@ -637,15 +635,6 @@ func cohortOr(s, d string) string {
 	return s
 }
 
-func cohortHas(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
-}
-
 // cohortGroupFromPrompt reads, from the request the model was SENT, the first
 // group id offered after the "group" instruction; it never consults labels.
 // With no family given the prompt offers none and the group is empty.
@@ -898,7 +887,7 @@ func runCohortCase(t *testing.T, set string, cf cohortFile, lb cohortLabel, ocr 
 		}
 		headerMerged = len(missing) > 0
 	}
-	verified := map[string]string{}
+	var verified map[string]string
 
 	hs, raw, keys := cohortHarness(t, ocr)
 	key := issueSourceKey(t, keys, "owner")

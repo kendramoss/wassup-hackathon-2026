@@ -285,11 +285,10 @@ func TestSheetDataRowsAndPartialLabelRowsCannotRedefineRoles(t *testing.T) {
 }
 
 type sheetCase struct {
-	name   string
-	rows   [][]string // nil row = blank line
-	leaks  []string
-	keeps  []string
-	reason string
+	name  string
+	rows  [][]string // nil row = blank line
+	leaks []string
+	keeps []string
 }
 
 func csvOf(rows [][]string) string {

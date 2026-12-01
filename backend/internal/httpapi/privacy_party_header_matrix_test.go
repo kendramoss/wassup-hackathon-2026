@@ -18,7 +18,7 @@ var matrixHeaderVariants = []string{
 	"Supplier & Contact Country Code", "Supplier Address", "Vendor Details", "Manufacturer Info", "Vendor (Tier 1)",
 	"Ｓｕｐｐｌｉｅｒ & Ｃｏｎｔａｃｔ Ｃｏｕｎｔｒｙ",
 	"Ｖｅｎｄｏｒ Details",
-	"Supp​lier & Contact Country", "Supplier Address", "Vendor⁠ Details", "Supp­lier Details",
+	"Supp\u200blier & Contact Country", "Supplier Address", "Vendor\u2060 Details", "Supp\u00adlier Details",
 	"Suppliers Details", "Subsupplier Details", "Sub-Supplier Details", "Tier 2 Suppliers", "Vendors", "Supplier_Details",
 	"Suppliér Details", "Supplíer Details", "Sup plier Details", "S u p p l i e r Details", "Vend or Details",
 	"Suррlier Details", "Supplіer Details", "Ѕupplier Details", "Vendoг Details", "νendor Details",

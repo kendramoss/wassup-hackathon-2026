@@ -360,25 +360,6 @@ const dataCellWordsText = "=== FILE 1 PAGE 1 ===\nL1: Part | Process | Supplier 
 	"L4: Designer Hook | Stamping | Cordelia Featherstone | Serbia\n" +
 	"L5: Authority Plating | Welding | Montague Pennywhistle | Greece\n"
 
-func assertDataCellWordsKept(t *testing.T, side, out string) {
-	t.Helper()
-	for _, keep := range []string{"Casting", "Machining", "Stamping", "Welding", "Norway", "Egypt", "Serbia", "Greece"} {
-		if !strings.Contains(out, keep) {
-			t.Errorf("%s: %q was tokenized or lost: %q", side, keep, out)
-		}
-	}
-	for _, part := range []string{"Contact Spring", "Owner's Manual Holder", "Designer Hook", "Authority Plating"} {
-		if strings.Contains(out, part) {
-			t.Errorf("%s: part name %q was sent from a tainted region: %q", side, part, out)
-		}
-	}
-	for _, name := range []string{"Bellweather", "Ostrander", "Oakhurst", "Lindgren", "Cordelia", "Featherstone", "Montague", "Pennywhistle"} {
-		if strings.Contains(out, name) {
-			t.Errorf("%s: supplier fragment %q was sent: %q", side, name, out)
-		}
-	}
-}
-
 // A data cell with a party word ("Contact Spring") taints its table region
 // (AMENDMENT 2): legacy text keeps countries and registered processes and
 // tokenizes the part and supplier cells; the raw fallback refuses the region.

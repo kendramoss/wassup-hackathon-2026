@@ -532,16 +532,6 @@ func TestPredictFromAnUploadOrDraftReferenceAloneStillWorks(t *testing.T) {
 
 // ---- fix3 ------------------------------------------------------------------
 
-func predictCalls(raw *llm.Fake) int {
-	n := 0
-	for _, c := range raw.Calls() {
-		if c.System == "Assess the manufacturing facts." {
-			n++
-		}
-	}
-	return n
-}
-
 // F1: a source reference with the caller's own facts is a replacement; the
 // document's old block is never appended to them.
 func TestPredictWithSuppliedFactsNeverAppendsTheOldDocumentBlock(t *testing.T) {

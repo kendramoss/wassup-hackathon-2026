@@ -15,12 +15,6 @@ var partNameCases = []string{
 	"Axle Plate", "Bracket Arm", "Hub Cap", "Designer Hook", "Customer Specific Coating",
 }
 
-type partFrames struct {
-	prose  []string
-	typed  func(name string) []confidential.DocRow
-	legacy func(name string) string
-}
-
 func partProject(t *testing.T, id string, f func(p *confidential.Projector) error) {
 	t.Helper()
 	e := newEnv(t)
