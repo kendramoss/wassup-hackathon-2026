@@ -51,10 +51,9 @@ func TestStatusPageCachesChecksAndHidesErrors(t *testing.T) {
 		Now:   func() time.Time { return time.Unix(now.Load(), 0) },
 	}
 	first := getStatus(t, s)
-	if first["status"] != "unknown" {
-		t.Fatalf("first answer %v, want unknown before any snapshot", first["status"])
+	if first["status"] != "degraded" {
+		t.Fatalf("first answer %v, want degraded from the first snapshot", first["status"])
 	}
-	waitFor(t, func() bool { s.mu.Lock(); defer s.mu.Unlock(); return s.snapshot != nil })
 	for i := 0; i < 20; i++ {
 		getStatus(t, s)
 	}
@@ -75,4 +74,112 @@ func TestStatusPageCachesChecksAndHidesErrors(t *testing.T) {
 	now.Add(120)
 	getStatus(t, s)
 	waitFor(t, func() bool { return runs.Load() == 2 })
+}
+
+func TestStatusPageColdFirstRequestWaitsForSnapshot(t *testing.T) {
+	s := &StatusPage{Checks: []HealthCheck{
+		{Name: "case_store", Run: func(context.Context) error { time.Sleep(100 * time.Millisecond); return nil }},
+	}}
+	out := getStatus(t, s)
+	if out["status"] != "operational" {
+		t.Fatalf("cold first answer %v, want operational", out["status"])
+	}
+	if out["checked_at"] == nil {
+		t.Fatal("no checked_at on first answer")
+	}
+}
+
+func TestStatusPageColdFailureIsNotOperational(t *testing.T) {
+	s := &StatusPage{Checks: []HealthCheck{
+		{Name: "case_store", Run: func(context.Context) error { return errors.New("down") }},
+	}}
+	if out := getStatus(t, s); out["status"] != "degraded" {
+		t.Fatalf("failing check answered %v, want degraded", out["status"])
+	}
+}
+
+func TestStatusPageSlowSnapshotStaysUnknownWithinBound(t *testing.T) {
+	release := make(chan struct{})
+	defer close(release)
+	s := &StatusPage{FirstWait: 50 * time.Millisecond, Checks: []HealthCheck{
+		{Name: "model", Run: func(context.Context) error { <-release; return nil }},
+	}}
+	start := time.Now()
+	out := getStatus(t, s)
+	if d := time.Since(start); d > time.Second {
+		t.Fatalf("waited %v, want bounded", d)
+	}
+	if out["status"] != "unknown" {
+		t.Fatalf("slow snapshot answered %v, want unknown, never operational", out["status"])
+	}
+}
+
+func TestStatusPageNoChecksIsOperationalImmediately(t *testing.T) {
+	s := &StatusPage{}
+	if out := getStatus(t, s); out["status"] != "operational" {
+		t.Fatalf("got %v", out["status"])
+	}
+}
+
+func TestStatusPageCanceledFirstRequestReturnsUnknown(t *testing.T) {
+	release := make(chan struct{})
+	defer close(release)
+	s := &StatusPage{FirstWait: time.Minute, Checks: []HealthCheck{
+		{Name: "model", Run: func(context.Context) error { <-release; return nil }},
+	}}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	rec := httptest.NewRecorder()
+	s.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/status", nil).WithContext(ctx))
+	var out map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out["status"] != "unknown" {
+		t.Fatalf("canceled request answered %v, want unknown", out["status"])
+	}
+}
+
+func TestStatusPageConcurrentColdRequestsShareOneRefresh(t *testing.T) {
+	var runs atomic.Int32
+	gate := make(chan struct{})
+	s := &StatusPage{FirstWait: time.Minute, Checks: []HealthCheck{
+		{Name: "case_store", Run: func(context.Context) error { runs.Add(1); <-gate; return nil }},
+	}}
+	const n = 8
+	res := make(chan string, n)
+	for i := 0; i < n; i++ {
+		go func() {
+			rec := httptest.NewRecorder()
+			s.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/status", nil))
+			var out map[string]any
+			_ = json.Unmarshal(rec.Body.Bytes(), &out)
+			st, _ := out["status"].(string)
+			res <- st
+		}()
+	}
+	waitFor(t, func() bool { return runs.Load() == 1 })
+	close(gate)
+	for i := 0; i < n; i++ {
+		if st := <-res; st != "operational" {
+			t.Fatalf("request %d answered %q, want operational", i, st)
+		}
+	}
+	if runs.Load() != 1 {
+		t.Fatalf("checks ran %d times, want 1", runs.Load())
+	}
+}
+
+func TestStatusPageFirstWait(t *testing.T) {
+	for _, tc := range []struct {
+		in, want time.Duration
+	}{
+		{0, 2 * time.Second},
+		{-time.Second, 0},
+		{50 * time.Millisecond, 50 * time.Millisecond},
+	} {
+		if got := (&StatusPage{FirstWait: tc.in}).firstWait(); got != tc.want {
+			t.Errorf("FirstWait %v: got %v, want %v", tc.in, got, tc.want)
+		}
+	}
 }
