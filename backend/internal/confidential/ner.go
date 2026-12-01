@@ -117,7 +117,7 @@ func (n *NER) run(ctx context.Context, text string, base int, personOnly bool) (
 		if len(e.Text) > maxEntityBytes || strings.ContainsAny(e.Text, ",;|\n\r\t@:0123456789") {
 			continue
 		}
-		if suppressedEntity(e.Text) || allTradeWords(e.Text) {
+		if suppressedEntity(e.Text) || (allTradeWords(e.Text) && !(c == ClassPerson && personCue(text, e.Start, e.End()))) {
 			suppressed++
 			continue
 		}

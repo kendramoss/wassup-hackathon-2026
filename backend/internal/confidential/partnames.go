@@ -1,6 +1,7 @@
 package confidential
 
 import (
+	"regexp"
 	"strings"
 	"unicode"
 )
@@ -23,8 +24,11 @@ import (
 //	(d) no word is a legal suffix, an honorific or title, or contains a party
 //	    stem ("supplier", "customer", "contact", ...);
 //	(e) no word is a word of any private entity in the case's inventory;
-//	(f) it does not overlap a declared (strong) span, and is not preceded by a
-//	    person or party cue ("Contact:", "Supplier:", "signed by").
+//	(f) it does not overlap a declared (strong) span, is not preceded by a
+//	    person or party cue ("Contact:", "prepared by", "from", "c/o", in any
+//	    case), not followed by a person-action phrase ("will call", "said"), and
+//	    not on a line holding an address ("@" or "<...>"). A column whose header
+//	    is a person or role header is a party column; see partyRole.
 //
 // Anything else keeps the recognizer's reading unchanged. The lists are closed,
 // general vocabulary: no brand, surname or part-number word is listed.
@@ -83,6 +87,34 @@ func init() {
 }
 
 const maxProductWords = 4
+
+// A person or party cue before a hit, in any case, with or without a trailing
+// separator; "to" counts only with a colon or equals sign.
+var (
+	reProductCueBefore = regexp.MustCompile(`(?i)(?:^|[^\p{L}/])(?:prepared by|approved by|checked by|reviewed by|signed by|issued by|submitted by|written by|sent by|by|from|c/o|attn|attention|dear|regards|thanks|cc|bcc|name|contact|owner|buyer|engineer|inspector|requester|applicant|author|manager|supplier|vendor|customer)\s*[:=,\-]?\s*$|(?i)(?:^|[^\p{L}])to\s*[:=]\s*$`)
+	// A person-action phrase right after a hit: "Iron Ring will call you".
+	reProductActionAfter = regexp.MustCompile(`(?i)^[\s,]*(?:(?:will|would|can|could|shall|should|may|might|must|has|have|had|is|was)\s+(?:also\s+)?(?:call|contact|email|e-mail|ring|reply|respond|confirm|send|sign|approve|review|check|visit|meet|join|attend|write|phone|ask|be\s+(?:in|on|at|available|reachable))|said|says|wrote|writes|emailed|called|confirmed|approved|signed|replied|asked|reviewed|checked|phoned|sent|rang|told|noted|reported)\b`)
+	reAngle              = regexp.MustCompile(`<[^<>\n]+>`)
+)
+
+// personCue reports a cue before or an action phrase after t[s:e].
+func personCue(t string, s, e int) bool {
+	return reProductCueBefore.MatchString(strings.TrimRight(t[:s], " \t")) || reProductActionAfter.MatchString(t[e:])
+}
+
+// personContext is personCue or an address or signature line around t[s:e].
+func personContext(t string, s, e int) bool {
+	if personCue(t, s, e) {
+		return true
+	}
+	ls := strings.LastIndexAny(t[:s], "\n\r") + 1
+	le := len(t)
+	if i := strings.IndexAny(t[e:], "\n\r"); i >= 0 {
+		le = e + i
+	}
+	line := t[ls:le]
+	return strings.Contains(line, "@") || reAngle.MatchString(line)
+}
 
 // partWords returns the lower-case words of s when every word is made only of
 // letters; otherwise ok is false.
@@ -149,7 +181,7 @@ func productPhrases(t string, found []nspan, inv *Inventory, groups map[string]b
 			out = append(out, f)
 			continue
 		}
-		if _, party := partyRoleBefore(t, f.s); party || reCueTail.MatchString(strings.TrimRight(t[:f.s], " ")) {
+		if _, party := partyRoleBefore(t, f.s); party || reCueTail.MatchString(strings.TrimRight(t[:f.s], " ")) || personContext(t, f.s, f.e) {
 			out = append(out, f)
 			continue
 		}
