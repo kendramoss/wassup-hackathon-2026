@@ -15,7 +15,7 @@ import { backtestMatch, backtestView, movePhrase, type ActualChangeExtras } from
 import { ErrorBox, Main } from "../chrome";
 import { Button, Chip, Country, ScrollX, StatusChip, cx } from "../ui";
 import { WorkspacePanel } from "../workspace-panel";
-import { CasesSkeleton } from "../skeletons";
+import { CardSkeleton, CasesSkeleton } from "../skeletons";
 
 const caseHref = (c: Pick<CaseSummary, "id" | "step">) =>
   `/cases/${encodeURIComponent(c.id)}/${["product", "product", "origin", "plan", "draft"][stepIndex[c.step] ?? 2]}`;
@@ -296,25 +296,43 @@ const heldOf = (s?: string | null) => {
 
 export function DemoCard({ c, demo, story = false }: { c: CaseSummary; demo?: NonNullable<DemoList["demos"]>[number]; story?: boolean }) {
   const [full, setFull] = useState<CaseResponse | null>(null);
+  // Done when the case answered or failed: the card waits for it (1 Dec).
+  const [fullDone, setFullDone] = useState(false);
   useEffect(() => {
-    api.exampleCase(c.id).then(setFull, () => {});
+    api.exampleCase(c.id).then(
+      (f) => {
+        setFull(f);
+        setFullDone(true);
+      },
+      () => setFullDone(true),
+    );
   }, [c.id]);
   // The demo's record of CBP's real change, so the card's "matches" reads
   // the kept-in-place parts the same way the plan step does (#519).
   const [change, setChange] = useState<ActualChangeExtras | null>(null);
+  const [changeDone, setChangeDone] = useState(false);
   useEffect(() => {
     if (!demo?.id || !demo.has_plan) return;
     let live = true;
     api.demo(demo.id).then(
       (d) => {
-        if (live) setChange((d?.plan?.actual_change as ActualChangeExtras | undefined) ?? null);
+        if (!live) return;
+        setChange((d?.plan?.actual_change as ActualChangeExtras | undefined) ?? null);
+        setChangeDone(true);
       },
-      () => {},
+      () => live && setChangeDone(true),
     );
     return () => {
       live = false;
     };
   }, [demo?.id, demo?.has_plan]);
+  const ready = fullDone && (changeDone || !demo?.id || !demo.has_plan);
+  if (!ready) return <CardSkeleton wide={story} />;
+  return <DemoCardBody c={c} demo={demo} story={story} full={full} change={change} />;
+}
+
+// The finished card, drawn once its case (and plan record) are in.
+export function DemoCardBody({ c, demo, story = false, full, change }: { c: CaseSummary; demo?: NonNullable<DemoList["demos"]>[number]; story?: boolean; full: CaseResponse | null; change: ActualChangeExtras | null }) {
   const own = full ? currentOrigin(full) : undefined;
   const cur = own?.country ? own : heldOf(demo?.cbp_held);
   const best = full?.plan?.plans?.[0];
