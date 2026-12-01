@@ -3,6 +3,7 @@ package httpapi
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/logsafe"
 	"net/http"
 	"strings"
 
@@ -182,13 +183,17 @@ func (a *api) privacyResponseValue(r *http.Request, v any) (any, error) {
 				if e != nil {
 					return nil, e
 				}
-				rows := make([]any, len(cases))
-				for i, row := range cases {
+				rows := make([]any, 0, len(cases))
+				for _, row := range cases {
 					c, e := a.privacyResponseValue(r, row)
 					if e != nil {
-						return nil, e
+						if status, _, _ := a.errorFor(r, e); status != http.StatusUnprocessableEntity {
+							return nil, e
+						}
+						a.d.Logger.WarnContext(r.Context(), "list row without a safe view", "request_id", requestRef(r.Context()), "err", logsafe.Err(e))
+						continue
 					}
-					rows[i] = c
+					rows = append(rows, c)
 				}
 				cleanEnvelope.(map[string]any)[key] = rows
 				return cleanEnvelope, nil
