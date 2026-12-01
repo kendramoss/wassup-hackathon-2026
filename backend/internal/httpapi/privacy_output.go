@@ -38,6 +38,7 @@ func (b *privacyBuffer) Flush() {}
 func modelView(r *http.Request, p principal) bool {
 	return confidential.ModelAudience(r.Context()) || p.HasKey || !p.signedIn()
 }
+
 // publicReferenceRead is a read of fixed public data that carries nothing a
 // user typed: the pinned examples (built from published CBP rulings) and one
 // published ruling by number. It is served as is, with or without sign-in;
