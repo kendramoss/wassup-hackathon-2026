@@ -656,7 +656,6 @@ export function AccuracyPage() {
         {/* #685: the pretraining caveat is visible without a click; the full
             wording stays in the "Test set and confidence intervals" fold. */}
         <p className="read mt-3 flex max-w-[92ch] flex-wrap gap-x-5 gap-y-1.5 text-sm text-dim">
-          <span className="flex items-center gap-1.5"><span aria-hidden="true" className="size-1.5 rounded-full bg-ok" />No fine-tuning: Gemini on Vertex AI with retrieval and calibration</span>
           <span className="flex items-center gap-1.5"><span aria-hidden="true" className="size-1.5 rounded-full bg-ok" />Gemini may have seen some of these rulings in pretraining; we can’t measure how many.</span>
           <a href="#misses" onClick={openFailures} className="flex items-center gap-1.5 text-ok hover:underline"><span aria-hidden="true" className="size-1.5 rounded-full bg-ok" />All {misses.length} misses listed below</a>
         </p>

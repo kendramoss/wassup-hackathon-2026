@@ -71,7 +71,7 @@ export function MethodPage() {
         {/* Canvas 10 (1 Dec): the caveats stay on screen under the title. */}
         <p className="read mi-lead">Six steps, each with a guardrail. The live service uses Gemini without fine-tuning. Each answer retrieves only CBP rulings dated before the case.</p>
         <p className="mt-3 flex flex-wrap gap-x-5 gap-y-1.5 text-[13px] text-dim">
-          {["Gemini on Vertex AI, no fine-tuning", "Citations must come from the rulings it read", "Gemini may have seen some rulings in pretraining; we can’t measure how many."].map((t) => (
+          {["Gemini on Vertex AI, no fine-tuning", "Citations must come from the rulings it read"].map((t) => (
             <span key={t} className="flex items-center gap-1.5">
               <span aria-hidden="true" className="size-1.5 rounded-full bg-ok" />
               {t}
