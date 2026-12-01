@@ -10,7 +10,6 @@ import { usePathname } from "next/navigation";
 import { Suspense, ViewTransition, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { LogoMark } from "@/components/op/logo";
 import { SignIn } from "@/components/op/sign-in";
-import { apiBase, mcpEndpoint } from "@/app/technical/developers/examples";
 import { copy } from "@/lib/copy";
 
 const repo = copy.landing.repo;
@@ -29,7 +28,6 @@ const references = [
 ];
 
 const groups = ["Get started", "Connect", "Reference"] as const;
-const host = (url: string) => url.replace(/^https:\/\//, "");
 
 export type Section = "cases" | "accuracy" | "method" | "api" | "none";
 
@@ -147,10 +145,6 @@ function Bar({ active, sticky = false, pathname }: BarProps & { pathname: string
                   ))}
                 </div>
               ))}
-            </div>
-            <div className="site-menu-foot">
-              <span><span className="k">MCP</span> <span className="m">{host(mcpEndpoint)}</span></span>
-              <span><span className="k">REST</span> <span className="m">{host(apiBase)}</span></span>
             </div>
           </div>
         </div>
