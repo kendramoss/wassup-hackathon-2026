@@ -49,6 +49,9 @@ const (
 // from the template, so a question never cites a ruling the template does
 // not.
 type familyQuestion struct {
+	// evidence is one line with no comma, semicolon or bar: the privacy
+	// refusal reads a comma-split pair of cells that names a maker or
+	// supplier as a party table and would refuse the whole case view.
 	id, kind, text, evidence string
 	groups                   []string
 	// when: asked only if the product text matches (nil: always). unless:
@@ -91,10 +94,10 @@ var familyQuestions = map[string][]familyQuestion{
 	// station's boards (N348871).
 	"battery_packs": {
 		{id: "cells_made", kind: KindCountry, text: "Where were the battery cells made?",
-			evidence: "Bill of materials with the origin of each part, or the cell maker's certificate of origin",
+			evidence: "Bill of materials with the origin of each part or the cell maker's certificate of origin",
 			groups:   []string{"battery_cells"}},
 		{id: "bms_made", kind: KindCountry, text: "Where were the battery management and control boards made?",
-			evidence: "Bill of materials with the origin of each board, or the board maker's certificate of origin",
+			evidence: "Bill of materials with the origin of each board or the board maker's certificate of origin",
 			groups:   []string{"bms_pcba"}},
 		{id: "pack_work", kind: KindYesNo, text: "Is the last country's work only welding the cells, fitting the boards and closing the housing?",
 			evidence: "Production routing or traveller for pack assembly",
@@ -102,7 +105,7 @@ var familyQuestions = map[string][]familyQuestion{
 	},
 	"power_supplies_chargers": {
 		{id: "cells_made", kind: KindCountry, text: "Where were the battery cells made?",
-			evidence: "Bill of materials with the origin of each part, or the cell maker's certificate of origin",
+			evidence: "Bill of materials with the origin of each part or the cell maker's certificate of origin",
 			groups:   []string{"battery_cells"}, when: batteryText},
 		// Pack work, not cell making: N347193 held that welding cells into a
 		// pack and fitting its BMS was not enough; formation is a cell step
@@ -111,30 +114,30 @@ var familyQuestions = map[string][]familyQuestion{
 			evidence: "Production routing or traveller for pack assembly",
 			groups:   []string{"final_assembly"}, when: batteryText},
 		{id: "bms_made", kind: KindCountry, text: "Where was the battery management board (BMS) made?",
-			evidence: "Bill of materials with the origin of each board, or the board maker's certificate of origin",
+			evidence: "Bill of materials with the origin of each board or the board maker's certificate of origin",
 			groups:   []string{"pcba_manufacturing"}, when: batteryText},
 		{id: "pcba_made", kind: KindCountry, text: "Where was the main circuit board populated and soldered?",
-			evidence: "Bill of materials with the origin of each board, or the board maker's certificate of origin",
+			evidence: "Bill of materials with the origin of each board or the board maker's certificate of origin",
 			groups:   []string{"pcba_manufacturing"}, unless: batteryText},
 		{id: "module_made", kind: KindCountry, text: "Where was the power conversion or charging module made?",
-			evidence: "Bill of materials with the origin of each module, or the supplier's certificate of origin",
+			evidence: "Bill of materials with the origin of each module or the supplier's certificate of origin",
 			groups:   []string{"power_charging_modules"}, unless: batteryText},
 	},
 	"motors_pumps_compressors": {
 		{id: "working_unit_made", kind: KindCountry, text: "Where was the machine's working unit or main subassembly made?",
-			evidence: "Bill of materials with the origin of each subassembly, or the supplier's certificate of origin",
+			evidence: "Bill of materials with the origin of each subassembly or the supplier's certificate of origin",
 			groups:   []string{"machine_working_unit"}, when: machineText},
 		{id: "frame_made", kind: KindCountry, text: "Where were the frame, conveyors or tooling made?",
-			evidence: "Bill of materials with the origin of each subassembly, or the fabricator's invoice",
+			evidence: "Bill of materials with the origin of each subassembly or the fabricator's invoice",
 			groups:   []string{"machine_frame_tooling"}, when: machineText},
 		{id: "motor_made", kind: KindCountry, text: "Where were the motor's stator and rotor made?",
-			evidence: "Production routing or traveller for the motor, or the motor maker's certificate of origin",
+			evidence: "Production routing or traveller for the motor or the motor maker's certificate of origin",
 			groups:   []string{"motor_stator_rotor"}, when: pumpText},
 		{id: "rotary_made", kind: KindCountry, text: "Where were the impeller, pistons or compressor mechanism made?",
-			evidence: "Bill of materials with origins, or a process sheet for the machining",
+			evidence: "Bill of materials with origins or a process sheet for the machining",
 			groups:   []string{"fluid_rotary_mechanism"}, when: re(`pump|compressor`)},
 		{id: "housing_made", kind: KindCountry, text: "Where was the housing or machined block made?",
-			evidence: "Process sheet for the machining, or the foundry's certificate of origin",
+			evidence: "Process sheet for the machining or the foundry's certificate of origin",
 			groups:   []string{"housing_and_chassis"}, when: pumpText},
 	},
 	"furniture": {
@@ -142,10 +145,10 @@ var familyQuestions = map[string][]familyQuestion{
 			evidence: "Production routing or traveller showing where panels were cut and edge-banded",
 			groups:   []string{"tabletop_fabrication"}, when: panelText},
 		{id: "frame_made", kind: KindCountry, text: "Where were the frame, legs or base made?",
-			evidence: "Bill of materials with the origin of each part, or the supplier's certificate of origin",
+			evidence: "Bill of materials with the origin of each part or the supplier's certificate of origin",
 			groups:   []string{"frame_metal_fabrication"}},
 		{id: "upholstered", kind: KindCountry, text: "Where were the foam and covers cut, sewn and upholstered?",
-			evidence: "Process sheet for upholstery, or the supplier's certificate of origin for the covers and foam",
+			evidence: "Process sheet for upholstery or the supplier's certificate of origin for the covers and foam",
 			groups:   []string{"foam_textile_production"}, when: softText},
 		{id: "knock_down", kind: KindYesNo, text: "Is it sold unassembled, the tops packed with the bases as a kit?",
 			evidence: "Packing list or product specification",
@@ -157,7 +160,7 @@ var familyQuestions = map[string][]familyQuestion{
 			evidence: "Supplier's certificate of origin for the tubing or blanks",
 			groups:   []string{"metal_cannula_forging"}, when: metalText},
 		{id: "moulded_made", kind: KindCountry, text: "Where were the barrels, chambers or tubing moulded or extruded?",
-			evidence: "Bill of materials with origins, or the moulder's certificate of origin",
+			evidence: "Bill of materials with origins or the moulder's certificate of origin",
 			groups:   []string{"molded_barrels_chambers"}, when: mouldText},
 		{id: "sensors_made", kind: KindCountry, text: "Where were the circuit board and sensors made?",
 			evidence: "Bill of materials with the origin of each board and sensor",
@@ -172,16 +175,16 @@ var familyQuestions = map[string][]familyQuestion{
 	// and testing in the last country (N336445) did not.
 	"offroad_vehicles_machinery": {
 		{id: "lift_made", kind: KindCountry, text: "Where was the lifting mechanism or hydraulic power unit made?",
-			evidence: "Production routing or traveller for the power unit or lift assembly, or the supplier's certificate of origin",
+			evidence: "Production routing or traveller for the power unit or lift assembly or the supplier's certificate of origin",
 			groups:   []string{"lift_mechanism"}, when: liftText},
 		{id: "castings_machined_only", kind: KindYesNo, text: "Does the last country only machine castings or tubes made elsewhere for the lift?",
 			evidence: "Process sheet for the machining, and the foundry's certificate of origin for the castings",
 			groups:   []string{"lift_part_machining"}, when: liftText},
 		{id: "arms_made", kind: KindCountry, text: "Where were the booms, arms, lifting frames or platform cut, formed and welded?",
-			evidence: "Bill of materials with the origin of each subassembly, or the fabricator's invoice",
+			evidence: "Bill of materials with the origin of each subassembly or the fabricator's invoice",
 			groups:   []string{"working_structure_fab"}},
 		{id: "chassis_made", kind: KindCountry, text: "Where was the chassis or lower frame cut and welded?",
-			evidence: "Bill of materials with the origin of each subassembly, or the fabricator's invoice",
+			evidence: "Bill of materials with the origin of each subassembly or the fabricator's invoice",
 			groups:   []string{"chassis_frame_fab"}},
 		{id: "assembly_only", kind: KindYesNo, text: "Is the work in the last country only assembling, wiring, loading software and testing?",
 			evidence: "Process sheet for the last country's work",
@@ -192,16 +195,16 @@ var familyQuestions = map[string][]familyQuestion{
 	// N344318), but assembly and calibration decided once (N340153).
 	"optical_precision_instruments": {
 		{id: "optics_ground", kind: KindCountry, text: "Where were the lenses or optical elements cut and ground to shape?",
-			evidence: "Process sheet for lens grinding, or the lens maker's certificate of origin",
+			evidence: "Process sheet for lens grinding or the lens maker's certificate of origin",
 			groups:   []string{"optics_shaping"}, when: lensText},
 		{id: "optics_polish_only", kind: KindYesNo, text: "Is the work in the last country only polishing or coating the lenses?",
 			evidence: "Process sheet for the last country's work",
 			groups:   []string{"optics_finishing"}, when: lensText},
 		{id: "sensing_made", kind: KindCountry, text: "Where was the sensing element or measuring scale made (sensor die, gauge, tape blade or engraved scale)?",
-			evidence: "Bill of materials with the origin of the sensing element, or the die or gauge maker's certificate of origin",
+			evidence: "Bill of materials with the origin of the sensing element or the die or gauge maker's certificate of origin",
 			groups:   []string{"sensing_element"}, when: measureText},
 		{id: "electronics_made", kind: KindCountry, text: "Where were the measuring circuit boards populated?",
-			evidence: "Bill of materials with the origin of each board, or the board maker's certificate of origin",
+			evidence: "Bill of materials with the origin of each board or the board maker's certificate of origin",
 			groups:   []string{"instrument_electronics"}, when: elecText},
 		{id: "calibrate_only", kind: KindYesNo, text: "Is the work in the last country only assembling, calibrating and testing?",
 			evidence: "Process sheet for the last country's work",
@@ -209,13 +212,13 @@ var familyQuestions = map[string][]familyQuestion{
 	},
 	"display_camera_modules": {
 		{id: "lens_ground", kind: KindCountry, text: "Where were the lenses ground or milled to shape?",
-			evidence: "Process sheet for lens grinding, or the lens maker's certificate of origin",
+			evidence: "Process sheet for lens grinding or the lens maker's certificate of origin",
 			groups:   []string{"optical_lens_shaping"}, when: lensText},
 		{id: "polish_only", kind: KindYesNo, text: "Is the work in the last country only polishing or coating the lenses?",
 			evidence: "Process sheet for the last country's work",
 			groups:   []string{"lens_polish_coat"}, when: lensText},
 		{id: "sensor_made", kind: KindCountry, text: "Where was the camera board with its image sensor made?",
-			evidence: "Bill of materials with origins, or the board maker's certificate of origin",
+			evidence: "Bill of materials with origins or the board maker's certificate of origin",
 			groups:   []string{"camera_pcba_smt"}, when: cameraText},
 		{id: "panel_made", kind: KindCountry, text: "Where was the display cell (glass, thin-film transistors, liquid crystal) made?",
 			evidence: "Supplier's certificate of origin for the display cell",
