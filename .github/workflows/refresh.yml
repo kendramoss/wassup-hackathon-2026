@@ -1,13 +1,15 @@
 # Scheduled ruling refresh (D931, #943). On the 1st and 15th it runs
 # `make refresh` (CBP and Japan Customs, network only, no model calls).
-# On the 1st it also runs `make rescore-build`, which labels and freezes the
-# month's new CBP rulings (no model calls). The results go to a branch
-# `refresh/<date>` and an issue links to it.
+# On the 1st it first runs `make promote-pool`, which adds every earlier frozen
+# month to the production precedent pool (no model calls), then
+# `make rescore-build`, which labels and freezes the new month's CBP rulings.
+# The new month stays a held-out test set until the next 1st. The results go to
+# a branch `refresh/<date>` and an issue links to it.
 #
 # Scoring is NOT done here. docs/REFRESH.md requires a person to pre-register
 # the month in docs/DECISIONS.md and then run `make rescore-run` through the
-# gateway. Adding rulings to the production precedent pool also stays by hand
-# (#943: keep the old corpus for reproduction, freeze a new window first).
+# gateway. Each promotion is listed in eval/rescore/promoted.json, so the pool
+# a held-out result was scored on can be rebuilt from git history (#943).
 name: Ruling refresh
 
 on:
@@ -52,6 +54,10 @@ jobs:
           echo "MONTH=$(date -u +%Y-%m)" >> "$GITHUB_ENV"
           make refresh DATE="$DATE" JP_RAW="$GITHUB_WORKSPACE/.cache/jp-raw"
 
+      - name: Promote earlier frozen months into the pool (1st only)
+        if: github.event_name == 'workflow_dispatch' || env.DATE == format('{0}-01', env.MONTH)
+        run: make -s promote-pool BEFORE="$MONTH" | tee "$RUNNER_TEMP/promotion.txt"
+
       - name: Label and freeze the month's set (1st only)
         if: github.event_name == 'workflow_dispatch' || env.DATE == format('{0}-01', env.MONTH)
         run: |
@@ -65,7 +71,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          git add eval/refresh eval/rescore
+          git add eval/refresh eval/rescore eval/data/labels.jsonl eval/data/labels_usmca.jsonl eval/SHA256SUMS backend/data/labels.jsonl backend/data/labels_usmca.jsonl backend/data/facts
           if git diff --cached --quiet; then
             echo "Nothing changed."
             exit 0
@@ -82,6 +88,10 @@ jobs:
             echo
             echo "- Reports: \`eval/refresh/$DATE/\` (\`cbp_report.json\`, \`jp_report.json\`)"
             echo "- Frozen set, if built: \`eval/rescore/$MONTH/\`"
+            if [ -s "$RUNNER_TEMP/promotion.txt" ]; then
+              echo "- Added to the production pool (\`eval/rescore/promoted.json\`):"
+              sed 's/^/  - /' "$RUNNER_TEMP/promotion.txt"
+            fi
             echo
             echo "To finish (docs/REFRESH.md): open a PR from the branch, pre-register the month in docs/DECISIONS.md, then run \`make rescore-run MONTH=$MONTH\` through the gateway."
             echo

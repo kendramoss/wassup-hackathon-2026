@@ -120,6 +120,20 @@ func ratio(a, b int) float64 {
 	return float64(int(float64(a)/float64(b)*10000+0.5)) / 10000
 }
 
+// writeLabels writes one JSON label per line (an empty file when none).
+func writeLabels(path string, rows []corpus.Label) error {
+	w, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	bw := bufio.NewWriter(w)
+	for _, l := range rows {
+		b, _ := json.Marshal(l)
+		_, _ = bw.Write(append(b, '\n'))
+	}
+	return errors.Join(bw.Flush(), w.Close())
+}
+
 // final2Label labels the rulings the probe saved (dated on or after -since and
 // not already in a labels file) with corpus.LabelRuling, writes their facts
 // to -facts and the labels to -out. Manual corrections (-manual, a JSON object
@@ -134,6 +148,7 @@ func final2Label(args []string) error {
 	manualPath := fl.String("manual", "../eval/data/final2_manual.json", "manual label corrections")
 	factsDir := fl.String("facts", "../data/corpus/facts", "facts directory to write")
 	out := fl.String("out", "../eval/data/labels_final2.jsonl", "output labels")
+	usmcaOut := fl.String("usmca-out", "", "also write the Part 102 rulings (corpus.USMCARegime on the raw text) here")
 	_ = fl.Parse(args)
 
 	skip := map[string]bool{}
@@ -178,6 +193,7 @@ func final2Label(args []string) error {
 		return err
 	}
 	var rows []corpus.Label
+	part102 := map[string]bool{}
 	noFacts := 0
 	for id := range ids {
 		r, err := readRaw(*rawDir, id)
@@ -189,6 +205,7 @@ func final2Label(args []string) error {
 			noFacts++
 			continue
 		}
+		part102[id] = corpus.USMCARegime(r.Text)
 		if err := os.WriteFile(filepath.Join(*factsDir, id+".txt"), []byte(facts+"\n"), 0o644); err != nil {
 			return err
 		}
@@ -214,17 +231,19 @@ func final2Label(args []string) error {
 		}
 		return rows[i].Ruling < rows[j].Ruling
 	})
-	w, err := os.Create(*out)
-	if err != nil {
+	if err := writeLabels(*out, rows); err != nil {
 		return err
 	}
-	bw := bufio.NewWriter(w)
-	for _, l := range rows {
-		b, _ := json.Marshal(l)
-		_, _ = bw.Write(append(b, '\n'))
-	}
-	if err := errors.Join(bw.Flush(), w.Close()); err != nil {
-		return err
+	if *usmcaOut != "" {
+		var us []corpus.Label
+		for _, l := range rows {
+			if part102[l.Ruling] {
+				us = append(us, l)
+			}
+		}
+		if err := writeLabels(*usmcaOut, us); err != nil {
+			return err
+		}
 	}
 	fmt.Fprintf(os.Stderr, "final2-label: %d rulings labelled (%d manual), %d without a facts section -> %s\n", len(rows), len(manual), noFacts, *out)
 	return nil

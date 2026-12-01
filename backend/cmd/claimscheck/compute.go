@@ -605,9 +605,14 @@ func factNames(root string) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", factsDir, unwrapPath(err))
 	}
+	p, err := readPromoted(root)
+	if err != nil {
+		return nil, err
+	}
 	var names []string
 	for _, e := range ents {
-		if !e.IsDir() {
+		id := strings.TrimSuffix(e.Name(), ".txt")
+		if !e.IsDir() && !p.labels[id] && !p.usmca[id] {
 			names = append(names, e.Name())
 		}
 	}
@@ -749,6 +754,20 @@ func entryHash(root, rel string) (string, error) {
 		}
 		h := sha256.Sum256([]byte(strings.Join(names, "\n") + "\n"))
 		return hex.EncodeToString(h[:]), nil
+	}
+	if rel == sumsFile {
+		b, err := publishedSums(root)
+		if err != nil {
+			return "", err
+		}
+		return bytesSum(b), nil
+	}
+	if p, _ := readPromoted(root); p.dropFor(rel) != nil {
+		b, err := publishedBytes(root, rel)
+		if err != nil {
+			return "", err
+		}
+		return bytesSum(b), nil
 	}
 	return fileSum(filepath.Join(root, filepath.FromSlash(rel)))
 }

@@ -41,7 +41,7 @@ Once a refresh has found new rulings, the month's test set is built, frozen, pre
    make rescore-run MONTH=2026-12
    ```
 
-   CBP: `eval run -split monthly -confirm-final -router` with the production precedent pool (`backend/data/labels.jsonl` and `backend/data/facts`; the month's rulings are cases only, never precedents). Japan: `jpeval candidate -split fresh_<MMDD>`.
+   CBP: `eval run -split monthly -confirm-final -router` with the production precedent pool (`backend/data/labels.jsonl` and `backend/data/facts`; the month's rulings are cases only, never precedents, because they are promoted on the next 1st). Japan: `jpeval candidate -split fresh_<MMDD>`.
 
 4. **Record.** `eval/rescore/summarize.py . --month <month>` writes `eval/rescore/<month>/result.json` (accuracy with a 95% Wilson interval, next to the earlier held-out figures) from `eval/results/RUNLOG.jsonl`. Add the results entry to `docs/DECISIONS.md`.
 
@@ -49,13 +49,25 @@ Once a refresh has found new rulings, the month's test set is built, frozen, pre
 
 A month with no new rulings is recorded as such (the result file says `cases: 0`); nothing is scored.
 
-## 3. Schedule
+## 3. Schedule and the production pool
 
-`.github/workflows/refresh.yml` (#943) runs the refresh on the 1st and 15th at 02:00 UTC, and `make rescore-build` on the 1st. It pushes the results to a branch `refresh/<date>` and opens an issue. GitHub Actions may not open pull requests in this repository, so a person opens the PR. Scoring and adding rulings to the production pool stay by hand:
+`.github/workflows/refresh.yml` (#943) runs the refresh on the 1st and 15th at 02:00 UTC. On the 1st it also:
+
+1. **Promotes** every earlier frozen month into the production pool (`make promote-pool BEFORE=<this month>`, no model calls, no network).
+2. **Freezes** the new month with `make rescore-build`. The new month stays a held-out test set; the next 1st promotes it.
+
+It pushes the results to a branch `refresh/<date>` and opens an issue that lists what was promoted. GitHub Actions may not open pull requests in this repository, so a person opens the PR.
+
+Promotion (`eval/rescore/promote_pool.py`) appends the month's labelled rulings to `backend/data/labels.jsonl`, their facts to `backend/data/facts`, and the Part 102 rulings to `backend/data/labels_usmca.jsonl`. The frozen `eval/data` labels, which published results and studies pin by hash, are not touched; the shipped files start with them byte for byte. The Part 102 rulings are those in the month's `labels_usmca.jsonl`, written at freeze time from the raw text. It never removes a ruling and a second run changes nothing. `eval/SHA256SUMS` pins the manifest, and `make verify-data` checks the prefix.
+
+Each promotion is recorded in `eval/rescore/promoted.json` (month, date, source commit, ruling ids). A published held-out result stays tied to the pool it was scored on: that pool is the committed one minus the ids promoted later, and git history holds every earlier version. `docs/claims-reconciliation.md` and `go run ./cmd/claimscheck` count that earlier pool, not the promoted rulings. A later re-score uses only rulings after the last promoted window.
+
+To promote by hand: `make promote-pool MONTH=2026-12`. The 28 Sep to 13 Nov 2026 window (`eval/data/labels_final2.jsonl`) is `make promote-pool FINAL2=1`.
 
 | Job | When | Needs |
 |---|---|---|
 | Refresh | 1st and 15th of each month, 02:00 UTC | Network only; about 1 hour |
+| Pool promotion | 1st of each month, before the new month is frozen | Nothing; no model calls |
 | Re-scoring | 1st of each month, after the refresh | The gateway key; under $5 a month at recent volumes; a person to pre-register and merge |
 
-Pre-registration needs a person (or an agent acting for one) to commit the entry before scoring, so the re-scoring step should open a pull request rather than merge itself.
+Pre-registration needs a person (or an agent acting for one) to commit the entry before scoring, so the re-scoring step should open a pull request rather than merge itself. Scoring stays by hand.

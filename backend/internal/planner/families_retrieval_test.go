@@ -37,6 +37,7 @@ func TestB2RetrievalOfCitedPrecedents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	labels = withoutPromoted(t, labels)
 	store, err := corpus.Load(labels, "../../data/facts")
 	if err != nil {
 		t.Fatal(err)
