@@ -125,6 +125,13 @@ func (a *api) partsHTSSuggest(w http.ResponseWriter, r *http.Request) {
 // user's workspace (else the user), an API key, a visitor ID, else the
 // client address bucket. A cached answer is never served outside its scope.
 func (a *api) cacheScope(r *http.Request) string {
+	if a.d.Privacy != nil {
+		key, ok := a.d.Privacy.FlightKey(r.Context(), "parts-hts")
+		if !ok {
+			return ""
+		}
+		return key
+	}
 	p := a.principalOf(r)
 	switch {
 	case p.signedIn() && p.Workspace != "":

@@ -16,8 +16,9 @@ import (
 // restart (local runs; on Cloud Run the disk is per-instance and temporary
 // until Firestore replaces it, D25). Writes are atomic (temp file + rename).
 type File struct {
-	dir string
-	mu  sync.RWMutex
+	privacyDelete func(context.Context, string) error
+	dir           string
+	mu            sync.RWMutex
 }
 
 var caseIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
@@ -38,26 +39,50 @@ func (f *File) path(id string) (string, error) {
 }
 
 // Put implements Cases.
-func (f *File) Put(_ context.Context, c Case) error {
+func (f *File) Put(ctx context.Context, c Case) error {
+	if err := checkPrivacyWrite(ctx, c.ID); err != nil {
+		return err
+	}
 	p, err := f.path(c.ID)
 	if err != nil {
-		return fmt.Errorf("store: invalid case id %q", c.ID)
-	}
-	b, err := json.Marshal(c)
-	if err != nil {
-		return fmt.Errorf("store: encode %s: %w", c.ID, err)
+		return ErrNotFound
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	oldBytes, err := os.ReadFile(p)
+	if errors.Is(err, fs.ErrNotExist) {
+		if err = comparePrivacyWrite(ctx, c.ID, 0); err != nil {
+			return err
+		}
+		c.PrivacySourceVersion = 1
+	} else if err != nil {
+		return err
+	} else {
+		var old Case
+		if err = json.Unmarshal(oldBytes, &old); err != nil {
+			return err
+		}
+		if err = comparePrivacyWrite(ctx, c.ID, old.PrivacySourceVersion); err != nil {
+			return err
+		}
+		c.PrivacySourceVersion = nextPrivacyVersion(old, c)
+	}
+	b, err := json.Marshal(c)
+	if err != nil {
+		return fmt.Errorf("store: encode case: %w", err)
+	}
 	tmp := p + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o644); err != nil {
-		return fmt.Errorf("store: write %s: %w", c.ID, err)
+	if err = os.WriteFile(tmp, b, 0o644); err != nil {
+		return err
 	}
 	return os.Rename(tmp, p)
 }
 
 // Update implements Cases. The write lock is held across the read, fn, and rename.
-func (f *File) Update(_ context.Context, id string, fn func(*Case) error) (Case, error) {
+func (f *File) Update(ctx context.Context, id string, fn func(*Case) error) (Case, error) {
+	if err := checkPrivacyWrite(ctx, id); err != nil {
+		return Case{}, err
+	}
 	p, err := f.path(id)
 	if err != nil {
 		return Case{}, err
@@ -75,8 +100,19 @@ func (f *File) Update(_ context.Context, id string, fn func(*Case) error) (Case,
 	if err := json.Unmarshal(b, &c); err != nil {
 		return Case{}, fmt.Errorf("store: decode %s: %w", id, err)
 	}
+	if err := comparePrivacyWrite(ctx, id, c.PrivacySourceVersion); err != nil {
+		return Case{}, err
+	}
+	v, digest := c.PrivacySourceVersion, PrivacySourceDigest(c)
 	if err := fn(&c); err != nil {
 		return Case{}, err
+	}
+	c.PrivacySourceVersion = v
+	if c.PrivacySourceVersion == 0 {
+		c.PrivacySourceVersion = 1
+	}
+	if digest != PrivacySourceDigest(c) {
+		c.PrivacySourceVersion++
 	}
 	b, err = json.Marshal(c)
 	if err != nil {
@@ -136,7 +172,12 @@ func (f *File) List(ctx context.Context) ([]Case, error) {
 }
 
 // Delete implements Cases.
-func (f *File) Delete(_ context.Context, id string) error {
+func (f *File) Delete(ctx context.Context, id string) error {
+	if f.privacyDelete != nil {
+		if err := f.privacyDelete(ctx, id); err != nil {
+			return err
+		}
+	}
 	p, err := f.path(id)
 	if err != nil {
 		return err

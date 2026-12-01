@@ -1,5 +1,8 @@
 # Confidential-data boundary implementation plan
 
+> **SUPERSEDED on 29 November 2026** by the [default-on product privacy plan](2026-11-29-default-on-product-privacy.md) and its [approved design](../specs/2026-11-29-default-on-product-privacy-design.md). This plan covers the earlier manual-approval, single-turn scope and is kept for history only. Do not execute it.
+
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox syntax for tracking.
 
 **Goal:** Deliver a reviewed-text, single-turn protected origin check whose actual model request is approved, tenant-bound and tested for seeded identifier leakage without silently changing legal facts or degrading into raw processing.

@@ -1,0 +1,296 @@
+package httpapi
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"strings"
+
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential/enforce"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/store"
+)
+
+type privacyBuffer struct {
+	header http.Header
+	body   bytes.Buffer
+	status int
+}
+
+func newPrivacyBuffer() *privacyBuffer       { return &privacyBuffer{header: make(http.Header)} }
+func (b *privacyBuffer) Header() http.Header { return b.header }
+func (b *privacyBuffer) WriteHeader(n int) {
+	if b.status == 0 {
+		b.status = n
+	}
+}
+func (b *privacyBuffer) Write(p []byte) (int, error) {
+	if b.status == 0 {
+		b.status = 200
+	}
+	if b.body.Len()+len(p) > 8<<20 {
+		return 0, confidential.ErrInputTooLarge
+	}
+	return b.body.Write(p)
+}
+func (b *privacyBuffer) Flush() {}
+
+func modelView(r *http.Request, p principal) bool {
+	return confidential.ModelAudience(r.Context()) || p.HasKey || !p.signedIn()
+}
+func sensitiveResponsePath(path string) bool {
+	for _, prefix := range []string{"/v1/cases", "/v1/products", "/v1/sources", "/v1/rulings", "/v1/rules", "/v1/rcep/", "/v1/usmca/", "/v1/atiga/", "/v1/akfta/", "/v1/acfta/", "/v1/adcvd/", "/v1/demos"} {
+		if strings.HasPrefix(path, prefix) {
+			return true
+		}
+	}
+	return false
+}
+func (a *api) privacyCheapResponses(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if a.d.Privacy == nil || (!sensitiveResponsePath(r.URL.Path) && !confidential.ModelAudience(r.Context())) {
+			h.ServeHTTP(w, r)
+			return
+		}
+		streamRoute := r.Method == "POST" && (r.URL.Path == "/v1/cases/predict" || strings.HasSuffix(r.URL.Path, "/plan"))
+		if streamRoute && wantsStream(r) {
+			h.ServeHTTP(w, r)
+			return
+		}
+		buf := newPrivacyBuffer()
+		h.ServeHTTP(buf, r)
+		if buf.header.Get("X-Unde-Privacy-View") != "" {
+			copyPrivacyResponse(w, buf)
+			return
+		}
+		a.flushPrivacyResponse(w, r, buf)
+	})
+}
+func copyPrivacyResponse(w http.ResponseWriter, b *privacyBuffer) {
+	for k, vs := range b.header {
+		for _, v := range vs {
+			w.Header().Add(k, v)
+		}
+	}
+	if b.status == 0 {
+		b.status = 200
+	}
+	w.WriteHeader(b.status)
+	_, _ = w.Write(b.body.Bytes())
+}
+func (a *api) privacyHandlerOutput(w http.ResponseWriter, r *http.Request, h http.HandlerFunc) {
+	buf := newPrivacyBuffer()
+	progress := &privacyProgress{a: a, r: r, out: &privacyOnceWriter{ResponseWriter: w}, buf: buf}
+	h(progress, r)
+	if progress.streamed || strings.Contains(buf.header.Get("Content-Type"), "text/event-stream") {
+		progress.Flush()
+		return
+	}
+	if err := a.addDraftReference(r, buf); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	a.flushPrivacyResponse(w, r, buf)
+}
+func (a *api) flushPrivacyResponse(w http.ResponseWriter, r *http.Request, b *privacyBuffer) {
+	if b.status >= 400 {
+		for k, vs := range b.header {
+			for _, v := range vs {
+				w.Header().Add(k, v)
+			}
+		}
+		w.Header().Set("X-Unde-Privacy-View", "model")
+		var v map[string]any
+		_ = json.Unmarshal(b.body.Bytes(), &v)
+		code, _ := v["code"].(string)
+		if code == "" {
+			code = "privacy_blocked"
+		}
+		msg := "the request could not be completed safely"
+		if m, _ := v["message"].(string); m == confidential.TabularPartyMessage {
+			msg = m
+		}
+		writeError(w, b.status, code, msg, nil)
+		return
+	}
+	if b.status == http.StatusNoContent {
+		b.header.Set("X-Unde-Privacy-View", "model")
+		copyPrivacyResponse(w, b)
+		return
+	}
+	if strings.Contains(b.header.Get("Content-Type"), "text/event-stream") {
+		if err := a.flushPrivacyStream(w, r, b); err != nil {
+			a.fail(w, r, err)
+		}
+		return
+	}
+	var v any
+	if json.Unmarshal(b.body.Bytes(), &v) != nil {
+		mime := strings.Split(b.header.Get("Content-Type"), ";")[0]
+		binary := mime == "application/pdf" || mime == "image/png" || mime == "image/jpeg" || mime == "image/webp"
+		if binary && !modelView(r, a.principalOf(r)) && r.PathValue("id") != "" && strings.HasPrefix(r.URL.Path, "/v1/cases/") {
+			_, end, err := a.privacyView(r, r.PathValue("id"))
+			if err != nil {
+				a.fail(w, r, err)
+				return
+			}
+			defer end()
+			b.header.Set("X-Unde-Privacy-View", "human")
+			copyPrivacyResponse(w, b)
+			return
+		}
+		writeError(w, 422, "privacy_blocked", "this response cannot be prepared safely", nil)
+		return
+	}
+	clean, err := a.privacyResponseValue(r, v)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	for k, vs := range b.header {
+		if k != "Content-Length" {
+			for _, value := range vs {
+				w.Header().Add(k, value)
+			}
+		}
+	}
+	w.Header().Set("X-Unde-Privacy-View", "model")
+	if !modelView(r, a.principalOf(r)) {
+		w.Header().Set("X-Unde-Privacy-View", "human")
+	}
+	if b.status == 0 {
+		b.status = 200
+	}
+	writeJSON(w, b.status, clean)
+}
+func (a *api) privacyResponseValue(r *http.Request, v any) (any, error) {
+	if m, ok := v.(map[string]any); ok {
+		for _, key := range []string{"cases", "rows"} {
+			if cases, ok := m[key].([]any); ok {
+				out := make(map[string]any, len(m))
+				for k, x := range m {
+					if k != key {
+						out[k] = x
+					}
+				}
+				cleanEnvelope, e := a.privacyResponseValue(r, out)
+				if e != nil {
+					return nil, e
+				}
+				rows := make([]any, len(cases))
+				for i, row := range cases {
+					c, e := a.privacyResponseValue(r, row)
+					if e != nil {
+						return nil, e
+					}
+					rows[i] = c
+				}
+				cleanEnvelope.(map[string]any)[key] = rows
+				return cleanEnvelope, nil
+			}
+		}
+	}
+	current := r
+	var end func()
+	op, has := enforce.OperationFrom(r.Context())
+	if has {
+		if headers, ok := a.d.Cases.(store.PrivacyHeaders); ok {
+			if _, e := headers.PrivacyHeader(r.Context(), op.Scope().Case); e == nil {
+				var err error
+				current, end, err = a.privacyView(r, op.Scope().Case)
+				if err != nil {
+					return nil, err
+				}
+				defer end()
+				op, _ = enforce.OperationFrom(current.Context())
+			}
+		}
+	}
+	if !has {
+		id := ""
+		if m, ok := v.(map[string]any); ok {
+			id, _ = m["case_id"].(string)
+			if id == "" {
+				id, _ = m["id"].(string)
+			}
+		}
+		if id == "" && strings.HasPrefix(r.URL.Path, "/v1/cases/") {
+			id = strings.Split(strings.TrimPrefix(r.URL.Path, "/v1/cases/"), "/")[0]
+		}
+		var err error
+		if id != "" && strings.HasPrefix(r.URL.Path, "/v1/cases") {
+			current, end, err = a.privacyView(r, id)
+		} else {
+			current, end, _, err = a.beginPrivacy(r, map[string]any{})
+		}
+		if err != nil {
+			return nil, err
+		}
+		defer end()
+		op, _ = enforce.OperationFrom(current.Context())
+	}
+	value := v
+	if modelView(r, a.principalOf(r)) {
+		value = withoutCapabilities(value)
+	}
+	clean, err := a.privacyPrepared(current.Context(), value)
+	if err != nil {
+		return nil, err
+	}
+	if !modelView(r, a.principalOf(r)) {
+		clean, err = a.d.Privacy.Service().RestoreValue(current.Context(), op.Principal(), op.Scope().Case, confidential.PurposeHuman, clean)
+	}
+	return clean, err
+}
+func withoutCapabilities(v any) any {
+	switch x := v.(type) {
+	case map[string]any:
+		out := map[string]any{}
+		for k, y := range x {
+			key := strings.ToLower(k)
+			switch key {
+			case "case_access_key", "access_key", "token", "secret", "review_url", "review_path", "review_link", "declaration_path", "declaration_url", "declaration_link", "download_url", "original_url", "document_url", "authorization", "cookie":
+				continue
+			}
+			out[k] = withoutCapabilities(y)
+		}
+		return out
+	case []any:
+		out := make([]any, len(x))
+		for i, y := range x {
+			out[i] = withoutCapabilities(y)
+		}
+		return out
+	default:
+		return v
+	}
+}
+func (a *api) flushPrivacyStream(w http.ResponseWriter, r *http.Request, b *privacyBuffer) error {
+	var out bytes.Buffer
+	for _, frame := range strings.Split(b.body.String(), "\n\n") {
+		if strings.TrimSpace(frame) == "" {
+			continue
+		}
+		for _, line := range strings.Split(frame, "\n") {
+			if strings.HasPrefix(line, "data: ") {
+				var v any
+				if json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &v) != nil {
+					return confidential.ErrAmbiguousEntity
+				}
+				clean, err := a.privacyResponseValue(r, v)
+				if err != nil {
+					return err
+				}
+				raw, _ := json.Marshal(clean)
+				line = "data: " + string(raw)
+			}
+			out.WriteString(line)
+			out.WriteByte('\n')
+		}
+		out.WriteByte('\n')
+	}
+	b.body = out
+	b.header.Set("X-Unde-Privacy-View", "model")
+	copyPrivacyResponse(w, b)
+	return nil
+}

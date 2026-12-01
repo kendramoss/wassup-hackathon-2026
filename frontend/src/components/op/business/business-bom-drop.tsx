@@ -1,15 +1,15 @@
 "use client";
 
-// A parts list file dropped beside the business check form: the same import
-// as the full form's "Upload a parts list" (POST /v1/products/import), so a
-// CSV, Excel file or a PDF with a table fills in the product the way the
-// technical page does. Photos and scans need the AI reader and the review
-// table, so they point to the full form.
+// A parts list file dropped beside the business check form: the same
+// authenticated source upload and draft as the full form (POST /v1/sources,
+// then its extract), so a CSV, Excel file or PDF fills in the product the way
+// the technical page does. Photos need the review table, so they point to
+// the full form.
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { ApiError, api, type ImportResponse } from "@/lib/api/client";
-import { routeFor } from "@/lib/media-upload";
-import { PdfTableError, pdfToBomCsv } from "@/lib/pdf-bom";
+import { ApiError, type ImportResponse } from "@/lib/api/client";
+import { routeFor, isImage } from "@/lib/media-upload";
+import { draftFromFiles } from "@/lib/source-upload";
 
 const SAMPLES = [
   { file: "heatgun-bom.csv", type: "text/csv", label: "CSV" },
@@ -43,9 +43,11 @@ export function BomDrop({
   const [problem, setProblem] = useState<ReactNode>(null);
   // Only the newest file fills the form (as in the full form, #346).
   const latest = useRef(0);
+  const inflight = useRef<AbortController | null>(null);
   useEffect(
     () => () => {
       latest.current++;
+      inflight.current?.abort();
     },
     [],
   );
@@ -56,10 +58,10 @@ export function BomDrop({
       setProblem(routed.error);
       return;
     }
-    if (routed.route === "media") {
+    if (picked.some(isImage)) {
       setProblem(
         <>
-          Photos and scans are read by AI and need a review table.{" "}
+          Photos are read by AI and need a review table.{" "}
           <Link href="/cases/new?via=business" className="biz-link">
             Upload them in the full form
           </Link>
@@ -68,47 +70,35 @@ export function BomDrop({
       );
       return;
     }
-    const f = picked[0];
     const mine = ++latest.current;
     const isLatest = () => latest.current === mine;
-    const fallback = f.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ");
+    inflight.current?.abort();
+    const ctl = new AbortController();
+    inflight.current = ctl;
     setBusy(true);
     setProblem(null);
     try {
-      let r: ImportResponse;
-      if (routed.route === "pdf") {
-        const { csv } = await pdfToBomCsv(f);
-        if (!isLatest()) return;
-        r = await api.importCsv({
-          csv,
-          name: name.trim() || undefined,
-          fallback_name: fallback,
-        });
-      } else {
-        const form = new FormData();
-        form.append("file", f);
-        if (name.trim()) form.append("name", name.trim());
-        form.append("fallback_name", fallback);
-        r = await api.importBom(form);
-      }
-      if (isLatest()) onImported(r, f.name);
+      const draft = await draftFromFiles(picked, { name: name.trim(), signal: ctl.signal });
+      const r: ImportResponse = {
+        product: draft.product,
+        family: draft.family ?? draft.product.family ?? "",
+        warnings: draft.warnings ?? [],
+        source_id: draft.source_id,
+        expires_at: draft.expires_at,
+        economics: draft.economics,
+        economics_sources: draft.economics_sources as ImportResponse["economics_sources"],
+        name_source: draft.name_source,
+        family_source: draft.family_source === "default" ? undefined : draft.family_source,
+      };
+      if (isLatest()) onImported(r, picked[0].name);
     } catch (e) {
       if (!isLatest()) return;
-      setProblem(
-        e instanceof PdfTableError ? (
-          <>
-            This PDF has no parts table, so it reads as a scan.{" "}
-            <Link href="/cases/new?via=business" className="biz-link">
-              Upload it in the full form
-            </Link>
-            .
-          </>
-        ) : (
-          plainError(e)
-        ),
-      );
+      setProblem(plainError(e));
     } finally {
-      if (isLatest()) setBusy(false);
+      if (isLatest()) {
+        setBusy(false);
+        inflight.current = null;
+      }
     }
   };
 

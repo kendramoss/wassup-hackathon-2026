@@ -103,9 +103,13 @@ func NewLocal(labels []corpus.Label, factsDir, rawDir string) (*Local, error) {
 }
 
 // Search implements Searcher.
-func (l *Local) Search(_ context.Context, query string, before time.Time, exclude map[string]bool) ([]Hit, error) {
+func (l *Local) Search(ctx context.Context, query string, before time.Time, exclude map[string]bool) ([]Hit, error) {
+	hits, err := l.bm.Search(ctx, query, SearchHits, func(r domain.Ruling) bool { return r.Date.Before(before) && !exclude[r.ID] })
+	if err != nil {
+		return nil, err
+	}
 	var out []Hit
-	for _, h := range l.bm.Top(query, SearchHits, func(r domain.Ruling) bool { return r.Date.Before(before) && !exclude[r.ID] }) {
+	for _, h := range hits {
 		out = append(out, withSupersession(Hit{ID: h.Ruling.ID, Date: h.Ruling.Date, Subject: h.Ruling.Subject, Origin: h.Ruling.Origin}, before))
 	}
 	return out, nil

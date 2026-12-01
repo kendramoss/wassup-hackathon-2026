@@ -118,7 +118,7 @@ func (a *api) bomVersion(w http.ResponseWriter, r *http.Request) {
 	// predicted too, as the plan search's baseline is, and the alert compares
 	// rendered old with rendered new.
 	var base *domain.Case
-	if oldFacts := planner.Render(*sc.Product, tm); strings.TrimSpace(oldFacts) != strings.TrimSpace(sc.Facts) {
+	if oldFacts := planner.Render(*sc.Product, tm); strings.TrimSpace(oldFacts) != strings.TrimSpace(withoutSourceFacts(sc.Facts)) {
 		base = &domain.Case{ID: sc.ID, Date: date, Facts: oldFacts, Product: sc.Product, Exclude: sc.Exclude, Jurisdiction: caseMarket(sc), Japan: sc.Japan}
 	}
 	// The comparison is predicted like a scenario (router, engine, triage);
@@ -191,6 +191,9 @@ func (a *api) bomVersion(w http.ResponseWriter, r *http.Request) {
 		// the case goes back to the origin step (the history keeps them);
 		// scenarios are the user's own setups and stay.
 		latest.Answers, latest.OriginalFacts = nil, ""
+		if latest.SourceFactsStatus != "" {
+			latest.SourceFactsStatus = "omitted_bom_version" // the new facts are rendered from the new BOM
+		}
 		clearDerived(latest)
 		// CBP's ruling was on the previous BOM. Kept, a plan search would tell
 		// the verifier CBP had ruled on this product (D17), scenarios would
@@ -265,6 +268,9 @@ var errSuperseded = errors.New("conflict: the case changed while this ran; the r
 // excluded rulings, the known origin, the family and the date. Money, chat,
 // history and the result fields are not part of it.
 func inputFingerprint(c store.Case) string {
+	if c.PrivacyBasis != "" {
+		return c.PrivacyBasis
+	}
 	// Stores differ on an empty list (Memory turns [] into nil, File and
 	// Firestore drop it), so nil and empty are one value.
 	ex := c.Exclude

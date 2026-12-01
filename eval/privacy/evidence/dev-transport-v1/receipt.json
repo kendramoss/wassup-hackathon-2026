@@ -1,0 +1,25 @@
+{
+  "candidate_commit": "499947999dd2247af6a55b10133f2f5a99632d08",
+  "evidence_kind": "offline_actual_boundary_capture_fake_model_not_accuracy",
+  "external_provider_api_mcp_known_escapes": 0,
+  "files": {
+    "captures.jsonl": "a5ed87914923a58a01ec5c6b84aaa7cc2885f5d83781fe977db1da1710d2f887",
+    "corrected-report.json": "c2209dd560d57ac06e00f36c22dec7a3667ba9c6ff278f5efb8d621ecba2ecc2",
+    "initial-seven-observations.json": "299fed0c7a614fbb35ded0d393f3d5ad374bae56a31a3227a7e6c7b02b8bc5ab"
+  },
+  "genuine_failure": {
+    "class": "person_name",
+    "id": "T-D-0072",
+    "sink": "stored_case"
+  },
+  "genuine_observations": 1,
+  "harness_state": "exploratory_uncommitted_offline_development_capture_before_harness_review",
+  "initial_observations": 7,
+  "product_detector_modified": false,
+  "real_model_calls": 0,
+  "reserved_inspected": false,
+  "retention": "Retains every original capture and initial/corrected scorer result; do not delete the failing run.",
+  "schema_version": 1,
+  "scorer_false_observations": 6,
+  "status": "DEVELOPMENT_GATE_NOT_MET"
+}

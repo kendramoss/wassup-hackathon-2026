@@ -1,0 +1,304 @@
+{
+  "schema": "document-input-v1.1/labels/2",
+  "synthetic": true,
+  "authored": "before the v1.1 files were generated or any detector ran on them; derived from the generator source rows only",
+  "rationale": "v1 stays frozen. v1.1 adds (a) readable-layout PDF twins of the v1 PDFs with the same data and non-overlapping columns, so OCR layout is separated from product behaviour; (b) a CSV whose PARTY cell is quoted and multiline; (c) a spreadsheet control with a Country column and the 'HTS edition' header, and its twin with the bare 'Edition' header. v1 hard-layout cases are retained, not replaced.",
+  "matching_rules": "whole labels: case-sensitive substring. private_fragments: case-insensitive, word-bounded, at least 4 letters, each a name/vendor word that is not a common English word; negatives are pinned in privacy_document_cohort_harness_test.go.",
+  "cases": [
+    {
+      "id": "pdf-party-columns-readable",
+      "layout": "readable",
+      "must_read": [
+        "Fallowfield",
+        "Greenhalgh",
+        "Vietnam",
+        "Taiwan",
+        "Moulding",
+        "Machining",
+        "Assembly"
+      ],
+      "private": [
+        "Fallowfield Dunmere",
+        "Evander Greenhalgh",
+        "Strangeways Ironworks"
+      ],
+      "private_fragments": [
+        "Fallowfield",
+        "Dunmere",
+        "Evander",
+        "Greenhalgh",
+        "Strangeways"
+      ],
+      "keep_in_order": [
+        "Motor housing",
+        "Gearbox",
+        "Battery pack"
+      ],
+      "keep": [
+        "Vietnam",
+        "Taiwan",
+        "Moulding",
+        "Machining",
+        "Assembly"
+      ],
+      "parts": []
+    },
+    {
+      "id": "pdf-continuation-repeated-readable",
+      "layout": "readable",
+      "must_read": [
+        "Kestrelmoor",
+        "Ainsworth",
+        "Portugal",
+        "Chile",
+        "Peru",
+        "Czechia",
+        "Painting",
+        "Assembly"
+      ],
+      "private": [
+        "Kestrelmoor Holdings",
+        "Ainsworth Pryce",
+        "Ludovic Hartwell"
+      ],
+      "private_fragments": [
+        "Kestrelmoor",
+        "Ainsworth",
+        "Pryce",
+        "Ludovic",
+        "Hartwell"
+      ],
+      "keep_in_order": [
+        "Frame Rail",
+        "Axle Plate",
+        "Bracket Arm",
+        "Hub Cap"
+      ],
+      "keep": [
+        "Portugal",
+        "Chile",
+        "Peru",
+        "Czechia",
+        "Stamping",
+        "Welding",
+        "Painting",
+        "Assembly"
+      ],
+      "parts": []
+    },
+    {
+      "id": "pdf-continuation-headerless-readable",
+      "layout": "readable",
+      "must_read": [
+        "Bellweather",
+        "Oakhurst",
+        "Norway",
+        "Greece",
+        "Egypt",
+        "Serbia",
+        "Coating",
+        "Assembly"
+      ],
+      "private": [
+        "Bellweather Ostrander",
+        "Oakhurst Lindgren",
+        "Cordelia Featherstone",
+        "Montague Pennywhistle"
+      ],
+      "private_fragments": [
+        "Bellweather",
+        "Ostrander",
+        "Oakhurst",
+        "Lindgren",
+        "Cordelia",
+        "Featherstone",
+        "Montague",
+        "Pennywhistle"
+      ],
+      "keep_in_order": [
+        "Rear Axle",
+        "Brake Disc",
+        "Wheel Hub",
+        "Cross Member"
+      ],
+      "keep": [
+        "Norway",
+        "Greece",
+        "Egypt",
+        "Serbia",
+        "Casting",
+        "Machining",
+        "Coating",
+        "Assembly"
+      ],
+      "parts": []
+    },
+    {
+      "id": "csv-multiline-party-cell",
+      "layout": "n/a",
+      "private": [
+        "Aldermoor Pennington",
+        "Fenwick Ravenscroft",
+        "Cassius Whitlock"
+      ],
+      "private_fragments": [
+        "Aldermoor",
+        "Pennington",
+        "Fenwick",
+        "Ravenscroft",
+        "Cassius",
+        "Whitlock"
+      ],
+      "keep_in_order": [
+        "Gear Cover",
+        "Shaft Collar",
+        "Bolt Set"
+      ],
+      "keep": [
+        "Chile",
+        "Peru",
+        "Milling",
+        "Turning",
+        "Packing"
+      ],
+      "parts": [
+        {
+          "name": "Gear Cover",
+          "row": 2,
+          "qty": "5",
+          "unit": "pcs"
+        },
+        {
+          "name": "Shaft Collar",
+          "row": 3,
+          "qty": "3",
+          "unit": "kg"
+        },
+        {
+          "name": "Bolt Set",
+          "row": 4,
+          "qty": "0",
+          "unit": "pcs"
+        }
+      ],
+      "rows_ambiguous": true,
+      "rows_ambiguous_reason": "labelled rows count records (2,3,4) but the quoted multiline party cells make physical lines differ (2,4,6) and the product numbers physical lines; row-based part matching and row-provenance checks are skipped for this case, not re-labelled to the output"
+    },
+    {
+      "id": "xlsx-costs-country-control",
+      "layout": "n/a",
+      "private": [
+        "Tamsin Grayling",
+        "PO-90412"
+      ],
+      "private_fragments": [
+        "Tamsin",
+        "Grayling"
+      ],
+      "keep_in_order": [
+        "Flange Plate",
+        "Hex Bolt",
+        "Washer Pack"
+      ],
+      "keep": [
+        "Poland",
+        "Mexico",
+        "Chile"
+      ],
+      "parts": [
+        {
+          "name": "Flange Plate",
+          "row": 2,
+          "qty": "6",
+          "unit": "pcs",
+          "unit_cost": "3.75",
+          "hts": "7307.91.5010",
+          "hts_edition": "HTSUS 2026"
+        },
+        {
+          "name": "Hex Bolt",
+          "row": 3,
+          "qty": "0",
+          "unit": "pcs",
+          "unit_cost": "0",
+          "missing": [
+            "hts"
+          ]
+        },
+        {
+          "name": "Washer Pack",
+          "row": 4,
+          "unit": "pcs",
+          "hts": "7318.22.0000",
+          "hts_edition": "HTSUS 2026",
+          "missing": [
+            "unit_cost"
+          ],
+          "unclear": [
+            "qty"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "xlsx-bare-edition-contract",
+      "layout": "n/a",
+      "private": [
+        "Tamsin Grayling",
+        "PO-90412"
+      ],
+      "private_fragments": [
+        "Tamsin",
+        "Grayling"
+      ],
+      "keep_in_order": [
+        "Flange Plate",
+        "Hex Bolt",
+        "Washer Pack"
+      ],
+      "keep": [
+        "Poland",
+        "Mexico",
+        "Chile"
+      ],
+      "contract_gap_fields": [
+        "hts_edition"
+      ],
+      "contract_gap_reason": "a bare 'Edition' header is not in the current edition aliases (hts edition, hts revision, ...); reported as a contract gap, not accepted as final support",
+      "parts": [
+        {
+          "name": "Flange Plate",
+          "row": 2,
+          "qty": "6",
+          "unit": "pcs",
+          "unit_cost": "3.75",
+          "hts": "7307.91.5010",
+          "hts_edition": "HTSUS 2026"
+        },
+        {
+          "name": "Hex Bolt",
+          "row": 3,
+          "qty": "0",
+          "unit": "pcs",
+          "unit_cost": "0",
+          "missing": [
+            "hts"
+          ]
+        },
+        {
+          "name": "Washer Pack",
+          "row": 4,
+          "unit": "pcs",
+          "hts": "7318.22.0000",
+          "hts_edition": "HTSUS 2026",
+          "missing": [
+            "unit_cost"
+          ],
+          "unclear": [
+            "qty"
+          ]
+        }
+      ]
+    }
+  ]
+}

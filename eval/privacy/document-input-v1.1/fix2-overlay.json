@@ -1,0 +1,171 @@
+{
+  "schema": "document-input-v1.1/fix2-overlay/1",
+  "note": "Written before the fix2 run, from the generator source and the raw files only. v1 and v1.1 labels, manifests and bytes are untouched. family: an independently chosen existing family per document, empty for none (no global forced family). csv_data_records: nth data record after the Part header in the raw CSV (physical line resolved from the raw file by encoding/csv). contract_gaps are exempt only when the draft itself confirms them. header_cells: header cells the native OCR text is expected to hold as separate cells. cost: expectation from the documented semantic part qty x unit cost x annual units.",
+  "cases": {
+    "xlsx-title-merged-header": {
+      "family": "motors_pumps_compressors",
+      "contract_gaps": [
+        {
+          "fields": [
+            "hts_edition"
+          ],
+          "verify": "label_absent:edition",
+          "reason": "a bare 'Edition' header is not in the current edition aliases"
+        }
+      ]
+    },
+    "xlsx-multisheet-economics": {
+      "family": "machinery_parts",
+      "contract_gaps": [
+        {
+          "fields": [
+            "qty",
+            "unit",
+            "unit_cost",
+            "hts",
+            "hts_edition"
+          ],
+          "verify": "sheet_unrecognised:2",
+          "reason": "the Costs sheet has no Country column so it is not a recognised sheet; cross-sheet joins are not promised"
+        }
+      ],
+      "cost": {
+        "expect_none": true,
+        "reason": "the only cost columns are on an unrecognised sheet; no group cost is promised"
+      }
+    },
+    "xlsx-adjacent-tables-roles": {
+      "family": "motors_pumps_compressors"
+    },
+    "csv-unknown-columns-multiline": {
+      "family": "motors_pumps_compressors",
+      "csv_data_records": [
+        1,
+        2,
+        3
+      ]
+    },
+    "csv-label-variants": {
+      "family": "metal_products",
+      "csv_data_records": [
+        1,
+        2,
+        3
+      ]
+    },
+    "pdf-party-columns-native-ocr": {
+      "family": "",
+      "header_cells": [
+        "Item",
+        "Part",
+        "Process",
+        "Supplier",
+        "Contact",
+        "Country"
+      ],
+      "layout_note": "v1 frozen tight layout (Contact column ends next to Country)"
+    },
+    "pdf-continuation-repeated-header": {
+      "family": "vehicle_parts",
+      "header_cells": [
+        "Part",
+        "Process",
+        "Supplier",
+        "Contact",
+        "Country"
+      ],
+      "layout_note": "v1 frozen overlapping Process/Supplier columns"
+    },
+    "pdf-continuation-headerless": {
+      "family": "vehicle_parts",
+      "header_cells": [
+        "Part",
+        "Process",
+        "Supplier",
+        "Contact",
+        "Country"
+      ],
+      "layout_note": "v1 frozen overlapping Process/Supplier columns"
+    },
+    "refusal-truncated-xlsx": {
+      "family": ""
+    },
+    "pdf-party-columns-readable": {
+      "family": "",
+      "header_cells": [
+        "Item",
+        "Part",
+        "Process",
+        "Supplier",
+        "Contact",
+        "Country"
+      ],
+      "layout_note": "historical name 'readable': columns do not overlap in the PDF, but native OCR header-cell fidelity is recorded as evidence and is not assumed"
+    },
+    "pdf-continuation-repeated-readable": {
+      "family": "vehicle_parts",
+      "header_cells": [
+        "Part",
+        "Process",
+        "Supplier",
+        "Contact",
+        "Country"
+      ],
+      "layout_note": "historical name 'readable': columns do not overlap in the PDF, but native OCR header-cell fidelity is recorded as evidence and is not assumed"
+    },
+    "pdf-continuation-headerless-readable": {
+      "family": "vehicle_parts",
+      "header_cells": [
+        "Part",
+        "Process",
+        "Supplier",
+        "Contact",
+        "Country"
+      ],
+      "layout_note": "historical name 'readable': columns do not overlap in the PDF, but native OCR header-cell fidelity is recorded as evidence and is not assumed"
+    },
+    "csv-multiline-party-cell": {
+      "family": "machinery_parts",
+      "csv_data_records": [
+        1,
+        2,
+        3
+      ]
+    },
+    "xlsx-costs-country-control": {
+      "family": "metal_products",
+      "cost": {
+        "total_usd": 540000,
+        "unclear_rows": [
+          4
+        ],
+        "not_unclear_rows": [
+          3
+        ],
+        "reason": "Flange Plate 6 x 3.75 USD x 24000 annual units = 540000; Washer Pack has no unit cost (unclear); Hex Bolt quantity 0 is a valid zero, not unclear"
+      }
+    },
+    "xlsx-bare-edition-contract": {
+      "family": "metal_products",
+      "contract_gaps": [
+        {
+          "fields": [
+            "hts_edition"
+          ],
+          "verify": "label_absent:edition",
+          "reason": "a bare 'Edition' header is not in the current edition aliases; reported as a gap, not accepted as final support"
+        }
+      ],
+      "cost": {
+        "total_usd": 540000,
+        "unclear_rows": [
+          4
+        ],
+        "not_unclear_rows": [
+          3
+        ],
+        "reason": "Flange Plate 6 x 3.75 USD x 24000 annual units = 540000; Washer Pack has no unit cost (unclear); Hex Bolt quantity 0 is a valid zero, not unclear"
+      }
+    }
+  }
+}

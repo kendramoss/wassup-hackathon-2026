@@ -1,0 +1,48 @@
+{
+  "alias_sha256": "7153cf825d0829dac9b5418fad980b73bf6fc7affded08e5fdd973ec52c50592",
+  "candidate_commit": "3b17203963bea5a31aca4dc137f7b896f722360a",
+  "config_sha256": "f6b30bc9e6fa87f8e24b3ffd4f0eb1281d27cb273cad3192b2d95f277b94c335",
+  "dirty": false,
+  "files": {
+    "backend/internal/config/config.go": "88ab2c75078a6300867b06ade6ef28e0b4d3db0e509fa033f52d5d3493f4f0b5",
+    "backend/internal/httpapi/privacy_study_capture_test.go": "a69e3ffab733ed33802e34f1d3fc730222ba624efe3a0ae328a3e24964389235",
+    "backend/internal/httpapi/privacy_study_test.go": "4cd6105768f3db4b20ac60f6f8c6cfbb2f19d12a294071b7ac292ce8178ffefd",
+    "backend/internal/httpapi/privacy_study_triage_test.go": "f33916c2b8daa8baadfa83075e4b737160e247ce1fa9b29f3667fa6e42f08dbc",
+    "backend/internal/triage/triage.go": "3bca012edbe425644c5a07b7bc030d93c5e7358ca9a56a8972d7a8df2c261ee9",
+    "eval/privacy/FREEZE.sha256": "5eb2dc682265ec93b80feab4f3916f86e52ed0a028aa6a0471435c0b2bfab181",
+    "eval/privacy/protocol.json": "5af2b6e546d31b54d0ff06e31b34addc6516263257ef166aadffe59780ce754e",
+    "eval/privacy/sources.json": "238eeb24a64d0179fae849ed7cf6ddf74df4b09ad7f22d51b0fc5cefdf1e260d",
+    "eval/privacy/study_driver.py": "59b42966a42fc5fed342e8b6cf3747c2e51c96d9d7621e9572b50c4d86509693",
+    "eval/privacy/study_scoring.py": "2d1878adf5a078807fdb8e44282a06470dd511e3278e6d69a903d513a989d58b",
+    "eval/privacy/supplemental-v1/cases.jsonl": "f209c74dcb53ac0f834c8061e9a843caaf6b34b5c59c1441fa8a5f00da6c4695",
+    "eval/privacy/supplemental-v1/manifest.json": "93ba059d7d1a66d4179b2f8dcd794dfbf8eda94b05b6cb2891248c8035fbf77f"
+  },
+  "harness_commit": "3b17203963bea5a31aca4dc137f7b896f722360a",
+  "model_calls": 0,
+  "protocol_sha256": "5af2b6e546d31b54d0ff06e31b34addc6516263257ef166aadffe59780ce754e",
+  "schema_version": 1,
+  "status": "unselected_pre_paid_development",
+  "study_config": {
+    "assay_validity_contract": "prepaid-v1-original-answer-and-successful-live-attempt",
+    "bootstrap_resamples": 10000,
+    "live_provider": "unconfigured_phase7a",
+    "modes": [
+      "original",
+      "automatic_tokenization",
+      "stronger_minimization"
+    ],
+    "normalization": {
+      "encoded_layers": 8,
+      "inspected_text_bytes": 33554432,
+      "json_numbers": "exact_lexemes_v1",
+      "nodes": 100000,
+      "string_bytes": 4194304,
+      "structural_depth": 64,
+      "text_query_framing": "literal_text_form_queries_v1"
+    },
+    "repeats": 3,
+    "selection_schema_version": 2,
+    "stronger_policy": "closed_nondecision_values_v1",
+    "triage_contract": "privacy-v2-base-a42d9d05-general-cal090-stated092-specialist-review"
+  }
+}

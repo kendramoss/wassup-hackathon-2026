@@ -96,6 +96,22 @@ func (p *cases) Delete(ctx context.Context, id string) error {
 	return p.inner.Delete(ctx, id)
 }
 
+// PrivacyHeader preserves placement without decoding private case data.
+func (p *cases) PrivacyHeader(ctx context.Context, id string) (store.PrivacyHeader, error) {
+	h, ok := p.inner.(store.PrivacyHeaders)
+	if !ok {
+		return store.PrivacyHeader{}, store.ErrNotFound
+	}
+	meta, err := h.PrivacyHeader(ctx, id)
+	if err != nil {
+		return store.PrivacyHeader{}, err
+	}
+	if !p.c.Allows(store.Case{ID: meta.ID, Owner: meta.Owner, Workspace: meta.Workspace, Pinned: meta.Pinned, DataRegion: meta.DataRegion}) {
+		return store.PrivacyHeader{}, store.ErrNotFound
+	}
+	return meta, nil
+}
+
 // ListRecent keeps the inner store's own query. A dedicated or regional
 // deployment has its own database (docs/design), so the filter rarely drops
 // anything and the n newest stay close to n.

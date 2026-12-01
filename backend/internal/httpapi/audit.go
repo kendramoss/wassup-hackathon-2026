@@ -65,6 +65,8 @@ type auditRoute struct {
 // by mux pattern. TestEveryRegisteredRouteHasAnAuditRow fails for a route not
 // listed here, so a new endpoint cannot ship without a decision.
 var auditTable = map[string]auditRoute{
+	"POST /v1/sources":                                      {auditNone, ""},
+	"POST /v1/sources/{source}/extract":                     {auditNone, ""},
 	"POST /v1/cases/predict":                                {auditTwoPhase, audit.CaseCreate},
 	"POST /v1/cases/batch":                                  {auditTwoPhase, audit.CaseCreate},
 	"GET /v1/cases":                                         {auditDenyOnly, audit.CaseRead},

@@ -60,14 +60,8 @@ func TestExcelWideAndLongSheetsAreBounded(t *testing.T) {
 	f.SetCellValue("Sheet1", "XFD2", "x") // one cell in the last column
 	var b bytes.Buffer
 	f.Write(&b)
-	rows, err := ReadRows(bytes.NewReader(b.Bytes()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, r := range rows {
-		if len(r) > maxSheetCols {
-			t.Errorf("row has %d columns", len(r))
-		}
+	if _, err := ReadRows(bytes.NewReader(b.Bytes())); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("a cell past the column cap must be refused, not dropped: %v", err)
 	}
 	long := excelize.NewFile()
 	sw, _ := long.NewStreamWriter("Sheet1")

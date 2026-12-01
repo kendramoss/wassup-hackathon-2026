@@ -22,6 +22,7 @@ import (
 	"io"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/xuri/excelize/v2"
 
@@ -48,51 +49,80 @@ const (
 // ErrInvalid wraps domain.ErrInvalid for BOM problems the user must fix.
 var ErrInvalid = fmt.Errorf("bom: %w", domain.ErrInvalid)
 
-// ReadRows reads the first sheet of an Excel file (.xlsx) or a CSV file. The
-// format is detected from the content (an .xlsx file is a zip archive).
+// ReadRows reads the first VISIBLE sheet of an Excel file (.xlsx) or a CSV
+// file. The format is detected from the content (an .xlsx file is a zip
+// archive).
+//
+// What is read is a deliberate policy, because these rows may be sent to a
+// model: hidden and very-hidden sheets, hidden rows and hidden columns are
+// skipped (they are not what the user sees); cells give their displayed
+// values, never a formula's text; comments, document properties, defined
+// names, macros, images and every other part of the package are never read.
+// A cell beyond the column limit, a cell over the length limit, a file that
+// is not text, or a damaged file is refused with a fixed message: parser
+// text, sheet names and line numbers from the parser are never returned.
 func ReadRows(r io.Reader) ([][]string, error) {
 	b, err := io.ReadAll(io.LimitReader(r, 5<<20))
 	if err != nil {
-		return nil, fmt.Errorf("bom: read: %w", err)
+		return nil, fmt.Errorf("%w: the file could not be read", ErrInvalid)
 	}
 	if bytes.HasPrefix(b, []byte("PK\x03\x04")) {
 		f, err := excelize.OpenReader(bytes.NewReader(b), excelize.Options{UnzipSizeLimit: maxUnzipBytes, UnzipXMLSizeLimit: maxUnzipXMLBytes})
 		if err != nil {
-			return nil, fmt.Errorf("%w: not a readable Excel file: %v", ErrInvalid, err)
+			return nil, fmt.Errorf("%w: not a readable Excel file", ErrInvalid)
 		}
 		defer f.Close()
-		sheets := f.GetSheetList()
-		if len(sheets) == 0 {
-			return nil, fmt.Errorf("%w: the Excel file has no sheets", ErrInvalid)
+		sheet := ""
+		for _, name := range f.GetSheetList() {
+			if vis, verr := f.GetSheetVisible(name); verr == nil && vis {
+				sheet = name
+				break
+			}
 		}
-		rs, err := f.Rows(sheets[0])
+		if sheet == "" {
+			return nil, fmt.Errorf("%w: the Excel file has no visible sheet", ErrInvalid)
+		}
+		hiddenCol := make([]bool, maxSheetCols)
+		for i := range hiddenCol {
+			if name, nerr := excelize.ColumnNumberToName(i + 1); nerr == nil {
+				if vis, verr := f.GetColVisible(sheet, name); verr == nil && !vis {
+					hiddenCol[i] = true
+				}
+			}
+		}
+		rs, err := f.Rows(sheet)
 		if err != nil {
-			return nil, fmt.Errorf("%w: read sheet %q: %v", ErrInvalid, sheets[0], err)
+			return nil, fmt.Errorf("%w: the Excel sheet could not be read", ErrInvalid)
 		}
 		defer rs.Close()
 		var rows [][]string
 		for rs.Next() {
+			if rs.GetRowOpts().Hidden {
+				continue
+			}
 			if len(rows) >= maxSheetRows {
 				return nil, fmt.Errorf("%w: the sheet has more than %d rows", ErrInvalid, maxSheetRows)
 			}
 			cols, err := rs.Columns()
 			if err != nil {
-				return nil, fmt.Errorf("%w: read sheet %q: %v", ErrInvalid, sheets[0], err)
+				return nil, fmt.Errorf("%w: the Excel sheet could not be read", ErrInvalid)
 			}
-			if len(cols) > maxSheetCols {
-				cols = cols[:maxSheetCols]
-			}
-			if err := checkFields(cols, len(rows)+1); err != nil {
+			cols, err = visibleColumns(cols, hiddenCol, len(rows)+1)
+			if err != nil {
 				return nil, err
 			}
 			rows = append(rows, cols)
 		}
 		if err := rs.Error(); err != nil {
-			return nil, fmt.Errorf("%w: read sheet %q: %v", ErrInvalid, sheets[0], err)
+			return nil, fmt.Errorf("%w: the Excel sheet could not be read", ErrInvalid)
 		}
 		return rows, nil
 	}
-	cr := csv.NewReader(bytes.NewReader(bytes.TrimPrefix(b, []byte("\xef\xbb\xbf")))) // Excel's CSV export adds a BOM
+	b = bytes.TrimPrefix(b, []byte("\xef\xbb\xbf")) // Excel's CSV export adds a BOM
+	if bytes.IndexByte(b, 0) >= 0 || !utf8.Valid(b) {
+		return nil, fmt.Errorf("%w: the file is not a CSV text file; send a CSV or .xlsx", ErrInvalid)
+	}
+	cr := csv.NewReader(bytes.NewReader(b))
 	cr.FieldsPerRecord = -1
 	cr.TrimLeadingSpace = true
 	// Read row by row with the same caps as a sheet (D137), so a CSV of
@@ -105,20 +135,40 @@ func ReadRows(r io.Reader) ([][]string, error) {
 			break
 		}
 		if err != nil {
-			return nil, fmt.Errorf("%w: not a readable CSV file: %v", ErrInvalid, err)
+			return nil, fmt.Errorf("%w: not a readable CSV file (check the quotes and separators)", ErrInvalid)
 		}
 		if len(rows) >= maxSheetRows {
 			return nil, fmt.Errorf("%w: the file has more than %d rows", ErrInvalid, maxSheetRows)
 		}
-		if len(cols) > maxSheetCols {
-			cols = cols[:maxSheetCols]
-		}
-		if err := checkFields(cols, len(rows)+1); err != nil {
+		cols, err = visibleColumns(cols, nil, len(rows)+1)
+		if err != nil {
 			return nil, err
 		}
 		rows = append(rows, cols)
 	}
 	return rows, nil
+}
+
+// visibleColumns drops hidden columns and refuses a row with content beyond
+// the column limit instead of silently truncating it.
+func visibleColumns(cols []string, hidden []bool, row int) ([]string, error) {
+	out := make([]string, 0, len(cols))
+	for i, c := range cols {
+		if i >= maxSheetCols {
+			if strings.TrimSpace(c) != "" {
+				return nil, fmt.Errorf("%w: row %d has data beyond column %d", ErrInvalid, row, maxSheetCols)
+			}
+			continue
+		}
+		if i < len(hidden) && hidden[i] {
+			continue
+		}
+		out = append(out, c)
+	}
+	if err := checkFields(out, row); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // checkFields refuses a row with a cell longer than maxFieldLen.

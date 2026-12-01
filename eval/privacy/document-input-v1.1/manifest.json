@@ -1,0 +1,67 @@
+{
+  "schema": "document-input-v1.1/manifest/1",
+  "synthetic": true,
+  "note": "Synthetic files, not customer evidence. v1 is frozen in ../document-input-v1; these are new files with new bytes. Frozen bytes are authoritative; generation is not claimed byte-deterministic.",
+  "entries": [
+    {
+      "id": "pdf-party-columns-readable",
+      "file": "files/party-columns-readable.pdf",
+      "format": "pdf",
+      "mime": "application/pdf",
+      "sha256": "3131d9af0ca7c12519230d06fb47bb951482535e684c45698444afdbbe8651a2",
+      "bytes": 1751,
+      "generator": "document-input-v1.1/gen-1",
+      "synthetic": true
+    },
+    {
+      "id": "pdf-continuation-repeated-readable",
+      "file": "files/continuation-repeated-readable.pdf",
+      "format": "pdf",
+      "mime": "application/pdf",
+      "sha256": "1b957585911afeb7b137ed0492693cf7a91ba0c9b7c916d25a40c1d98ae7549a",
+      "bytes": 2335,
+      "generator": "document-input-v1.1/gen-1",
+      "synthetic": true
+    },
+    {
+      "id": "pdf-continuation-headerless-readable",
+      "file": "files/continuation-headerless-readable.pdf",
+      "format": "pdf",
+      "mime": "application/pdf",
+      "sha256": "79d2419b63557faf47ea9ee2994f35b664ff3217cd0842ee8f5af1814256efd3",
+      "bytes": 2147,
+      "generator": "document-input-v1.1/gen-1",
+      "synthetic": true
+    },
+    {
+      "id": "csv-multiline-party-cell",
+      "file": "files/multiline-party.csv",
+      "format": "csv",
+      "mime": "text/csv",
+      "sha256": "74e590cc070985902c0e32bff7f7d289714e76a375720e1ae619b31730f527ee",
+      "bytes": 230,
+      "generator": "document-input-v1.1/gen-1",
+      "synthetic": true
+    },
+    {
+      "id": "xlsx-costs-country-control",
+      "file": "files/costs-country-control.xlsx",
+      "format": "xlsx",
+      "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "sha256": "ae72516870c812382adc406a14e66518cf9c694bac63d97d2e4128e15f201082",
+      "bytes": 6380,
+      "generator": "document-input-v1.1/gen-1",
+      "synthetic": true
+    },
+    {
+      "id": "xlsx-bare-edition-contract",
+      "file": "files/bare-edition.xlsx",
+      "format": "xlsx",
+      "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "sha256": "567a8343446648ba6e412fd7b59abced8a2b1793062b932e52b73d26711305f9",
+      "bytes": 6379,
+      "generator": "document-input-v1.1/gen-1",
+      "synthetic": true
+    }
+  ]
+}

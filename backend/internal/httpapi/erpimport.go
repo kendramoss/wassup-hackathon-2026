@@ -222,6 +222,9 @@ func (a *api) erpImportOne(r *http.Request, row *ERPRow, it erpimport.Item, in e
 		latest.Jurisdiction = next.Jurisdiction
 		latest.Prediction, latest.Router, latest.Triage, latest.Clarify = next.Prediction, next.Router, next.Triage, next.Clarify
 		latest.Answers, latest.OriginalFacts = nil, ""
+		if latest.SourceFactsStatus != "" {
+			latest.SourceFactsStatus = "omitted_bom_version"
+		}
 		clearDerived(latest)
 		latest.CurrentOrigin = nil // a ruling on the previous BOM no longer applies
 		record(r.Context(), latest, ev)

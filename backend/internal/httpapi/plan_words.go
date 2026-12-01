@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/extract"
 	"strings"
 
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/domain"
@@ -127,8 +128,18 @@ func (a *api) factsSource(c store.Case) string {
 	if strings.TrimSpace(facts) == "" {
 		facts = c.Facts
 	}
+	facts = withoutSourceFacts(facts)
 	if strings.TrimSpace(planner.Render(*c.Product, tm)) == strings.TrimSpace(facts) {
 		return "parts_list"
 	}
 	return "pasted"
+}
+
+// withoutSourceFacts drops the uploaded document's own facts, which follow the
+// rendered product, so the rest can be compared with a render.
+func withoutSourceFacts(facts string) string {
+	if i := strings.Index(facts, "\n\n"+extract.FactsMarker); i >= 0 {
+		return facts[:i]
+	}
+	return facts
 }

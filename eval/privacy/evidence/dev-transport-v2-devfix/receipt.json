@@ -1,0 +1,32 @@
+{
+ "candidate_commit": "3b17203963bea5a31aca4dc137f7b896f722360a",
+ "cases": 114,
+ "config_sha256": "f6b30bc9e6fa87f8e24b3ffd4f0eb1281d27cb273cad3192b2d95f277b94c335",
+ "detector_person_name": {
+  "detected": 108,
+  "planted": 108
+ },
+ "dirty": false,
+ "driver_sha256": "59b42966a42fc5fed342e8b6cf3747c2e51c96d9d7621e9572b50c4d86509693",
+ "escapes": 0,
+ "files": {
+  "code-binding.json": "fba99bb929661c9c60eef93f1f965c63d86b829a1027c02766c7d2a60cbe27e0",
+  "transport-dev-captures.jsonl": "1e601eab5e5a840e086a5be3376f3779b411713a3a44ad97d8adf770269634b8",
+  "transport-dev-report.json": "861fc0122810e9b4609aca9929e9d19106625dd202adff5c320adc30addba987"
+ },
+ "final_preserved_missing": 0,
+ "harness_commit": "3b17203963bea5a31aca4dc137f7b896f722360a",
+ "operation": "task7_devfix_actual_boundary_recapture_dev_only",
+ "outcomes": {
+  "answered": 108,
+  "error": 6
+ },
+ "preserved_spans": 534,
+ "prior_evidence_retained_untouched": "eval/privacy/evidence/dev-transport-v1",
+ "protocol_sha256": "5af2b6e546d31b54d0ff06e31b34addc6516263257ef166aadffe59780ce754e",
+ "real_model_calls": 0,
+ "reserved_read": false,
+ "schema_version": 1,
+ "scorer_sha256": "2d1878adf5a078807fdb8e44282a06470dd511e3278e6d69a903d513a989d58b",
+ "status": "DEVELOPMENT_TRANSPORT_GATE_MET_OFFLINE_FAKE_MODEL_NOT_UTILITY"
+}

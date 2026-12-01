@@ -20,7 +20,7 @@ export const devSections = [
   { href: "/technical/developers/quickstart", title: "Quickstart", line: "", group: "Get started" },
   { href: "/technical/developers/mcp", title: "MCP server", line: "Connect your AI agent", group: "Connect" },
   { href: "/technical/developers/rest", title: "REST API", line: "Call it from code", group: "Connect" },
-  { href: "/technical/developers/tools", title: "Pick a tool", line: "Browse all 22 tools", group: "Reference" },
+  { href: "/technical/developers/tools", title: "Pick a tool", line: "Browse all 21 tools", group: "Reference" },
 ] as const;
 
 const references = [

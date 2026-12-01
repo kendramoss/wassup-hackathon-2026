@@ -35,6 +35,7 @@ data/tuning/
 /backend/claimscheck
 /backend/corpus
 /backend/mediacheck
+/backend/ocrcheck
 /backend/readiness-eval
 /backend/tariffshift
 /backend/textilerules

@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/adcvd"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential/enforce"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/domain"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/store"
 )
@@ -85,12 +87,12 @@ func (a *api) adcvdCheck(w http.ResponseWriter, r *http.Request) {
 // from the stored product, and is never stored or fed back: the origin
 // answer, the triage and every duty figure are exactly what they would be
 // without it (D939).
-func (a *api) adcvdCaseCheck(c store.Case) *adcvd.Result {
+func (a *api) adcvdCaseCheck(c store.Case, contexts ...context.Context) *adcvd.Result {
 	if a.d.ADCVD == nil || c.Product == nil {
 		return nil
 	}
 	if a.d.ADCVDScopeFirst != nil {
-		return a.adcvdCaseScopeFirst(c)
+		return a.adcvdCaseScopeFirst(c, contexts...)
 	}
 	var in adcvd.Input
 	any := false
@@ -117,7 +119,13 @@ func (a *api) adcvdCaseCheck(c store.Case) *adcvd.Result {
 // waits behind another case's. Otherwise a read gets the last answer, or
 // every part that needs a model reading marked as still being checked, and
 // the check goes on.
-func (a *api) adcvdCaseScopeFirst(c store.Case) *adcvd.Result {
+//
+// A read that carries a privacy operation never shares the background cache
+// below. Its check runs as a scoped plan flight under its own lease (see
+// adcvdPrivacyScopeFirst): the read waits at most adcvdCaseWait and shows any
+// part not yet read as still being checked, the check goes on for at most
+// adcvdCaseWithin, and its readings are kept only in the scope-aware memo.
+func (a *api) adcvdCaseScopeFirst(c store.Case, contexts ...context.Context) *adcvd.Result {
 	var in adcvd.Input
 	for _, comp := range c.Product.Components {
 		if strings.TrimSpace(comp.Name) == "" || strings.TrimSpace(comp.MadeIn) == "" {
@@ -131,8 +139,114 @@ func (a *api) adcvdCaseScopeFirst(c store.Case) *adcvd.Result {
 	if len(in.Parts) == 0 {
 		return nil
 	}
+	if ctx := privacyContext(contexts); privacyStateOf(ctx) != nil {
+		return a.adcvdPrivacyScopeFirst(ctx, in)
+	}
 	res := caseScopeCacheOf(a.d.ADCVDScopeFirst).get(a.d.ADCVD, a.d.ADCVDScopeFirst, in)
 	return &res
+}
+
+// adcvdPrivacyScopeFirst runs the check of a privacy-bound read. The check is
+// a flight keyed by tenant, case, source version, policy and audience, so
+// readers of the same scope share one run and nobody else joins it. The run
+// holds its own lease (the request's ends with the request), takes the one
+// check turn of the case view, and stops after adcvdCaseWithin. Every model
+// send and memo write in it re-checks that lease against the case, so a case
+// changed or deleted meanwhile stores nothing. A reader gets the finished
+// answer only if its own operation is still valid; otherwise, or when the
+// wait ends first, or when no scoped flight is available, it gets the answer
+// with no model call and every part needing a reading marked as pending.
+func (a *api) adcvdPrivacyScopeFirst(ctx context.Context, in adcvd.Input) *adcvd.Result {
+	t, sf := a.d.ADCVD, a.d.ADCVDScopeFirst
+	pending := func() *adcvd.Result {
+		res := caseScopePending(t, sf, in)
+		return &res
+	}
+	reqOp, ok := enforce.OperationFrom(ctx)
+	if !ok || a.flights == nil || a.d.Privacy == nil {
+		return pending()
+	}
+	// What the scope memo already holds under the reader's own operation
+	// needs no model call and no turn, whoever else is being checked. The
+	// operation is re-validated after the lookup, so nothing memoized is
+	// shown to a reader that is no longer authorised for this case version.
+	cached := t.CheckScopeFirstCachedCtx(ctx, in, sf)
+	if _, ok := a.d.Privacy.FlightKey(ctx, "adcvd:cached"); !ok {
+		return pending()
+	}
+	missing := false
+	for i := range cached.Parts {
+		switch {
+		case cached.Parts[i].Status == adcvd.StatusNotChecked:
+			missing = true
+			cached.Parts[i].Reason = adcvdCasePending
+		case cached.Parts[i].Unread > 0:
+			// Known exposure stays visible; the missing orders are still read.
+			missing = true
+			cached.Parts[i].Reason += " " + adcvdCasePending
+		}
+	}
+	if !missing {
+		return &cached
+	}
+	pending = func() *adcvd.Result {
+		res := caseScopePending(t, sf, in)
+		if _, ok := a.d.Privacy.FlightKey(ctx, "adcvd:cached"); !ok {
+			return &res
+		}
+		for i := range res.Parts {
+			if res.Parts[i].Status == adcvd.StatusNotChecked && cached.Parts[i].Status != adcvd.StatusNotChecked {
+				res.Parts[i] = cached.Parts[i]
+			}
+		}
+		return &res
+	}
+	key := caseScopeKey(in)
+	waitCtx, cancel := context.WithTimeout(ctx, adcvdCaseWait)
+	defer cancel()
+	body, _, err := a.flights.do(waitCtx, "adcvd:"+key, key, false, func(runCtx context.Context) (map[string]any, error) {
+		// Without a detached lease of its own the run would be the request's
+		// own and slow model calls would repeat on every read.
+		if op, ok := enforce.OperationFrom(runCtx); !ok || op == reqOp {
+			return nil, confidential.ErrDenied
+		}
+		res, err := a.adcvdPrivacyFill(runCtx, t, sf, in)
+		return map[string]any{"result": res}, err
+	})
+	res, ok := body["result"].(adcvd.Result)
+	if err != nil || !ok {
+		return pending()
+	}
+	if _, ok := a.d.Privacy.FlightKey(ctx, "adcvd:done"); !ok {
+		return pending()
+	}
+	res.Parts = append([]adcvd.PartResult(nil), res.Parts...)
+	return &res
+}
+
+// adcvdPrivacyFill is the run of a privacy flight. ctx carries the flight's
+// own operation; the request's privacy state is dropped from it.
+func (a *api) adcvdPrivacyFill(ctx context.Context, t *adcvd.Table, sf *adcvd.ScopeFirst, in adcvd.Input) (adcvd.Result, error) {
+	runCtx := context.WithValue(ctx, privacyStateKey{}, (*privacyState)(nil))
+	within, cancel := context.WithTimeout(runCtx, adcvdCaseWithin)
+	defer cancel()
+	fills := caseScopeCacheOf(sf).fills
+	select {
+	case fills <- struct{}{}:
+	case <-within.Done():
+		return adcvd.Result{}, within.Err()
+	}
+	defer func() { <-fills }()
+	res := caseScopeRun(within, t, sf, in)
+	if _, ok := a.d.Privacy.FlightKey(runCtx, "adcvd:done"); !ok {
+		return adcvd.Result{}, confidential.ErrStale
+	}
+	for i := range res.Parts {
+		if res.Parts[i].Status == adcvd.StatusNotChecked {
+			res.Parts[i].Reason = adcvdCasePending
+		}
+	}
+	return res, nil
 }
 
 // caseScope is one case's check: running until done is closed, then res.

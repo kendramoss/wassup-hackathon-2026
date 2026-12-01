@@ -86,6 +86,20 @@ type Draft struct {
 	// Simulated is true when the draft came from the local fake model: it
 	// did not read the files and the rows are a fixed example.
 	Simulated bool `json:"simulated,omitempty"`
+	// Set by a source draft: where the name and family came from, the money
+	// and tariff code the file states, and the part facts it states.
+	Family           string             `json:"family,omitempty"`
+	FamilySource     string             `json:"family_source,omitempty"` // given | file
+	NameSource       string             `json:"name_source,omitempty"`   // file | ai (absent: the user's own)
+	Economics        *planner.Economics `json:"economics,omitempty"`
+	EconomicsSources map[string]string  `json:"economics_sources,omitempty"`
+	SheetFacts       *SheetFacts        `json:"sheet_facts,omitempty"`
+	// SourceFacts is the document's own facts for the prediction (FactsBlock).
+	// It is stored with the draft; the server, never a client, decides whether
+	// a prediction may carry it.
+	SourceFacts string `json:"source_facts,omitempty"`
+	// SourceFactsCut says what did not fit in SourceFacts; empty is complete.
+	SourceFactsCut []string `json:"source_facts_cut,omitempty"`
 }
 
 // Unreadable is a place in the media the model could not read.
@@ -148,6 +162,7 @@ var schema = map[string]any{
 type Extractor struct {
 	model llm.Model
 	id    string
+	prep  Preparer
 }
 
 // New returns an extractor using modelID.
@@ -181,7 +196,7 @@ func (x *Extractor) Extract(ctx context.Context, facts, name string, tm *planner
 	}
 	b.WriteString("TEXT:\n")
 	for i, p := range paras {
-		fmt.Fprintf(&b, "[%d] %s\n\n", i+1, corpus.Truncate(p, 4000))
+		fmt.Fprintf(&b, "[%d] %s\n\n", i+1, truncateAtLine(p, 4000))
 	}
 	resp, err := x.model.Generate(ctx, llm.Request{Model: x.id, System: system,
 		Messages:   []llm.Message{{Role: llm.RoleUser, Content: b.String()}},
@@ -443,4 +458,17 @@ func unreadableWarning(where, what string) string {
 		return fmt.Sprintf("%s, hard to read: %s.", where, what)
 	}
 	return fmt.Sprintf("%s: could not read %s.", where, what)
+}
+
+// truncateAtLine keeps at most n characters of a paragraph and ends on a line
+// boundary when the paragraph has lines, so a table is never cut in a row.
+func truncateAtLine(p string, n int) string {
+	t := corpus.Truncate(p, n)
+	if len(t) == len(p) {
+		return t
+	}
+	if i := strings.LastIndexByte(t, '\n'); i > 0 {
+		return t[:i]
+	}
+	return t
 }

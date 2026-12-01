@@ -48,6 +48,8 @@ import (
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/cachepurge"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/caseagent"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/clarify"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential/enforce"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential/workflow"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/config"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/corpus"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/costest"
@@ -114,6 +116,9 @@ func main() {
 		if hint := credentialHint(cfgErr); hint != "" {
 			fmt.Fprintln(os.Stderr, hint)
 		}
+		if hint := privacyHint(cfgErr); hint != "" {
+			fmt.Fprintln(os.Stderr, hint)
+		}
 		os.Exit(1)
 	}
 }
@@ -140,29 +145,42 @@ func run(logger *slog.Logger, errorLog *log.Logger, cfg config.Config, smoke boo
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	base, err := newBase(ctx, cfg)
+	// Privacy comes first: the guard goes directly over every raw provider
+	// client, so no client exists before the runtime that guards it. A missing
+	// key or store stops the server here (default-on, no off switch).
+	var cases store.Cases
+	if !smoke {
+		var err error
+		if cases, err = newCases(context.Background(), cfg, logger); err != nil {
+			return err
+		}
+	}
+	rt, err := newPrivacy(ctx, cfg, cases, smoke, os.Getenv, logger)
+	if err != nil {
+		return err
+	}
+	if !smoke {
+		go privacyMaintenance(ctx, rt, logger)
+	}
+	base, err := newBase(ctx, cfg, rt)
 	if err != nil {
 		return err
 	}
 	// The smoke check stays unmetered, as before. Otherwise the spend meter is
 	// built first so it can sit on each raw client (see buildModels).
 	var meter *spend.Meter
-	var cases store.Cases
 	if !smoke {
-		if cases, err = newCases(context.Background(), cfg, logger); err != nil {
-			return err
-		}
 		meter = newMeter(cfg, cases, logger)
 	}
-	model, engineModel, err := buildModels(ctx, cfg, base, meter, logger, smoke)
+	model, engineModel, err := buildModels(ctx, cfg, base, meter, rt, logger, smoke)
 	if err != nil {
 		return err
 	}
 	if smoke {
-		return runSmoke(ctx, model, cfg)
+		return runSmoke(ctx, rt.ProbeModel(model, smokeRequest(cfg)), cfg)
 	}
 
-	deps, err := newDeps(cfg, model, engineModel, cases, meter, logger)
+	deps, err := newDeps(cfg, model, engineModel, cases, meter, rt, logger)
 	if err != nil {
 		return err
 	}
@@ -258,12 +276,13 @@ func pruneRateCounters(fc *store.FirestoreCounters, logger *slog.Logger) {
 }
 
 // buildModels wraps the raw provider client into the shared model and the
-// engine model. The spend meter (D59) is installed exactly once per raw
-// client, directly over it and below pace, retry and fallback: every provider
+// engine model. The privacy guard sits directly over each raw client (newBase,
+// newEngineModel, japanAuthority); the spend meter (D59) is installed exactly
+// once per raw client, over the guard and below pace, retry and fallback: every provider
 // attempt is charged once at its own model's price, including attempts that
 // fail or return an unusable answer after reporting usage. Nothing above this
 // layer meters again. A nil meter leaves the clients unmetered.
-func buildModels(ctx context.Context, cfg config.Config, base llm.Model, meter *spend.Meter, logger *slog.Logger, smoke bool) (model, engineModel llm.Model, err error) {
+func buildModels(ctx context.Context, cfg config.Config, base llm.Model, meter *spend.Meter, rt *enforce.Runtime, logger *slog.Logger, smoke bool) (model, engineModel llm.Model, err error) {
 	// One gate for every client, including the engine's fallback Vertex
 	// client, so a plan search's moves do not call the model together (D78).
 	gate := llm.NewGate(cfg.LLMMaxInFlight, cfg.LLMCoolDown)
@@ -275,7 +294,7 @@ func buildModels(ctx context.Context, cfg config.Config, base llm.Model, meter *
 	if smoke {
 		return model, nil, nil
 	}
-	engineModel, err = newEngineModel(ctx, cfg, paced, model, gate, meter, logger)
+	engineModel, err = newEngineModel(ctx, cfg, paced, model, gate, meter, rt, logger)
 	return model, engineModel, err
 }
 
@@ -335,10 +354,22 @@ func newWebhooks(cfg config.Config, cases store.Cases, logger *slog.Logger) (*we
 	return webhooks.New(ws, webhooks.Options{Logger: logger}), nil
 }
 
-// newBase builds the configured provider with no retry. The router, verifier,
-// clarify and agent share a fully retried client; the engine may use a
-// shorter retry plus a fallback (D56).
-func newBase(ctx context.Context, cfg config.Config) (llm.Model, error) {
+// newBase builds the configured provider with no retry, with the privacy guard
+// directly over the raw client (rt.GuardModel), so metering, pacing, retry and
+// fallback all sit above it. The router, verifier, clarify and agent share a
+// fully retried client; the engine may use a shorter retry plus a fallback
+// (D56).
+func newBase(ctx context.Context, cfg config.Config, rt *enforce.Runtime) (llm.Model, error) {
+	raw, err := newRawBase(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	return rt.GuardModel(raw, "primary"), nil
+}
+
+// newRawBase constructs the provider client. It is called only by newBase,
+// which guards the result.
+func newRawBase(ctx context.Context, cfg config.Config) (llm.Model, error) {
 	switch cfg.LLMProvider {
 	case config.ProviderVertex:
 		return llm.NewVertex(ctx, llm.VertexOptions{Project: cfg.GCPProject, Location: cfg.GCPLocation, Timeout: cfg.LLMTimeout})
@@ -372,7 +403,7 @@ func newBase(ctx context.Context, cfg config.Config) (llm.Model, error) {
 // a fallback (default gemini-3.8-flash), the primary is tried EngineAttempts
 // times and then the fallback model is called once, from a client in
 // FallbackEngineLocation (global).
-func newEngineModel(ctx context.Context, cfg config.Config, base, shared llm.Model, gate *llm.Gate, meter *spend.Meter, logger *slog.Logger) (llm.Model, error) {
+func newEngineModel(ctx context.Context, cfg config.Config, base, shared llm.Model, gate *llm.Gate, meter *spend.Meter, rt *enforce.Runtime, logger *slog.Logger) (llm.Model, error) {
 	if cfg.FallbackEngineModel == "" {
 		return shared, nil
 	}
@@ -390,7 +421,7 @@ func newEngineModel(ctx context.Context, cfg config.Config, base, shared llm.Mod
 		if err != nil {
 			return nil, err
 		}
-		fb = llm.WithPace(meter.Attempts(v), cfg.LLMCallGap, gate)
+		fb = llm.WithPace(meter.Attempts(rt.GuardModel(v, "fallback")), cfg.LLMCallGap, gate)
 	default:
 		fb = base // already metered, so it is not metered again
 	}
@@ -402,7 +433,7 @@ func newEngineModel(ctx context.Context, cfg config.Config, base, shared llm.Mod
 // model is the shared client, already metered at the raw client (see
 // buildModels). engineModel is the engine's client, which may
 // fall back to another model.
-func newDeps(cfg config.Config, model, engineModel llm.Model, cases store.Cases, meter *spend.Meter, logger *slog.Logger) (httpapi.Deps, error) {
+func newDeps(cfg config.Config, model, engineModel llm.Model, cases store.Cases, meter *spend.Meter, rt *enforce.Runtime, logger *slog.Logger) (httpapi.Deps, error) {
 	labels, err := corpus.LoadLabels(cfg.LabelsPath)
 	if err != nil {
 		return httpapi.Deps{}, err
@@ -418,14 +449,14 @@ func newDeps(cfg config.Config, model, engineModel llm.Model, cases store.Cases,
 	generalIdx := evidenceBM25(pool.Rulings()) // also serves GET /v1/rulings?q= (search_rulings over MCP)
 	eng := engine.New(engineModel, generalIdx,
 		engine.Options{Model: cfg.EngineModel, K: cfg.PrecedentK, MaxOutputTokens: cfg.MaxOutputTokens})
-	crossClient := cross.NewHTTPClient(cross.UserAgent)
+	var crossClient cross.Client = workflow.PublicCROSS{Inner: cross.NewHTTPClient(cross.UserAgent)}
 	local, err := verifier.NewLocal(labels, cfg.FactsDir, cfg.RawDir)
 	if err != nil {
 		return httpapi.Deps{}, err
 	}
 	// CROSS search needs every query word to match; Relaxed retries shorter
 	// queries and fills from the local corpus so checks see evidence (D89).
-	var searcher verifier.Searcher = verifier.Relaxed{Primary: verifier.CROSS{Client: crossClient}, Fill: local}
+	var searcher verifier.Searcher = workflow.PublicSearcher{Remote: verifier.CROSS{Client: crossClient}, Local: local}
 	if cfg.VerifierSearch == "local" {
 		searcher = local
 	}
@@ -559,7 +590,7 @@ func newDeps(cfg config.Config, model, engineModel llm.Model, cases store.Cases,
 			}
 		}
 	}
-	japan, err := japanAuthority(cfg, engineModel, meter, logger)
+	japan, err := japanAuthority(cfg, engineModel, meter, rt, logger)
 	if err != nil {
 		return httpapi.Deps{}, err
 	}
@@ -621,7 +652,6 @@ func newDeps(cfg config.Config, model, engineModel llm.Model, cases store.Cases,
 		if err := linkCaches(fs); err != nil {
 			return httpapi.Deps{}, err
 		}
-		ver = verifier.NewCacheIn(ver, verdictBlobs, cfg.VerifierModel)
 		logger.Info("verifier verdicts and engine predictions cached in Firestore", "collections", []string{store.VerdictCollection, store.EngineCollection})
 	case config.VerdictsFile:
 		if err := os.MkdirAll(cfg.VerifierCacheDir, 0o755); err != nil {
@@ -636,8 +666,22 @@ func newDeps(cfg config.Config, model, engineModel llm.Model, cases store.Cases,
 		if err := linkCaches(nil); err != nil {
 			return httpapi.Deps{}, err
 		}
-		ver = verifier.NewCacheIn(ver, verdictBlobs, cfg.VerifierModel)
 		logger.Info("verifier verdicts and engine predictions cached", "store", config.CasesFile)
+	}
+	// Cache scope. verdictBlobs and engineBlobs stay the raw, case-tracked
+	// stores: the purger deletes through them, and supplier documents (not a
+	// model cache) live in verdictBlobs. Every model-facing cache reads and
+	// writes through a ScopedBlobs decorator instead: keys are HMACs inside a
+	// tenant/case/source-version/policy namespace, values are sealed, and each
+	// hit re-validates the operation bound to ctx. These sit before the engine
+	// and verifier cache lookups, so no old raw entry can satisfy a read.
+	var scopedVerdicts, scopedEngine blob.Store
+	if verdictBlobs != nil {
+		scopedVerdicts = rt.ScopedBlobs(verdictBlobs, "verdicts")
+		ver = verifier.NewCacheIn(ver, scopedVerdicts, cfg.VerifierModel)
+	}
+	if engineBlobs != nil {
+		scopedEngine = rt.ScopedBlobs(engineBlobs, "engine")
 	}
 	// Engine predictions are cached in the same store as verdicts (D54).
 	var predictor httpapi.Predictor = eng
@@ -651,16 +695,16 @@ func newDeps(cfg config.Config, model, engineModel llm.Model, cases store.Cases,
 	if pharmaEng != nil {
 		pharma = pharmaEng
 	}
-	if engineBlobs != nil {
-		predictor = engine.NewCache(eng, engineBlobs)
+	if scopedEngine != nil {
+		predictor = engine.NewCache(eng, scopedEngine)
 		if textileEng != nil {
-			textile = engine.NewCache(textileEng, engineBlobs)
+			textile = engine.NewCache(textileEng, scopedEngine)
 		}
 		if usmcaEng != nil {
-			usmca = engine.NewCache(usmcaEng, engineBlobs)
+			usmca = engine.NewCache(usmcaEng, scopedEngine)
 		}
 		if pharmaEng != nil { // the key includes the prompt version, so no clash with the other engines
-			pharma = engine.NewCache(pharmaEng, engineBlobs)
+			pharma = engine.NewCache(pharmaEng, scopedEngine)
 		}
 	}
 	planOpts := planner.Options{PlanConfidence: cfg.PlanConfidence, Concurrency: cfg.PlannerConcurrency, MaxMoves: cfg.PlanMaxMoves,
@@ -675,8 +719,8 @@ func newDeps(cfg config.Config, model, engineModel llm.Model, cases store.Cases,
 		// Advice on the closest moves just under the plan bar (D81), cached
 		// beside the verdicts (keys are prefixed, so no clash).
 		var adv nearmiss.Adviser = nearmiss.New(model, cfg.VerifierModel, searcher, 1500)
-		if verdictBlobs != nil {
-			adv = nearmiss.NewCache(adv, verdictBlobs, cfg.VerifierModel)
+		if scopedVerdicts != nil {
+			adv = nearmiss.NewCache(adv, scopedVerdicts, cfg.VerifierModel)
 		}
 		planOpts.NearMiss = adv
 		logger.Info("near-miss advice on", "prompt", nearmiss.PromptVersion, "floor", planner.DefaultNearMissFloor, "max_per_search", planner.DefaultNearMissMax)
@@ -835,14 +879,16 @@ func newDeps(cfg config.Config, model, engineModel llm.Model, cases store.Cases,
 		rateStore = ratelimit.NewMemory()
 		logger.Info("rate limits counted in fixed windows in memory")
 	}
+	authority, _ := rt.CallerAuthorizer().(*workflow.Authority)
 	d := httpapi.Deps{
+		Privacy: rt, PrivacyAuthority: authority,
 		Demos:                 ds,
 		Engine:                predictor,
 		Router:                router.New(model, cfg.RouterModel, 2000),
 		Family:                familycheck.New(model, cfg.RouterModel, tmpls),
 		CostEstimator:         costest.New(model, cfg.RouterModel),
 		Extractor:             extract.New(model, cfg.EngineModel),
-		MediaExtractor:        extract.New(model, cfg.EngineModel),
+		MediaExtractor:        extract.New(model, cfg.EngineModel).WithPreparer(mediaPreparer(logger)),
 		Clarifier:             clarify.New(model, cfg.EngineModel, 3000),
 		Precedents:            precedents,
 		RulingSearch:          generalIdx,
@@ -862,6 +908,7 @@ func newDeps(cfg config.Config, model, engineModel llm.Model, cases store.Cases,
 		VerifierModel:         cfg.VerifierModel,
 		VerifierPromptVersion: map[string]string{"v1": verifier.PromptVersion, "v2": verifier.PromptVersion2, "v3": verifier.PromptVersion3}[cfg.VerifierPrompt],
 		Logger:                logger,
+		FlightKey:             rt.FlightKey,
 		Limits:                httpapi.Limits{BasicPerMin: cfg.RateBasicPerMin, LightPerMin: cfg.RateLightPerMin, HeavyPerMin: cfg.RateHeavyPerMin, GlobalPerMin: cfg.RateGlobalPerMin, LookupPerMin: cfg.RateLookupPerMin, MaxInFlight: cfg.RateMaxInFlight, AuthFailuresPerMin: cfg.RateAuthFailuresPerMin, ReviewPerMin: cfg.RateReviewPerMin, DeclarationPerMin: cfg.RateDeclarationPerMin},
 		RequireBearer:         cfg.RequireBearer,
 		TrustedProxyCIDRs:     cfg.TrustedProxyCIDRs,
@@ -907,7 +954,7 @@ func newDeps(cfg config.Config, model, engineModel llm.Model, cases store.Cases,
 		ATIGACheck:            cfg.ATIGACheck,
 		AKFTACheck:            cfg.AKFTACheck,
 		ACFTACheck:            cfg.ACFTACheck,
-		Checks:                []httpapi.HealthCheck{httpapi.StoreCheck(cases), httpapi.ModelCheck("model", model, cfg.RouterModel)},
+		Checks:                healthChecks(cases, model, cfg.RouterModel, rt),
 	}
 	if cfg.TextileRules {
 		tr, err := textilerules.Default()
@@ -926,6 +973,10 @@ func newDeps(cfg config.Config, model, engineModel llm.Model, cases store.Cases,
 			sf, err := adcvd.NewScopeFirst(model, cfg.ADCVDReaderModel)
 			if err != nil {
 				return httpapi.Deps{}, err
+			}
+			sf.WithMemo(rt.NewMemo("scope-reader", 4096, 24*time.Hour).For(enforce.AudienceModel))
+			if engineBlobs != nil {
+				sf.SetScopedStore(rt.ScopedBlobs(engineBlobs, "adcvd"))
 			}
 			d.ADCVDScopeFirst = sf
 		}
@@ -1000,10 +1051,10 @@ var smokeSchema = map[string]any{
 	"additionalProperties": false,
 }
 
-func runSmoke(ctx context.Context, model llm.Model, cfg config.Config) error {
-	ctx, cancel := context.WithTimeout(ctx, cfg.LLMTimeout)
-	defer cancel()
-	resp, err := model.Generate(ctx, llm.Request{
+// smokeRequest is the one constant request of the -smoke command. It carries
+// no customer data and is registered as a trusted constant probe.
+func smokeRequest(cfg config.Config) llm.Request {
+	return llm.Request{
 		Model:  cfg.EngineModel,
 		System: "You are a US customs origin analyst. Answer with JSON only.",
 		Messages: []llm.Message{{Role: llm.RoleUser, Content: "A heat gun is assembled in Thailand from a Thai housing and heating element " +
@@ -1011,7 +1062,13 @@ func runSmoke(ctx context.Context, model llm.Model, cfg config.Config) error {
 		JSONSchema:      smokeSchema,
 		SchemaName:      "smoke",
 		MaxOutputTokens: cfg.MaxOutputTokens,
-	})
+	}
+}
+
+func runSmoke(ctx context.Context, model llm.Model, cfg config.Config) error {
+	ctx, cancel := context.WithTimeout(ctx, cfg.LLMTimeout)
+	defer cancel()
+	resp, err := model.Generate(ctx, smokeRequest(cfg))
 	if err != nil {
 		return fmt.Errorf("smoke: %w", err)
 	}

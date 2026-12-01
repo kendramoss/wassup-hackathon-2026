@@ -47,6 +47,13 @@ var engineEnvLogger func(config.Config) *slog.Logger
 
 func engineEnv(t *testing.T, fallbackModel string, base llm.Model, meter *spend.Meter) httpapi.Deps {
 	t.Helper()
+	d, _ := engineEnvP(t, fallbackModel, base, meter)
+	return d
+}
+
+func engineEnvP(t *testing.T, fallbackModel string, base llm.Model, meter *spend.Meter) (httpapi.Deps, *testPrivacy) {
+	t.Helper()
+	tp := newTestPrivacy(t)
 	data, _ := filepath.Abs("../../data")
 	t.Setenv("LLM_PROVIDER", "fake")
 	t.Setenv("LABELS_PATH", filepath.Join(data, "labels.jsonl"))
@@ -75,15 +82,15 @@ func engineEnv(t *testing.T, fallbackModel string, base llm.Model, meter *spend.
 	if engineEnvLogger != nil {
 		logger = engineEnvLogger(cfg)
 	}
-	model, engineModel, err := buildModels(context.Background(), cfg, base, meter, logger, false)
+	model, engineModel, err := buildModels(context.Background(), cfg, base, meter, tp.rt, logger, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	deps, err := newDeps(cfg, model, engineModel, store.NewMemory(), meter, logger)
+	deps, err := newDeps(cfg, model, engineModel, store.NewMemory(), meter, tp.rt, logger)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return deps
+	return deps, tp
 }
 
 func predictors(d httpapi.Deps) map[string]httpapi.Predictor {
@@ -109,14 +116,15 @@ func TestEnginesCacheMissChargesOnceAndHitIsFree(t *testing.T) {
 		return llm.Response{Text: `{"origin_country":"China","confidence":0.5}`, Usage: usage}, nil
 	}}
 	meter := spend.New(spend.NewMemory(), 1000)
-	deps := engineEnv(t, "", base, meter)
+	deps, tp := engineEnvP(t, "", base, meter)
 	total := func() float64 { _, v := meter.Over(context.Background()); return v }
 	for name, p := range predictors(deps) {
 		if p == nil {
 			t.Fatalf("%s engine not constructed", name)
 		}
 		beforeCalls, beforeTotal := calls, total()
-		res, err := p.Predict(context.Background(), testCase("case_"+name))
+		ctx := tp.ctx(t, "case_"+name)
+		res, err := p.Predict(ctx, testCase("case_"+name))
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
@@ -130,7 +138,7 @@ func TestEnginesCacheMissChargesOnceAndHitIsFree(t *testing.T) {
 			t.Fatalf("%s: miss charged %v for %d calls, want %v (model %q)", name, got, missCalls, want, model)
 		}
 		afterCalls, afterTotal := calls, total()
-		hit, err := p.Predict(context.Background(), testCase("case_"+name))
+		hit, err := p.Predict(ctx, testCase("case_"+name))
 		if err != nil {
 			t.Fatalf("%s hit: %v", name, err)
 		}
@@ -156,8 +164,8 @@ func TestEngineFallbackChargesEachModelOnce(t *testing.T) {
 		return llm.Response{Text: `{"origin_country":"China","confidence":0.5}`, Usage: usage}, nil
 	}}
 	meter := spend.New(spend.NewMemory(), 1000)
-	deps := engineEnv(t, "gemini-3.8-flash", base, meter)
-	if _, err := deps.Engine.Predict(context.Background(), testCase("case_fb")); err != nil {
+	deps, tp := engineEnvP(t, "gemini-3.8-flash", base, meter)
+	if _, err := deps.Engine.Predict(tp.ctx(t, "case_fb"), testCase("case_fb")); err != nil {
 		t.Fatal(err)
 	}
 	primary := 0
@@ -191,7 +199,7 @@ func TestAttemptChargesKeepOutageDebt(t *testing.T) {
 	one := evalkit.Cost(evalkit.PromoPrices, "gemini-3.8-flash", 10000, 1000)
 	meter := spend.New(fs, 1.5*one) // reached after two charges
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	model, _, err := buildModels(context.Background(), config.Config{LLMProvider: config.ProviderFake}, base, meter, logger, false)
+	model, _, err := buildModels(context.Background(), config.Config{LLMProvider: config.ProviderFake}, base, meter, newTestRuntime(t), logger, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -222,7 +230,7 @@ func TestAttemptWithoutUsageChargesNothing(t *testing.T) {
 	meter := spend.New(spend.NewMemory(), 100)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	cfg := config.Config{FallbackEngineModel: "gemini-3.8-flash", EngineAttempts: 2, LLMProvider: config.ProviderFake}
-	_, engineModel, err := buildModels(context.Background(), cfg, base, meter, logger, false)
+	_, engineModel, err := buildModels(context.Background(), cfg, base, meter, newTestRuntime(t), logger, false)
 	if err != nil {
 		t.Fatal(err)
 	}

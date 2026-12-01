@@ -18,6 +18,15 @@ func WithFallback(primary, fallback Model, fallbackModel string) Model {
 	return &fallingBack{primary: primary, next: fallback, model: fallbackModel}
 }
 
+// ConfiguredFallbackModel exposes only the immutable target of this package's
+// concrete configured fallback wrapper, not a caller-implemented interface.
+func ConfiguredFallbackModel(model Model) string {
+	if configured, ok := model.(*fallingBack); ok {
+		return configured.model
+	}
+	return ""
+}
+
 type fallingBack struct {
 	primary Model
 	next    Model

@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -85,10 +86,79 @@ type ScopeFirst struct {
 	modelID string
 	prompts scopeFirstPrompts
 	store   blob.Store
+	// storeScoped marks a store that already namespaces its keys by the
+	// operation bound to ctx (tenant, case, source version, policy).
+	storeScoped bool
 
 	mu      sync.Mutex
 	screens map[string][]bool
 	reads   map[string]Reading
+	memo    Memo
+}
+
+// Memo is a scope-aware cache. The server installs one (WithMemo) so answers
+// are kept per tenant, case, source version and policy version, and only for
+// a caller bound to a trusted operation; without it the check keeps its own
+// process-wide maps, which only offline evaluation uses.
+type Memo interface {
+	Get(ctx context.Context, key string) (any, bool)
+	Put(ctx context.Context, key string, v any)
+}
+
+// WithMemo replaces the process-wide answer maps with m.
+func (s *ScopeFirst) WithMemo(m Memo) *ScopeFirst {
+	s.memo = m
+	return s
+}
+
+func (s *ScopeFirst) getScreen(ctx context.Context, key string) ([]bool, bool) {
+	if s.memo != nil {
+		v, ok := s.memo.Get(ctx, "screen:"+key)
+		out, isOut := v.([]bool)
+		return out, ok && isOut
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v, ok := s.screens[key]
+	return v, ok
+}
+
+func (s *ScopeFirst) putScreen(ctx context.Context, key string, v []bool) {
+	if s.memo != nil {
+		s.memo.Put(ctx, "screen:"+key, v)
+		return
+	}
+	s.mu.Lock()
+	if len(s.screens) >= scopeFirstCacheMax {
+		s.screens = map[string][]bool{}
+	}
+	s.screens[key] = v
+	s.mu.Unlock()
+}
+
+func (s *ScopeFirst) getRead(ctx context.Context, key string) (Reading, bool) {
+	if s.memo != nil {
+		v, ok := s.memo.Get(ctx, "read:"+key)
+		out, isOut := v.(Reading)
+		return out, ok && isOut
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v, ok := s.reads[key]
+	return v, ok
+}
+
+func (s *ScopeFirst) putRead(ctx context.Context, key string, v Reading) {
+	if s.memo != nil {
+		s.memo.Put(ctx, "read:"+key, v)
+		return
+	}
+	s.mu.Lock()
+	if len(s.reads) >= scopeFirstCacheMax {
+		s.reads = map[string]Reading{}
+	}
+	s.reads[key] = v
+	s.mu.Unlock()
 }
 
 // NewScopeFirst returns a check that asks modelID of m.
@@ -106,8 +176,15 @@ func NewScopeFirst(m llm.Model, modelID string) (*ScopeFirst, error) {
 // they outlive the process (#1077). The store key is a hash of the prompt
 // version, the model and the question; no part text is in it. A store error
 // is a miss: the model is asked and the answer still kept in memory. Call it
-// before the check is used.
-func (s *ScopeFirst) SetStore(st blob.Store) { s.store = st }
+// before the check is used. The store is process-wide, so it is not used
+// once a scope-aware memo is installed (WithMemo).
+func (s *ScopeFirst) SetStore(st blob.Store) { s.store, s.storeScoped = st, false }
+
+// SetScopedStore is SetStore for a store that is scoped by the operation
+// bound to ctx. It is used under a scope-aware memo too, and answers a
+// cache-only check after a memo miss. A store error (no operation, wrong
+// purpose) is a miss.
+func (s *ScopeFirst) SetScopedStore(st blob.Store) { s.store, s.storeScoped = st, true }
 
 // scopeFirstStoreVersion changes when the stored form of an answer changes.
 const scopeFirstStoreVersion = "1"
@@ -125,8 +202,14 @@ func (s *ScopeFirst) readKey(key string) string {
 	return s.storeKey("read", ScopeReaderPromptVersion, key)
 }
 
+// usable reports whether the store may be used: a scoped store always, an
+// unscoped one only without a scope-aware memo.
+func (s *ScopeFirst) usable() bool {
+	return s.store != nil && (s.storeScoped || s.memo == nil)
+}
+
 func (s *ScopeFirst) load(ctx context.Context, key string, v any) bool {
-	if s.store == nil {
+	if !s.usable() {
 		return false
 	}
 	b, ok, err := s.store.Get(ctx, key)
@@ -134,7 +217,7 @@ func (s *ScopeFirst) load(ctx context.Context, key string, v any) bool {
 }
 
 func (s *ScopeFirst) save(ctx context.Context, key string, v any) {
-	if s.store == nil {
+	if !s.usable() {
 		return
 	}
 	if b, err := json.Marshal(v); err == nil {
@@ -154,36 +237,21 @@ type storedReading struct {
 // with no model call.
 func (s *ScopeFirst) screened(ctx context.Context, desc string, pool []PoolEntry) ([]bool, bool) {
 	key := screenKey(desc, pool)
-	s.mu.Lock()
-	v, ok := s.screens[key]
-	s.mu.Unlock()
-	if ok {
+	if v, ok := s.getScreen(ctx, key); ok {
 		return v, true
 	}
 	var st []bool
 	if !s.load(ctx, s.screenStoreKey(key), &st) || len(st) != len(pool) {
 		return nil, false
 	}
-	s.keepScreen(key, st)
+	s.putScreen(ctx, key, st)
 	return st, true
-}
-
-func (s *ScopeFirst) keepScreen(key string, v []bool) {
-	s.mu.Lock()
-	if len(s.screens) >= scopeFirstCacheMax {
-		s.screens = map[string][]bool{}
-	}
-	s.screens[key] = v
-	s.mu.Unlock()
 }
 
 // read returns a kept reading, from memory or the store, with no model call.
 func (s *ScopeFirst) read(ctx context.Context, desc string, c Candidate) (Reading, bool) {
 	key := PairKey(Order{Product: c.Product, Country: c.Country, ScopeText: c.Scope}, desc)
-	s.mu.Lock()
-	v, ok := s.reads[key]
-	s.mu.Unlock()
-	if ok {
+	if v, ok := s.getRead(ctx, key); ok {
 		return v, true
 	}
 	var st storedReading
@@ -198,18 +266,9 @@ func (s *ScopeFirst) read(ctx context.Context, desc string, c Candidate) (Readin
 	if st.Lean != "" && st.Lean != "in" && st.Lean != "out" {
 		return Reading{}, false
 	}
-	v = Reading(st)
-	s.keepRead(key, v)
+	v := Reading(st)
+	s.putRead(ctx, key, v)
 	return v, true
-}
-
-func (s *ScopeFirst) keepRead(key string, v Reading) {
-	s.mu.Lock()
-	if len(s.reads) >= scopeFirstCacheMax {
-		s.reads = map[string]Reading{}
-	}
-	s.reads[key] = v
-	s.mu.Unlock()
 }
 
 // Model is the model the check asks.
@@ -289,7 +348,7 @@ func (s *ScopeFirst) Screen(ctx context.Context, desc string, pool []PoolEntry) 
 			out[i-1] = true
 		}
 	}
-	s.keepScreen(key, out)
+	s.putScreen(ctx, key, out)
 	s.save(ctx, s.screenStoreKey(key), out)
 	return out, nil
 }
@@ -326,7 +385,7 @@ func (s *ScopeFirst) Read(ctx context.Context, desc string, c Candidate) (Readin
 	if l := strings.ToLower(strings.TrimSpace(a.Lean)); l == "in" || l == "out" {
 		v.Lean = l
 	}
-	s.keepRead(key, v)
+	s.putRead(ctx, key, v)
 	s.save(ctx, s.readKey(key), storedReading(v))
 	return v, nil
 }
@@ -345,7 +404,45 @@ func ScopeFirstLimits(snapshot string) []string {
 // ScopeFirstNotice is shown with every scope-first result.
 const ScopeFirstNotice = "Screening only. A model read the written scope of each order that could cover a part against the part's name; the written scope governs, and only the U.S. Department of Commerce decides whether a product is within it. This does not change the origin answer or any duty figure."
 
-type callBudget struct{ left int64 }
+// callBudget caps the model calls of a request. A cache-only budget allows
+// none and instead answers from the scope-aware memo.
+type callBudget struct {
+	left      int64
+	cacheOnly bool
+}
+
+var errNotCached = errors.New("adcvd: not in the scope-aware memo")
+
+// cachedScreen is Screen from the scope-aware memo, then a scoped store: never
+// the model and never the process-wide maps or an unscoped store.
+func (s *ScopeFirst) cachedScreen(ctx context.Context, desc string, pool []PoolEntry) ([]bool, error) {
+	if s.memo != nil {
+		if v, ok := s.getScreen(ctx, screenKey(desc, pool)); ok {
+			return v, nil
+		}
+		if s.storeScoped {
+			if v, ok := s.screened(ctx, desc, pool); ok {
+				return v, nil
+			}
+		}
+	}
+	return nil, errNotCached
+}
+
+// cachedRead is Read from the scope-aware memo, then a scoped store.
+func (s *ScopeFirst) cachedRead(ctx context.Context, desc string, c Candidate) (Reading, error) {
+	if s.memo != nil {
+		if v, ok := s.getRead(ctx, PairKey(Order{Product: c.Product, Country: c.Country, ScopeText: c.Scope}, desc)); ok {
+			return v, nil
+		}
+		if s.storeScoped {
+			if v, ok := s.read(ctx, desc, c); ok {
+				return v, nil
+			}
+		}
+	}
+	return Reading{}, errNotCached
+}
 
 func (b *callBudget) take() bool { return atomic.AddInt64(&b.left, -1) >= 0 }
 
@@ -359,8 +456,19 @@ func (t *Table) CheckScopeFirst(in Input, sf *ScopeFirst) Result {
 // CheckScopeFirstCtx is CheckScopeFirst with a context (a part whose calls
 // run past it is not checked) and a cap on the model calls of the request.
 func (t *Table) CheckScopeFirstCtx(ctx context.Context, in Input, sf *ScopeFirst, maxCalls int) Result {
+	return t.checkScopeFirst(ctx, in, sf, &callBudget{left: int64(maxCalls)})
+}
+
+// CheckScopeFirstCachedCtx answers from the scope-aware memo bound to ctx and
+// asks the model nothing: a part whose screen or readings are not all in the
+// memo is not checked. Without a memo (the process-wide maps) nothing is
+// answered.
+func (t *Table) CheckScopeFirstCachedCtx(ctx context.Context, in Input, sf *ScopeFirst) Result {
+	return t.checkScopeFirst(ctx, in, sf, &callBudget{cacheOnly: true})
+}
+
+func (t *Table) checkScopeFirst(ctx context.Context, in Input, sf *ScopeFirst, budget *callBudget) Result {
 	res := Result{Snapshot: t.snapshot, Fetched: t.fetched, Orders: len(t.orders), Notice: ScopeFirstNotice, Limits: ScopeFirstLimits(t.snapshot), Parts: make([]PartResult, len(in.Parts))}
-	budget := &callBudget{left: int64(maxCalls)}
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, readerParallel)
 	for i, p := range in.Parts {
@@ -413,14 +521,22 @@ func (t *Table) scopeFirstPart(ctx context.Context, p Part, sf *ScopeFirst, budg
 		r.Status, r.Reason = StatusNotChecked, why
 		return r
 	}
-	// A kept answer costs no model call, so it is served past the cap.
-	keep, ok := sf.screened(ctx, desc, pool)
+	screen, read := sf.Screen, sf.Read
+	if budget.cacheOnly {
+		screen, read = sf.cachedScreen, sf.cachedRead
+	}
+	// A kept answer costs no model call, so it is served past the cap. A
+	// cache-only check reads the scope-aware memo alone.
+	keep, ok := []bool(nil), false
+	if !budget.cacheOnly {
+		keep, ok = sf.screened(ctx, desc, pool)
+	}
 	if !ok {
-		if !budget.take() {
+		if !budget.cacheOnly && !budget.take() {
 			return notRead("The request asked for more model reads than one request allows; check this part in a request of its own.")
 		}
 		var err error
-		if keep, err = sf.Screen(ctx, desc, pool); err != nil {
+		if keep, err = screen(ctx, desc, pool); err != nil {
 			return notRead("The scope reader did not answer; try again.")
 		}
 	}
@@ -438,11 +554,13 @@ func (t *Table) scopeFirstPart(ctx context.Context, p Part, sf *ScopeFirst, budg
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, scopeFirstReaders)
 	for _, j := range jobs {
-		if rd, ok := sf.read(ctx, desc, pool[j.i].Candidate); ok {
-			j.rd, j.ok = rd, true
-			continue
+		if !budget.cacheOnly {
+			if rd, ok := sf.read(ctx, desc, pool[j.i].Candidate); ok {
+				j.rd, j.ok = rd, true
+				continue
+			}
 		}
-		if !budget.take() {
+		if !budget.cacheOnly && !budget.take() {
 			continue
 		}
 		wg.Add(1)
@@ -450,7 +568,7 @@ func (t *Table) scopeFirstPart(ctx context.Context, p Part, sf *ScopeFirst, budg
 		go func() {
 			defer wg.Done()
 			defer func() { <-sem }()
-			if rd, err := sf.Read(ctx, desc, pool[j.i].Candidate); err == nil {
+			if rd, err := read(ctx, desc, pool[j.i].Candidate); err == nil {
 				j.rd, j.ok = rd, true
 			}
 		}()
@@ -486,6 +604,7 @@ func (t *Table) scopeFirstPart(ctx context.Context, p Part, sf *ScopeFirst, budg
 		r.Reason = "No active order's written scope, read against this part's name, may cover it."
 	}
 	if unread > 0 && r.Status != StatusNotChecked {
+		r.Unread = unread
 		r.Reason += fmt.Sprintf(" The reader did not answer for %d order(s).", unread)
 	}
 	return r

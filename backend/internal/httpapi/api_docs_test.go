@@ -85,6 +85,9 @@ func readDoc(t *testing.T, parts ...string) string {
 // last path segment that is not a parameter ("POST /v1/cases/{id}/plan" is
 // "plan").
 func shortName(pattern string) string {
+	if pattern == "POST /v1/sources/{source}/extract" {
+		return "source-extract"
+	}
 	segs := strings.Split(strings.Fields(pattern)[1], "/")
 	for i := len(segs) - 1; i >= 0; i-- {
 		if !strings.HasPrefix(segs[i], "{") {

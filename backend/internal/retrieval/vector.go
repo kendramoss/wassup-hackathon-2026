@@ -156,6 +156,10 @@ type Hybrid struct {
 
 // Search implements Retriever.
 func (h *Hybrid) Search(ctx context.Context, query string, k int, allow func(domain.Ruling) bool) ([]Hit, error) {
+	query, err := SemanticQuery(ctx, query)
+	if err != nil {
+		return nil, err
+	}
 	text := EmbedText(query)
 	q, ok := h.Vectors.byHash[TextHash(text)]
 	if !ok {

@@ -2,11 +2,13 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"strings"
 
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/blob"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential/workflow"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/domain"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/engine"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/jurisdiction"
@@ -142,6 +144,20 @@ func isSpecialist(regime string) bool {
 // only if the specialist fails (provisional answer). A general error is
 // returned only when nothing else can answer. st may be nil.
 func (a *api) dispatch(ctx context.Context, c domain.Case, st *stages, pin *pinned) (Dispatch, error) {
+	if a.d.Privacy != nil {
+		clean, err := a.privacyPrepared(ctx, c)
+		if err != nil {
+			return Dispatch{}, err
+		}
+		b, err := json.Marshal(clean)
+		if err != nil {
+			return Dispatch{}, err
+		}
+		if err = json.Unmarshal(b, &c); err != nil {
+			return Dispatch{}, err
+		}
+	}
+	ctx = workflow.WithPublicProduct(ctx, c.Product)
 	ctx = blob.WithOwner(ctx, c.ID) // cached entries made for this case are linked to it (#875)
 	d := Dispatch{Scope: ScopeNoRouter, Market: jurisdiction.Of(c.Jurisdiction)}
 	// The market comes first (D680): a market with no registered authority
@@ -409,6 +425,30 @@ func (p *CasePredictor) Classify(ctx context.Context, c domain.Case) (Classifica
 // hides triage and whether the result is a provisional general one after a
 // specialist failure; a caller that shows or acts on the result (#319 Ask
 // what_if) must use Classify and surface Triage and Specialist.
+// PrepareWhatIf projects model-generated tool arguments before dispatch and
+// before the agent retains them as future conversation/tool state.
+func (p *CasePredictor) PrepareWhatIf(ctx context.Context, c domain.Case, change string) (domain.Case, string, error) {
+	if p.a.d.Privacy == nil {
+		return c, change, nil
+	}
+	clean, err := p.a.privacyPrepared(ctx, map[string]any{"case": c, "change": change})
+	if err != nil {
+		return domain.Case{}, "", err
+	}
+	b, err := json.Marshal(clean)
+	if err != nil {
+		return domain.Case{}, "", err
+	}
+	var out struct {
+		Case   domain.Case `json:"case"`
+		Change string      `json:"change"`
+	}
+	if err = json.Unmarshal(b, &out); err != nil {
+		return domain.Case{}, "", err
+	}
+	return out.Case, out.Change, nil
+}
+
 func (p *CasePredictor) Predict(ctx context.Context, c domain.Case) (engine.Result, error) {
 	cl, err := p.Classify(ctx, c)
 	return cl.Result, err

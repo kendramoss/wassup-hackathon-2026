@@ -113,6 +113,8 @@ function UnsupportedMarket({ c }: { c: CaseResponse }) {
     setError(null);
     try {
       const n = await api.predict({
+        source_id: c.source_id,
+        source_expires_at: c.expires_at,
         date: c.date ?? "",
         facts: c.facts,
         product: c.product,

@@ -70,6 +70,14 @@ type planFlights struct {
 	now      func() time.Time
 	// started counts searches actually run (tests).
 	started int
+	// scope maps a caller's key into its privacy scope (tenant, case, source
+	// version, policy version, audience), hashed. ok=false means the caller has
+	// no trusted scope: it is neither joined to a running search nor served a
+	// replay, and its own search is not kept. A nil scope means NO sharing at
+	// all (every caller runs its own search): a handler built without
+	// Deps.FlightKey must never deduplicate across tenants.
+	scope  func(ctx context.Context, key string) (string, bool)
+	detach func(context.Context) (context.Context, func(), error)
 }
 
 func newPlanFlights() *planFlights {
@@ -112,6 +120,16 @@ func idempotencyKey(v string) (string, error) {
 // the TTL; a key whose inputs differ is refused. joined reports whether
 // this caller got another caller's answer.
 func (f *planFlights) do(ctx context.Context, key, inputs string, keep bool, run func(context.Context) (map[string]any, error)) (body map[string]any, joined bool, err error) {
+	if f.scope == nil {
+		body, err = run(ctx)
+		return body, false, err
+	}
+	scoped, ok := f.scope(ctx, key)
+	if !ok {
+		body, err = run(ctx)
+		return body, false, err
+	}
+	key = scoped
 	f.mu.Lock()
 	if keep {
 		f.expire()
@@ -143,10 +161,22 @@ func (f *planFlights) do(ctx context.Context, key, inputs string, keep bool, run
 		// replays keep their own slot only while they wait.
 		held := slotFrom(ctx).detach()
 		runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+		finish := func() {}
+		if f.detach != nil {
+			var e error
+			runCtx, finish, e = f.detach(runCtx)
+			if e != nil {
+				cancel()
+				held.release()
+				f.mu.Unlock()
+				return nil, false, e
+			}
+		}
 		fl = &planFlight{inputs: inputs, ready: make(chan struct{}), waiters: 1, cancel: cancel}
 		f.inflight[key] = fl
 		f.started++
 		go func() {
+			defer finish()
 			b, err := run(runCtx)
 			f.mu.Lock()
 			fl.body, fl.err, fl.finished = b, err, f.now()

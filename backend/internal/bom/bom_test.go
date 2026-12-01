@@ -172,11 +172,7 @@ func TestReadRowsCSVCaps(t *testing.T) {
 			}
 		}},
 		{"past the row cap", header + strings.Repeat("a,China\n", maxSheetRows), "more than 1000 rows", nil},
-		{"wide rows are cut to the column cap", header + "a,China" + strings.Repeat(",x", 100) + "\n", "", func(t *testing.T, rows [][]string) {
-			if len(rows[1]) != maxSheetCols {
-				t.Errorf("%d columns", len(rows[1]))
-			}
-		}},
+		{"data past the column cap is refused, never silently cut", header + "a,China" + strings.Repeat(",x", 100) + "\n", "data beyond column 64", nil},
 		{"a field at the length cap", header + strings.Repeat("a", maxFieldLen) + ",China\n", "", nil},
 		{"a field past the length cap", header + strings.Repeat("a", maxFieldLen+1) + ",China\n", "row 2, column 1 is longer than 2000 characters", nil},
 	}

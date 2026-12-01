@@ -29,12 +29,14 @@ func (e classedError) LogClass() string { return e.class }
 
 // Case is a stored case with everything computed for it.
 type Case struct {
-	ID      string          `json:"id"`
-	Date    string          `json:"date"`
-	Facts   string          `json:"facts"`
-	Family  string          `json:"family,omitempty"`
-	Product *domain.Product `json:"product,omitempty"`
-	Exclude []string        `json:"exclude_rulings,omitempty"`
+	PrivacyBasis         string          `json:"-"`
+	PrivacySourceVersion uint64          `json:"privacy_source_version,omitempty"`
+	ID                   string          `json:"id"`
+	Date                 string          `json:"date"`
+	Facts                string          `json:"facts"`
+	Family               string          `json:"family,omitempty"`
+	Product              *domain.Product `json:"product,omitempty"`
+	Exclude              []string        `json:"exclude_rulings,omitempty"`
 	// Jurisdiction is the market the question is asked for (D680); nil for
 	// a case made before it, read as the United States.
 	Jurisdiction  *domain.Jurisdiction `json:"jurisdiction,omitempty"`
@@ -48,9 +50,13 @@ type Case struct {
 	// Answers are the requester's answers to clarify questions, in order.
 	Answers []Answer `json:"answers,omitempty"`
 	// OriginalFacts is the facts before answers were appended.
-	OriginalFacts string    `json:"original_facts,omitempty"`
-	CreatedAt     time.Time `json:"created_at"`
-	UpdatedAt     time.Time `json:"updated_at"`
+	OriginalFacts string `json:"original_facts,omitempty"`
+	// SourceFactsStatus says what happened to the uploaded document's own
+	// facts for this prediction: included, omitted_product_edited or
+	// omitted_too_long. Empty when the case had no such source.
+	SourceFactsStatus string    `json:"source_facts_status,omitempty"`
+	CreatedAt         time.Time `json:"created_at"`
+	UpdatedAt         time.Time `json:"updated_at"`
 	// ExportedAt is set when a ruling-request draft was produced.
 	ExportedAt *time.Time `json:"exported_at,omitempty"`
 	// Scenarios are alternative production setups predicted side by side.
@@ -430,17 +436,32 @@ type Cases interface {
 // Memory is an in-process Cases store. Data is lost on restart and not shared
 // between Cloud Run instances; Firestore replaces it in deployment.
 type Memory struct {
-	mu    sync.RWMutex
-	cases map[string]Case
+	privacyDelete func(context.Context, string) error
+	mu            sync.RWMutex
+	cases         map[string]Case
 }
 
 // NewMemory returns an empty store.
 func NewMemory() *Memory { return &Memory{cases: map[string]Case{}} }
 
 // Put implements Cases.
-func (m *Memory) Put(_ context.Context, c Case) error {
+func (m *Memory) Put(ctx context.Context, c Case) error {
+	if err := checkPrivacyWrite(ctx, c.ID); err != nil {
+		return err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if old, ok := m.cases[c.ID]; ok {
+		if err := comparePrivacyWrite(ctx, c.ID, old.PrivacySourceVersion); err != nil {
+			return err
+		}
+		c.PrivacySourceVersion = nextPrivacyVersion(old, c)
+	} else {
+		if err := comparePrivacyWrite(ctx, c.ID, 0); err != nil {
+			return err
+		}
+		c.PrivacySourceVersion = 1
+	}
 	m.cases[c.ID] = c
 	return nil
 }
@@ -500,12 +521,18 @@ func (m *Memory) Get(_ context.Context, id string) (Case, error) {
 }
 
 // Update implements Cases. The lock is held across the read, fn, and write.
-func (m *Memory) Update(_ context.Context, id string, fn func(*Case) error) (Case, error) {
+func (m *Memory) Update(ctx context.Context, id string, fn func(*Case) error) (Case, error) {
+	if err := checkPrivacyWrite(ctx, id); err != nil {
+		return Case{}, err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	c, ok := m.cases[id]
 	if !ok {
 		return Case{}, ErrNotFound
+	}
+	if err := comparePrivacyWrite(ctx, id, c.PrivacySourceVersion); err != nil {
+		return Case{}, err
 	}
 	// Detach the slices a handler appends to, so a failing fn cannot
 	// write through the stored case.
@@ -515,8 +542,17 @@ func (m *Memory) Update(_ context.Context, id string, fn func(*Case) error) (Cas
 	c.Answers = append([]Answer(nil), c.Answers...)
 	c.Exclude = append([]string(nil), c.Exclude...)
 	c.cloneSupplied()
+	old := c
+	oldDigest := PrivacySourceDigest(c)
 	if err := fn(&c); err != nil {
 		return Case{}, err
+	}
+	c.PrivacySourceVersion = old.PrivacySourceVersion
+	if c.PrivacySourceVersion == 0 {
+		c.PrivacySourceVersion = 1
+	}
+	if oldDigest != PrivacySourceDigest(c) {
+		c.PrivacySourceVersion++
 	}
 	m.cases[id] = c
 	c.cloneSupplied()
@@ -524,7 +560,12 @@ func (m *Memory) Update(_ context.Context, id string, fn func(*Case) error) (Cas
 }
 
 // Delete implements Cases.
-func (m *Memory) Delete(_ context.Context, id string) error {
+func (m *Memory) Delete(ctx context.Context, id string) error {
+	if m.privacyDelete != nil {
+		if err := m.privacyDelete(ctx, id); err != nil {
+			return err
+		}
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if _, ok := m.cases[id]; !ok {

@@ -1,0 +1,84 @@
+{
+  "base_candidate": "499947999dd2247af6a55b10133f2f5a99632d08",
+  "decision": "report each route separately; no pooled accuracy and no transfer of general-US inference",
+  "fixtures_sha256": "f209c74dcb53ac0f834c8061e9a843caaf6b34b5c59c1441fa8a5f00da6c4695",
+  "id": "privacy-supplemental-v1",
+  "limits": [
+    "spent public/synthetic sources, not blind or independent legal rulings",
+    "3 cases per specialist are compatibility probes, not an accuracy denominator",
+    "media assets share ONE printed layout; safe refusal is coverage loss",
+    "exact runner/triage/output scoring must be reviewed before paid execution"
+  ],
+  "model_calls": 0,
+  "modes": [
+    "original",
+    "automatic_tokenization",
+    "stronger_minimization"
+  ],
+  "repeats": 3,
+  "schema_version": 1,
+  "selected_cases": 18,
+  "sources": [
+    {
+      "ids": [
+        "c0511d1796be6",
+        "c082b1207e6a7",
+        "c16450031be3d"
+      ],
+      "path": "eval/challenges/specialists/japan-dev.jsonl",
+      "selection": "lexicographically first 3 development IDs",
+      "sha256": "754a22f7320b827f313d7cd9bf0671f6256ff9143cb83a696c231712405f69ea"
+    },
+    {
+      "ids": [
+        "c0646dea479fc",
+        "c0eb4d8fd2f09",
+        "c1386fd804776"
+      ],
+      "path": "eval/challenges/specialists/pharma-dev.jsonl",
+      "selection": "lexicographically first 3 development IDs",
+      "sha256": "a3e25e1906c08f2925c2a0cba725cc12e93fa3794cd824eaea7fadb04d678d89"
+    },
+    {
+      "ids": [
+        "c07f32b23bd7a",
+        "c13759c8ec0ed",
+        "c14a9d8e6267d"
+      ],
+      "path": "eval/challenges/specialists/textile-dev.jsonl",
+      "selection": "lexicographically first 3 development IDs",
+      "sha256": "285f48039be80cc04b2ae172e13016516cf7536cf4461b76eb35d68ce9498b94"
+    },
+    {
+      "ids": [
+        "c006a351c3472",
+        "c0b79b427da24",
+        "c0edd54ad27a0"
+      ],
+      "path": "eval/challenges/specialists/part102-dev.jsonl",
+      "selection": "lexicographically first 3 development IDs",
+      "sha256": "ead6c736a90e59be651a54652fab766cbc8e6118b1605c9fbf20921c80684b38"
+    },
+    {
+      "path": "backend/testdata/heatgun_2022.json",
+      "selection": "complete existing public heat-gun fixture",
+      "sha256": "8ceca8c70dcc8d7957ab4886062c63667fdfc0e0bab95fdacb18973ffe5c29dd"
+    },
+    {
+      "path": "backend/internal/media/testdata/bom150.png",
+      "selection": "entire checked-in synthetic OCR asset",
+      "sha256": "391668217a446c20467538af1f8b935f52526dc9d799f7a5827aab9b012501d9"
+    },
+    {
+      "path": "backend/internal/media/testdata/bom150.webp",
+      "selection": "entire checked-in synthetic OCR asset",
+      "sha256": "16b1253f9e9502f427c149e4bcbcd7fd1258da077f7ccf8c4d3a86a8e68b07fd"
+    },
+    {
+      "path": "backend/internal/media/testdata/bom150-rot90.webp",
+      "selection": "entire checked-in synthetic OCR asset",
+      "sha256": "c3c6cad7136d2293858c630312e8d7b3744657f0131be5cf1db0399efb65a159"
+    }
+  ],
+  "status": "frozen_before_scoring"
+}

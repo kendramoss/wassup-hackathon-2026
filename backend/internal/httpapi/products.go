@@ -216,6 +216,13 @@ func (a *api) importInfo(r *http.Request, rows [][]string, name, desc, family, h
 	if m.name != "" {
 		text = "Product name: " + m.name + "\n" + text
 	}
+	if a.d.Privacy != nil {
+		clean, err := a.privacyPrepared(r.Context(), text)
+		if err != nil {
+			return m
+		}
+		text = clean.(string)
+	}
 	res, err := a.d.Family.Check(r.Context(), text)
 	if err != nil {
 		a.d.Logger.WarnContext(r.Context(), "import: family check failed; family left as given", "request_id", requestRef(r.Context()), "err", logsafe.Err(err))

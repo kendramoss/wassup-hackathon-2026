@@ -8,6 +8,8 @@ const memory = (seed = {}) => {
   return { getItem: (k) => (k in m ? m[k] : null), setItem: (k, v) => void (m[k] = v), removeItem: (k) => void delete m[k] };
 };
 
+test("default turn ownership never persists raw questions in browser storage",()=>{let calls=0;globalThis.sessionStorage={getItem(){calls++;return null},setItem(){calls++},removeItem(){calls++}};markOwned("private-demo",{question:"Contact: synthetic person",answer:"test",at:"now"});assert.equal(calls,0);assert.equal(ownedMarks("private-demo").length,1);clearOwned("private-demo");delete globalThis.sessionStorage;});
+
 test("storage that throws on every call degrades to no history and never throws", () => {
   const boom = () => {
     throw new Error("denied");

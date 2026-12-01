@@ -157,7 +157,7 @@ function mountApp({ strict = false } = {}) {
   };
   app.text = () => textOf(parent.tree);
   app.childTree = () => app.child?.tree;
-  app.spinner = () => findAll(app.childTree(), (e) => e.props?.label === "Importing…").length > 0;
+  app.spinner = () => findAll(app.childTree(), (e) => typeof e.type === "function" && e.type.name === "Spinner").length > 0;
   app.errorBox = () => findAll(app.childTree(), (e) => "error" in (e.props ?? {}) && typeof e.type === "function" && e.type.name === "ErrorBox")[0]?.props.error ?? null;
   app.dropLabel = () => textOf(findAll(app.childTree(), (e) => e.type === "span" && /\.(csv|pdf|xlsx)$/.test(textOf(e)))[0]);
   const pickWith = (file) => {
@@ -216,8 +216,8 @@ const deferred = () => {
   return { promise, resolve, reject };
 };
 const reply = (tag) => ({
-  product: { name: tag, components: [{ name: `${tag}-part`, group: "g", plant: "p1", made_in: "VN" }], plants: [{ id: "p1", name: "P1", country: "VN" }], operations: [] },
-  name_source: "file_name",
+  product: { name: tag, family: `family_${tag}`, components: [{ name: `${tag}-part`, group: "g", plant: "p1", made_in: "VN" }], plants: [{ id: "p1", name: "P1", country: "VN" }], operations: [] },
+  name_source: "file",
   family: `family_${tag}`,
   family_source: "file",
   warnings: [],
@@ -230,26 +230,42 @@ function boundaries() {
     held.set(key, d);
     return d.promise;
   };
-  const saved = { importBom: api.importBom, importCsv: api.importCsv, moneyPrefill: api.moneyPrefill };
-  api.importBom = (form) => hold(`bom:${form.get("file").name}`);
-  api.importCsv = (body) => hold(`csv:${body.csv}`);
+  const saved = { uploadSourceFiles: api.uploadSourceFiles, extractSource: api.extractSource, moneyPrefill: api.moneyPrefill, importBom: api.importBom, importCsv: api.importCsv, extractMedia: api.extractMedia };
+  // A file never reaches an older importer, with or without an error.
+  const legacy = [];
+  for (const k of ["importBom", "importCsv", "extractMedia"]) api[k] = async () => (legacy.push(k), Promise.reject(new Error(`legacy ${k} called`)));
+  // The real wire is multipart then extract; the file's own text names it here.
+  const sources = new Map();
+  const requests = [];
+  api.uploadSourceFiles = async (form, signal) => {
+    const files = form.getAll("file");
+    const id = "src_" + String(sources.size + 1).padStart(40, "0");
+    sources.set(id, await files[0].text());
+    requests.push({ step: "upload", form, signal });
+    return { source_id: id, expires_at: "2099-01-01T00:00:00Z" };
+  };
+  api.extractSource = (id, signal) => {
+    requests.push({ step: "extract", id, signal });
+    return hold(`src:${sources.get(id)}`);
+  };
   const calls = { prefill: 0 };
   api.moneyPrefill = async () => {
     calls.prefill++;
     throw new Error("no prefill in tests");
   };
-  globalThis.__pdfToBomCsv = async (f) => ({ csv: `pdf:${f.name}` });
   return {
     ok: (key, tag) => held.get(key).resolve(reply(tag)),
     okWith: (key, r) => held.get(key).resolve(r),
     fail: (key, message) => held.get(key).reject(new Error(message)),
     has: (key) => held.has(key),
+    requests,
+    legacy,
     calls,
     restore: () => Object.assign(api, saved),
   };
 }
-const csv = (n) => new File(["name,country\nx,VN"], n, { type: "text/csv" });
-const pdf = (n) => new File(["%PDF"], n, { type: "application/pdf" });
+const csv = (n) => new File([n], n, { type: "text/csv" });
+const pdf = (n) => new File([n], n, { type: "application/pdf" });
 
 async function scenario(run, opts) {
   const b = boundaries();
@@ -265,10 +281,10 @@ const settle = async (app) => app.flush();
 
 // A then B, B first then A (the reported bug), CSV and PDF, plus mixed.
 const kinds = [
-  ["csv/csv", csv("older.csv"), csv("newer.csv"), "bom:older.csv", "bom:newer.csv"],
-  ["pdf/pdf", pdf("older.pdf"), pdf("newer.pdf"), "csv:pdf:older.pdf", "csv:pdf:newer.pdf"],
-  ["csv then pdf", csv("older.csv"), pdf("newer.pdf"), "bom:older.csv", "csv:pdf:newer.pdf"],
-  ["pdf then csv", pdf("older.pdf"), csv("newer.csv"), "csv:pdf:older.pdf", "bom:newer.csv"],
+  ["csv/csv", csv("older.csv"), csv("newer.csv"), "src:older.csv", "src:newer.csv"],
+  ["pdf/pdf", pdf("older.pdf"), pdf("newer.pdf"), "src:older.pdf", "src:newer.pdf"],
+  ["csv then pdf", csv("older.csv"), pdf("newer.pdf"), "src:older.csv", "src:newer.pdf"],
+  ["pdf then csv", pdf("older.pdf"), csv("newer.csv"), "src:older.pdf", "src:newer.csv"],
 ];
 
 for (const [label, fa, fb, ka, kb] of kinds) {
@@ -286,9 +302,11 @@ for (const [label, fa, fb, ka, kb] of kinds) {
       b.ok(ka, "OLDER");
       await settle(app);
       assert.equal(app.spinner(), false);
-      assert.equal(app.dropLabel(), fb.name);
+      assert.equal(app.dropLabel(), "", "every draft moves to the parts review tab");
+      assert.match(app.text(), /Check every part/);
       assert.match(app.text(), /NEWER/);
-      assert.match(app.text(), /family_NEWER|Product family/i);
+      assert.match(app.text(), /Product name .NEWER., from your file/);
+      assert.match(app.text(), /Product family .*from your file/);
       assert.doesNotMatch(app.text(), /OLDER/);
       const body = await app.submit();
       assert.equal(body.product.name, "NEWER");
@@ -371,8 +389,8 @@ test("a dropped file is an upload too: drop B over a pending A", () =>
     await settle(app);
     app.drop(csv("newer.csv"));
     await settle(app);
-    b.ok("bom:newer.csv", "NEWER");
-    b.ok("bom:older.csv", "OLDER");
+    b.ok("src:newer.csv", "NEWER");
+    b.ok("src:older.csv", "OLDER");
     await settle(app);
     assert.equal((await app.submit()).product.name, "NEWER");
   }));
@@ -381,7 +399,7 @@ test("a stale error cannot overwrite an earlier error that the latest upload cle
   scenario(async (app, b) => {
     app.select(csv("bad.csv"));
     await settle(app);
-    b.fail("bom:bad.csv", "bad rows");
+    b.fail("src:bad.csv", "bad rows");
     await settle(app);
     assert.match(String(app.errorBox()?.message), /bad rows/);
     app.select(csv("older.csv"));
@@ -389,43 +407,35 @@ test("a stale error cannot overwrite an earlier error that the latest upload cle
     assert.equal(app.errorBox(), null, "a new file clears the previous error");
     app.select(csv("newer.csv"));
     await settle(app);
-    b.ok("bom:newer.csv", "NEWER");
+    b.ok("src:newer.csv", "NEWER");
     await settle(app);
-    b.fail("bom:older.csv", "older failed");
+    b.fail("src:older.csv", "older failed");
     await settle(app);
     assert.equal(app.errorBox(), null);
   }));
 
-test("a PDF still being read when B is chosen never sends its import", () =>
+test("PDF uses local OCR without browser text extraction; a late result cannot replace B", () =>
   scenario(async (app, b) => {
-    const read = deferred();
-    globalThis.__pdfToBomCsv = (f) => (f.name === "older.pdf" ? read.promise : Promise.resolve({ csv: `pdf:${f.name}` }));
-    app.select(pdf("older.pdf"));
-    await settle(app);
-    app.select(csv("newer.csv"));
-    await settle(app);
-    b.ok("bom:newer.csv", "NEWER");
-    await settle(app);
-    read.resolve({ csv: "pdf:older.pdf" });
-    await settle(app);
-    assert.equal(b.has("csv:pdf:older.pdf"), false);
+    let browserRead = false;
+    globalThis.__pdfToBomCsv = () => { browserRead = true; throw Error("hidden-layer extraction forbidden"); };
+    app.select(pdf("older.pdf")); await settle(app);
+    assert.equal(b.has("src:older.pdf"), true);
+    app.select(csv("newer.csv")); await settle(app);
+    b.ok("src:newer.csv", "NEWER"); await settle(app);
+    b.ok("src:older.pdf", "OLDER"); await settle(app);
+    assert.equal(browserRead, false);
     assert.equal(app.spinner(), false);
     assert.equal((await app.submit()).product.name, "NEWER");
   }));
 
-test("a PDF text-only failure from an obsolete upload does not offer its text", () =>
+test("an obsolete PDF OCR failure does not expose text or replace a successful newer upload", () =>
   scenario(async (app, b) => {
-    const read = deferred();
-    globalThis.__pdfToBomCsv = (f) => (f.name === "older.pdf" ? read.promise : Promise.resolve({ csv: `pdf:${f.name}` }));
-    app.select(pdf("older.pdf"));
-    await settle(app);
-    app.select(csv("newer.csv"));
-    await settle(app);
-    b.ok("bom:newer.csv", "NEWER");
-    await settle(app);
-    read.reject(new Error("no table"));
-    await settle(app);
+    app.select(pdf("older.pdf")); await settle(app);
+    app.select(csv("newer.csv")); await settle(app);
+    b.ok("src:newer.csv", "NEWER"); await settle(app);
+    b.fail("src:older.pdf", "unreadable_media"); await settle(app);
     assert.equal(app.errorBox(), null);
+    assert.equal((await app.submit()).product.name, "NEWER");
   }));
 
 // ---- invalidation boundaries -------------------------------------------
@@ -435,7 +445,7 @@ test("leaving the Import tab abandons the pending upload: it cannot overwrite th
     await settle(app);
     app.tab("parts");
     assert.equal(app.child, null, "BomImport is unmounted off the Import tab");
-    b.ok("bom:older.csv", "OLDER");
+    b.ok("src:older.csv", "OLDER");
     await settle(app);
     assert.doesNotMatch(app.text(), /OLDER/);
     app.tab("bom");
@@ -452,11 +462,11 @@ test("an upload abandoned by leaving the tab cannot clear or fail the busy state
     app.tab("bom");
     app.select(csv("newer.csv"));
     await settle(app);
-    b.fail("bom:older.csv", "older failed");
+    b.fail("src:older.csv", "older failed");
     await settle(app);
     assert.equal(app.errorBox(), null);
     assert.equal(app.spinner(), true);
-    b.ok("bom:newer.csv", "NEWER");
+    b.ok("src:newer.csv", "NEWER");
     await settle(app);
     assert.equal((await app.submit()).product.name, "NEWER");
   }));
@@ -466,7 +476,7 @@ test("leaving the tab and failing late does not mark the next visit as a failed 
     app.select(csv("older.csv"));
     await settle(app);
     app.tab("parts");
-    b.fail("bom:older.csv", "older failed");
+    b.fail("src:older.csv", "older failed");
     await settle(app);
     app.tab("bom");
     assert.equal(app.errorBox(), null);
@@ -478,7 +488,7 @@ test("typing the product name while a file imports does not cancel it (existing 
     app.select(csv("older.csv"));
     await settle(app);
     app.typeName("My heat gun");
-    b.ok("bom:older.csv", "OLDER");
+    b.ok("src:older.csv", "OLDER");
     await settle(app);
     const body = await app.submit();
     assert.equal(body.product.components[0].name, "OLDER-part");
@@ -490,7 +500,7 @@ test("an unmounted page (navigation or case change) ignores a late completion", 
     app.select(csv("older.csv"));
     await settle(app);
     app.unmount();
-    b.ok("bom:older.csv", "OLDER");
+    b.ok("src:older.csv", "OLDER");
     await settle(app);
     assert.equal(b.calls.prefill, 0, "the parent's onImported never ran");
   }));
@@ -500,7 +510,7 @@ test("a late completion after the user left the Import tab does not reach the pa
     app.select(csv("older.csv"));
     await settle(app);
     app.tab("parts");
-    b.ok("bom:older.csv", "OLDER");
+    b.ok("src:older.csv", "OLDER");
     await settle(app);
     assert.equal(b.calls.prefill, 0, "the parent's onImported never ran");
   }));
@@ -512,13 +522,90 @@ test("React strict mode (effects set up, cleaned up, set up again) leaves upload
       await settle(app);
       app.select(csv("newer.csv"));
       await settle(app);
-      b.ok("bom:newer.csv", "NEWER");
-      b.ok("bom:older.csv", "OLDER");
+      b.ok("src:newer.csv", "NEWER");
+      b.ok("src:older.csv", "OLDER");
       await settle(app);
       assert.equal((await app.submit()).product.name, "NEWER");
     },
     { strict: true },
   ));
+
+// ---- the request each pick makes (component to api boundary) ------------
+const png = (n) => new File([n], n, { type: "image/png" });
+const xlsx = (n) => new File([n], n, { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+
+test("a spreadsheet pick is an authenticated source upload then its extract, and the draft's reference reaches the prediction", () =>
+  scenario(async (app, b) => {
+    app.select(xlsx("sheet.xlsx"));
+    await settle(app);
+    assert.deepEqual(b.requests.map((r) => r.step), ["upload", "extract"]);
+    const form = b.requests[0].form;
+    assert.equal(form.getAll("file").length, 1);
+    assert.equal(form.has("name"), false, "no name was typed: none is made from the file name");
+    assert.equal(form.has("fallback_name"), false);
+    b.okWith("src:sheet.xlsx", { ...reply("S"), source_id: "src_" + "c".repeat(40), expires_at: "2099-01-01T00:00:00Z" });
+    await settle(app);
+    const body = await app.submit();
+    assert.equal(body.source_id, "src_" + "c".repeat(40));
+    assert.equal(body.product.name, "S");
+    assert.deepEqual(b.legacy, []);
+  }));
+
+test("mixed formats are one upload with every file", () =>
+  scenario(async (app, b) => {
+    const input = findAll(app.childTree(), (e) => e.type === "input" && e.props.type === "file")[0];
+    input.props.onChange({ target: { files: [csv("a.csv"), xlsx("b.xlsx"), pdf("c.pdf"), png("d.png")] } });
+    app.refresh();
+    await settle(app);
+    assert.equal(b.requests.filter((r) => r.step === "upload").length, 1);
+    assert.equal(b.requests[0].form.getAll("file").length, 4);
+    assert.deepEqual(b.legacy, []);
+  }));
+
+test("a typed product name travels, a file name never does", () =>
+  scenario(async (app, b) => {
+    app.typeName("My heat gun");
+    app.select(csv("supplier-acme.csv"));
+    await settle(app);
+    assert.equal(b.requests[0].form.get("name"), "My heat gun");
+    assert.doesNotMatch(JSON.stringify([...b.requests[0].form.entries()].map(([k, v]) => (typeof v === "string" ? v : v.name))), /acme/i);
+  }));
+
+test("a newer pick aborts the older request; the older one's abort is not an error", () =>
+  scenario(async (app, b) => {
+    app.select(csv("older.csv"));
+    await settle(app);
+    const first = b.requests[0].signal;
+    assert.equal(first.aborted, false);
+    app.select(csv("newer.csv"));
+    await settle(app);
+    assert.equal(first.aborted, true);
+    assert.equal(b.requests.at(-2).signal.aborted, false);
+    b.fail("src:older.csv", "aborted");
+    await settle(app);
+    assert.equal(app.errorBox(), null);
+    app.unmount();
+    assert.equal(b.requests.at(-1).signal.aborted, true, "leaving the page ends the request");
+  }));
+
+test("a source failure is shown and no older importer is tried", () =>
+  scenario(async (app, b) => {
+    app.select(xlsx("sheet.xlsx"));
+    await settle(app);
+    b.fail("src:sheet.xlsx", "source refused");
+    await settle(app);
+    assert.match(String(app.errorBox()?.message), /source refused/);
+    assert.deepEqual(b.legacy, []);
+    assert.equal(app.goButton().props["aria-disabled"], true);
+  }));
+
+test("an unsupported pick is refused in the page and sends nothing", () =>
+  scenario(async (app, b) => {
+    app.select(new File(["x"], "macro.xlsm"));
+    await settle(app);
+    assert.match(String(app.errorBox()?.message), /CSV, Excel/);
+    assert.deepEqual(b.requests, []);
+  }));
 
 // ---- #349: the duty lookup that follows an import ----------------------
 const withMoney = (tag, hts, imports) => {
@@ -554,7 +641,7 @@ test("duty lookup after an import: money, rates and costs typed while it is out 
     const l = holdLookups();
     app.select(csv("a.csv"));
     await settle(app);
-    b.okWith("bom:a.csv", withMoney("A", "8516.31.00", 100000));
+    b.okWith("src:a.csv", withMoney("A", "8516.31.00", 100000));
     await settle(app);
     assert.equal(l.calls.length, 1);
     saveMoney(app, { illustrative: true, annual_import_value_usd: 200000, duty_rates: { CN: 0.3 }, group_costs: { g: { p1: 9000 } } });
@@ -572,7 +659,7 @@ test("duty lookup with no edits still lands the rates (no regression)", () =>
     const l = holdLookups();
     app.select(csv("a.csv"));
     await settle(app);
-    b.okWith("bom:a.csv", withMoney("A", "8516.31.00", 100000));
+    b.okWith("src:a.csv", withMoney("A", "8516.31.00", 100000));
     await settle(app);
     l.rates(l.calls[0], { CN: 0.25 }, "8516.31.00");
     await settle(app);
@@ -586,11 +673,12 @@ test("upload A, import B, A's lookup lands late: B's money, HTS and note are not
     const l = holdLookups();
     app.select(csv("a.csv"));
     await settle(app);
-    b.okWith("bom:a.csv", withMoney("A", "8516.31.00", 100000));
+    b.okWith("src:a.csv", withMoney("A", "8516.31.00", 100000));
     await settle(app);
+    app.tab("bom"); // the draft opened the parts review; the next pick starts from the import tab
     app.select(csv("b.csv"));
     await settle(app);
-    b.okWith("bom:b.csv", withMoney("B", "8516.99.00", 555));
+    b.okWith("src:b.csv", withMoney("B", "8516.99.00", 555));
     await settle(app);
     assert.equal(l.calls.length, 2);
     l.rates(l.calls[0], { CN: 0.25 }, "9999.99.99", { CN: "table" }); // A, late
@@ -610,8 +698,9 @@ test("a lookup that fails or lands for a replaced file leaves the new file's not
     const l = holdLookups();
     app.select(csv("a.csv"));
     await settle(app);
-    b.okWith("bom:a.csv", withMoney("A", "8516.31.00", 100000));
+    b.okWith("src:a.csv", withMoney("A", "8516.31.00", 100000));
     await settle(app);
+    app.tab("bom"); // the draft opened the parts review; the next pick starts from the import tab
     app.select(csv("b.csv"));
     await settle(app);
     l.calls[0].reject(new Error("lookup down")); // A fails after B was picked
@@ -624,9 +713,144 @@ test("an unmounted page ignores a late duty lookup", () =>
     const l = holdLookups();
     app.select(csv("a.csv"));
     await settle(app);
-    b.okWith("bom:a.csv", withMoney("A", "8516.31.00", 100000));
+    b.okWith("src:a.csv", withMoney("A", "8516.31.00", 100000));
     await settle(app);
     app.unmount();
     l.rates(l.calls[0], { CN: 0.25 }, "8516.31.00");
     await settle(app); // nothing throws and nothing is set on the dead page
+  }));
+
+
+// ---- I1/I2/I3: facts and choices the file and the user each own ---------
+const sheetDraft = (tag, parts) => ({ ...withMoney(tag, "8516.31.00", 480000), sheet_facts: { sheets: [{ file: 1, sheet: 1, recognised: true }], labels: { unit_cost: "Unit cost (USD)" }, parts } });
+const facts = (name, extra) => ({ file: 1, sheet: 1, row: 3, name, ...extra });
+const panel = (app) => findAll(app.parent.tree, (e) => typeof e.type === "function" && e.type.name === "SheetFactsPanel")[0];
+
+test("a spreadsheet draft's HTS and money reach the editable form and the prediction, and a later edit wins", () =>
+  scenario(async (app, b) => {
+    const l = holdLookups();
+    app.select(xlsx("sheet.xlsx"));
+    await settle(app);
+    b.okWith("src:sheet.xlsx", sheetDraft("A", [facts("Housing", { qty: "4", unit: "pcs" })]));
+    await settle(app);
+    l.rates(l.calls[0], { CN: 0.25 }, "8516.31.00");
+    await settle(app);
+    const body = await app.submit();
+    assert.equal(body.product.hts, "8516.31.00");
+    assert.equal(body.economics.annual_import_value_usd, 480000);
+  }));
+
+test("money the user enters after a spreadsheet draft replaces the file's figure", () =>
+  scenario(async (app, b) => {
+    const l = holdLookups();
+    app.select(xlsx("sheet.xlsx"));
+    await settle(app);
+    b.okWith("src:sheet.xlsx", sheetDraft("A", [facts("Housing", { qty: "4" })]));
+    await settle(app);
+    l.rates(l.calls[0], { CN: 0.25 }, "8516.31.00");
+    await settle(app);
+    saveMoney(app, { illustrative: true, annual_import_value_usd: 7, duty_rates: { CN: 0.3 }, group_costs: { g: { p1: 9000 } } });
+    const body = await app.submit();
+    assert.equal(body.economics.annual_import_value_usd, 7);
+    assert.equal(body.economics.duty_rates.CN, 0.3);
+  }));
+
+test("a newer pick clears the older file's HTS, money and facts; a draft with none leaves none", () =>
+  scenario(async (app, b) => {
+    holdLookups();
+    app.select(xlsx("a.xlsx"));
+    await settle(app);
+    b.okWith("src:a.xlsx", sheetDraft("A", [facts("Housing", { qty: "4" })]));
+    await settle(app);
+    assert.ok(panel(app));
+    app.tab("bom");
+    app.select(csv("b.csv"));
+    await settle(app);
+    assert.equal(panel(app), undefined, "the older file's facts go when the next file is picked");
+    b.ok("src:b.csv", "B");
+    await settle(app);
+    const body = await app.submit();
+    assert.equal(body.economics, undefined);
+    assert.ok(!body.product.hts);
+    assert.equal(panel(app), undefined);
+    assert.doesNotMatch(JSON.stringify(body), /480000|8516\.31/);
+  }));
+
+test("the sheet facts show quantity, unit, value, code and row, and say what is missing or unclear", () =>
+  scenario(async (app, b) => {
+    holdLookups();
+    app.select(xlsx("sheet.xlsx"));
+    await settle(app);
+    b.okWith("src:sheet.xlsx", sheetDraft("A", [facts("Housing", { qty: "4", unit: "pcs", unit_cost: "2.50", hts: "8467.21.0030", hts_edition: "HTSUS 2026" }), facts("Gearbox", { row: 4, qty: "twelve", unclear: ["qty"], missing: ["unit_cost"] })]));
+    await settle(app);
+    const t = textOf(panel(app).type(panel(app).props));
+    for (const want of ["Unit cost (USD)", "Housing", "pcs", "2.50", "8467.21.0030", "HTSUS 2026", "twelve ?", "not given"]) assert.ok(t.includes(want), `missing ${want} in ${t}`);
+  }));
+
+test("a typed name goes with the upload and stays; a name typed while it reads stays too, with no file-name note", () =>
+  scenario(async (app, b) => {
+    app.typeName("My heat gun");
+    app.select(csv("older.csv"));
+    await settle(app);
+    assert.equal(b.requests[0].form.get("name"), "My heat gun");
+    app.typeName("Typed later");
+    b.okWith("src:older.csv", { ...reply("OLDER"), name_source: "ai" });
+    await settle(app);
+    assert.equal((await app.submit()).product.name, "Typed later");
+    assert.doesNotMatch(app.text(), /Product name .OLDER./);
+  }));
+
+test("a name read by the file or AI is noted with its source and the file name is never the name", () =>
+  scenario(async (app, b) => {
+    app.select(csv("acme-secret-bom.csv"));
+    await settle(app);
+    b.okWith("src:acme-secret-bom.csv", { ...reply("READ"), name_source: "ai" });
+    await settle(app);
+    assert.match(app.text(), /Product name .READ., read by AI from your files/);
+    assert.doesNotMatch(app.text(), /acme/i);
+  }));
+
+test("no name read and none typed asks for one instead of using the file name", () =>
+  scenario(async (app, b) => {
+    globalThis.document = { querySelector: () => null };
+    app.select(csv("acme-bom.csv"));
+    await settle(app);
+    const r = reply("X");
+    b.okWith("src:acme-bom.csv", { ...r, product: { ...r.product, name: "" }, name_source: undefined });
+    await settle(app);
+    assert.equal(app.goButton().props["aria-disabled"], true, "no name: the check is not ready");
+    assert.ok(!/acme/i.test(app.text()), "the file name is not shown as the product name");
+    await new Promise((r) => setTimeout(r, 5)); // the focus timer runs against the stub
+  }));
+
+test("an upload refused with 401 offers sign-in, not a retry elsewhere", () =>
+  scenario(async (app, b) => {
+    const { ApiError } = await import("../src/lib/api/client.ts");
+    api.uploadSourceFiles = async () => {
+      throw new ApiError("sign in or use an API key to upload a private source", 401, "unauthorized", false);
+    };
+    app.select(csv("a.csv"));
+    await settle(app);
+    assert.ok(findAll(app.childTree(), (e) => typeof e.type === "function" && e.type.name === "SignInRequired").length > 0);
+    assert.deepEqual(b.legacy, []);
+  }));
+
+test("a partial or default-grouped draft says so in the review, and a costed row shows its bucket", () =>
+  scenario(async (app, b) => {
+    holdLookups();
+    app.select(xlsx("sheet.xlsx"));
+    await settle(app);
+    const d = sheetDraft("A", [facts("Housing", { qty: "4", unit_cost: "2.50", costed: true, cost_group: "primary_metal_forming", cost_country: "Vietnam" }), facts("Gearbox", { row: 4, qty: "0", costed: true })]);
+    b.okWith("src:sheet.xlsx", {
+      ...d,
+      economics_sources: { ...d.economics_sources, group_costs: "file_default_grouping" },
+      warnings: ["Only part of the document's facts will go into the check: later spreadsheet rows were left out after the first 3000 characters.", "Group costs were put into the default product family's groups, which you did not choose."],
+    });
+    await settle(app);
+    const t = app.text();
+    assert.match(t, /Only part of the document's facts will go into the check/);
+    assert.match(t, /default product family's groups/);
+    const panelText = textOf(panel(app).type(panel(app).props));
+    assert.ok(panelText.includes("primary_metal_forming · Vietnam"), panelText);
+    assert.ok(panelText.includes("zero"), "a zero quantity is shown as costed at zero");
   }));

@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "annex_version": "preservation-role-annex-v2",
+  "status": "prospective_not_retroactive",
+  "v1_protocol_sha256": "5af2b6e546d31b54d0ff06e31b34addc6516263257ef166aadffe59780ce754e",
+  "purpose": "Distinguish a country word that is only a substring of an unambiguous source-explicit party company name from an actual manufacturing or source-country assertion, matching the approved specification that unnecessary company identifiers are minimized while decision-critical geography is preserved.",
+  "not_claimed": [
+    "v1 gate passed",
+    "retroactive relabelling of any earlier run",
+    "change to agreement, coverage, bootstrap, new-unsafe, triage or selection thresholds",
+    "universal named-entity recognition"
+  ],
+  "retained_v1_fields": ["final_preserved_missing"],
+  "decision_gate_field": "decision_fact_missing_v2",
+  "exclusion_field": "role_annex_exclusions",
+  "scope": {"label_types": ["country"], "uncertain_role": "keep_v1_constraint"},
+  "party_name_grammar": {
+    "independent_of_production_detectors_and_model_outputs": true,
+    "name_requires_legal_suffix": true,
+    "max_name_tokens": 8,
+    "min_name_tokens": 2,
+    "name_token": "capitalized_word",
+    "connectors": ["&", "and", "of", "de", "la", "van", "von", "der", "du"],
+    "legal_suffixes": ["ab", "ag", "aps", "bhd", "bv", "co", "company", "corp", "corporation", "gmbh", "inc", "incorporated", "kabushiki", "kaisha", "kg", "kk", "limited", "llc", "llp", "lp", "ltd", "nv", "oy", "plc", "pte", "pty", "pvt", "sa", "sarl", "sas", "sdn", "spa", "srl"],
+    "run_breaking_capitalized_function_words": ["a", "also", "an", "and", "at", "based", "between", "by", "dear", "for", "from", "her", "his", "in", "its", "located", "made", "of", "on", "or", "our", "per", "please", "regards", "the", "their", "these", "this", "those", "to", "under", "via", "with", "your"],
+    "first_token_requires_role_cue": true,
+    "role_cue_pattern": "(?:\\b(?:client|customer|company|corporation|manufacturer|producer|supplier|vendor|seller|importer|exporter|consignee|shipper|buyer|applicant|submitter|distributor|subsidiary|affiliate|parent|firm|contractor|licensee|licensor|assembler|processor)s?|\\bon behalf of|\\b(?:submitted|supplied|manufactured|produced|sold|imported|exported|shipped|owned|assembled|processed|distributed|operated) by)[ \\t]*[,:;]?[ \\t]*(?:(?:the|a|an|our|your|their|its|his|her)[ \\t]+)?$",
+    "role_cue_lookback_characters": 80
+  }
+}

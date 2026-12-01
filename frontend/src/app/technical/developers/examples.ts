@@ -8,28 +8,26 @@ type PlanResponse = components["schemas"]["PlanResponse"];
 export const mcpEndpoint = "https://undelabs.dev/mcp";
 export const keyHeader = "X-API-Key: op_...";
 const caseId = "case_0123456789ab";
-const accessKey = "mcp_example_not_a_real_key";
+const sourceId = "src_0123456789abcdef0123456789abcdef01234567";
 const rulingId = "N328954";
 const facts = "A heat gun is assembled in Thailand from a motor and control board made in China.";
 const disclaimer = "Not a ruling. Confirm with a licensed customs broker or a CBP binding ruling.";
 
 export const keyPlaceholder = "op_...";
 
-// One entry per MCP client tab. `code` uses an API key; `anonymous` is the
-// same setup without one. Both follow docs/MCP.md word for word.
+// One entry per MCP client tab. Every setup sends an API key and follows
+// docs/MCP.md.
 export const setupExamples = {
   gemini: {
     label: "Gemini CLI",
     where: "Terminal",
     code: `gemini mcp add --transport http --header "Authorization: Bearer ${keyPlaceholder}" unde ${mcpEndpoint}`,
-    anonymous: `gemini mcp add --transport http unde ${mcpEndpoint}`,
     note: "Gemini CLI turns MCP servers off in folders it does not trust. Trust the folder first.",
   },
   claudeCode: {
     label: "Claude Code",
     where: "Terminal",
     code: `claude mcp add --transport http unde ${mcpEndpoint} --header "Authorization: Bearer ${keyPlaceholder}"`,
-    anonymous: `claude mcp add --transport http unde ${mcpEndpoint}`,
     note: "Check it with claude mcp get unde, or /mcp inside Claude Code.",
   },
   claude: {
@@ -44,8 +42,7 @@ export const setupExamples = {
         },
       },
     }, null, 2),
-    anonymous: JSON.stringify({ mcpServers: { unde: { command: "npx", args: ["-y", "@undelabs/mcp"] } } }, null, 2),
-    note: "This runs our small relay with npx. You can also add the address as a custom connector in Claude’s settings.",
+    note: "This runs our small relay with npx. It sends your API key for you.",
   },
   adk: {
     label: "Google ADK",
@@ -64,8 +61,7 @@ root_agent = LlmAgent(
         sse_read_timeout=900,
     ))],
 )`,
-    anonymous: "",
-    note: "Python, for Google’s Agent Development Kit (ADK). Install it with pip install google-adk mcp. Leave out headers to use it without a key.",
+    note: "Python, for Google’s Agent Development Kit (ADK). Install it with pip install google-adk mcp.",
   },
 } as const;
 
@@ -108,22 +104,22 @@ type Example = {
 export const toolExamples: Record<ToolName, Example> = {
   predict_origin: {
     input: caseRequest,
-    output: { ...casePreview, case_access_key: accessKey },
-    note: "Without an API key, pass the returned case_access_key on later calls. Keep it private.",
+    output: casePreview,
+    note: "Use a workspace API key. Upload originals in the application and pass only source_id; no original-data credential is returned.",
   },
   extract_product: { input: { facts }, output: { product, warnings: [] } },
   extract_product_from_media: {
-    input: { files: [{ data: "iVBORw0KGgo=", mime_type: "image/png" }] },
-    output: { product, warnings: [] },
-    note: "Replace the sample data with the complete base64 of your file.",
+    input: { source_id: sourceId },
+    output: { product, warnings: [], source_id: sourceId },
+    note: "Upload directly at /cases/new in the same workspace. Copy its source ID; never paste original files into AI chat.",
   },
   plan_production_moves: {
-    input: { case_id: caseId, case_access_key: accessKey, target_country: "Thailand" },
+    input: { case_id: caseId, target_country: "Thailand" },
     output: planPreview,
     note: "Use a U.S. case with structured parts and a product family.",
   },
   compare_target_countries: {
-    input: { case_id: caseId, case_access_key: accessKey, targets: ["Thailand", "Vietnam"] },
+    input: { case_id: caseId, targets: ["Thailand", "Vietnam"] },
     output: { targets: [{ target: "Thailand", rank: 1 }, { target: "Vietnam", rank: 2 }], disclaimer },
   },
   search_rulings: {
@@ -135,21 +131,17 @@ export const toolExamples: Record<ToolName, Example> = {
     input: { hts: "8516.79.0000", country: "Thailand" },
     output: { hts: "8516.79.0000", rates: [{ origin: "Thailand", unverified: true }] },
   },
-  get_case: { input: { case_id: caseId, case_access_key: accessKey }, output: casePreview },
+  get_case: { input: { case_id: caseId }, output: casePreview },
   list_cases: {
-    input: { case_access_key: accessKey },
+    input: {},
     output: { cases: [{ id: caseId, display_name: "Heat gun", predicted_origin: "China", step: "origin" }] },
   },
   export_ruling_request_draft: {
-    input: { case_id: caseId, case_access_key: accessKey, format: "markdown" },
+    input: { case_id: caseId, format: "markdown" },
     output: { format: "markdown", content: "Draft request for a country-of-origin ruling.", disclaimer },
   },
-  create_broker_review_link: {
-    input: { case_id: caseId, case_access_key: accessKey, expires_in_days: 7 },
-    output: { review_path: "/review#sample-token", review: { status: "pending" } },
-  },
   get_broker_review_status: {
-    input: { case_id: caseId, case_access_key: accessKey },
+    input: { case_id: caseId },
     output: { reviews: [{ status: "pending", decisions: [] }] },
   },
   suggest_part_hts: {
@@ -259,9 +251,8 @@ export const fieldInfo: Record<string, string> = {
   date: "Only decisions from before this date are used. YYYY-MM-DD. Default: today.",
   jurisdiction: "The market the goods enter. Default: us.",
   product: "A parts list: the product name and each part with where it is made.",
-  files: "Photos or scanned PDFs, as base64 with their type. Up to about 8 MB in total.",
+  source_id: "The source ID you copied after uploading the file in the application. It expires after 30 minutes.",
   case_id: "The case ID you got back from predict_origin.",
-  case_access_key: "Only without an API key: the key predict_origin gave you for this case. Keep it private.",
   target_country: "The country you want the likely origin to become.",
   target: "The country you want the likely origin to become.",
   targets: "2 to 4 countries to compare.",
@@ -275,7 +266,6 @@ export const fieldInfo: Record<string, string> = {
   country: "The country the goods come from.",
   produced_in: "The country where the good is made.",
   format: "The draft’s format, for example markdown.",
-  expires_in_days: "How many days the link works.",
   good_hts: "The finished good’s tariff code.",
   good_hs: "The finished good’s tariff code.",
   materials: "The parts, each with its tariff code and where it comes from.",
@@ -290,13 +280,14 @@ export const fieldInfo: Record<string, string> = {
 };
 
 // The route's request, built from the MCP tool's example. IDs move into the
-// path; the anonymous case access key is an MCP detail and is left out.
+// path.
 export function restExample(e: Endpoint) {
   const example = e.tool ? toolExamples[e.tool] : undefined;
-  const { case_id: _id, case_access_key: _key, ...rest } = (e.body ?? example?.input ?? {}) as Record<string, unknown>;
+  const { case_id: _id, source_id: sourceRef, ...rest } = (e.body ?? example?.input ?? {}) as Record<string, unknown>;
   void _id;
-  void _key;
-  const path = e.path.replace("{id}", e.path.startsWith("/v1/rulings") ? "N328954" : "$CASE_ID");
+  const path = e.path
+    .replace("{id}", e.path.startsWith("/v1/rulings") ? "N328954" : "$CASE_ID")
+    .replace("{source}", encodeURIComponent(String(sourceRef ?? "")));
   const lines = [`curl -X ${e.method} "${apiBase}${path}${e.method === "GET" && Object.keys(rest).length ? "?" + new URLSearchParams(Object.entries(rest).map(([k, v]) => [k, String(v)])).toString() : ""}"`];
   if (e.needsKey !== false) lines.push(`  -H "${keyHeader}"`);
   const body = e.method === "POST" || e.method === "PUT" ? rest : undefined;
@@ -306,8 +297,7 @@ export function restExample(e: Endpoint) {
   return {
     command: lines.join(" \\\n"),
     body,
-    // MCP-only fields (the anonymous case access key) are not in REST answers.
-    output: example?.output && Object.fromEntries(Object.entries(example.output).filter(([k]) => k !== "case_access_key")),
+    output: example?.output,
     status: e.status ?? (e.method === "DELETE" ? "204" : "200"),
   };
 }

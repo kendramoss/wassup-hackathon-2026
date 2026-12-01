@@ -38,7 +38,7 @@ info:
     buckets). Cheap routes with no model call (case reads, rename, delete, economics,
     export, demos, rulings, duty rates, RCEP check, USMCA origin-rule check, Canada marking check, eval summary, workspaces) 120 a minute; light model
     routes (predict, answers, ask, extract, extract-media, import, money-prefill, hts-suggest,
-    parts-hts-suggest, cost-estimate, family-check, scenarios, watch, bom-version) 20 a minute,
+    parts-hts-suggest, cost-estimate, family-check, scenarios, watch, bom-version, source-extract) 20 a minute. Source upload/preparation has the same per-client rate without a model call;
     and plan estimate and the audit reads take from the same bucket without a model call; heavy
     ones (plan, compare-targets) 4 a minute, and a batch triage takes the whole heavy bucket;
     plus a global cap. A client may
@@ -91,6 +91,114 @@ servers:
   - url: http://localhost:8080
     description: Local (`make run`)
 paths:
+  /v1/sources:
+    post:
+      operationId: uploadPrivateSource
+      summary: Prepare an authenticated upload and return an opaque source reference
+      description: Originals stay in the application. Local preparation and automatic minimization precede model processing. No model is called by this endpoint. A workspace API key can use a source uploaded in the same workspace; an opaque ID alone grants no access. References expire after 30 minutes. A multipart upload takes one to four files, 8 MB together, recognised by their bytes and never by their names, as PNG, JPEG, WebP, PDF (10 pages in all, with sheets), CSV or a plain .xlsx workbook (a spreadsheet at most 5 MB). Only visible cells are read, as shown values; hidden sheets, rows and columns, formulas, comments, properties, links and macros are not, and macro-enabled workbooks are refused. The legacy extract-media route still takes only images and PDFs.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                facts: { type: string, maxLength: 12000 }
+                product: { $ref: "#/components/schemas/Product" }
+                family: { type: string }
+                name: { type: string }
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: array, maxItems: 4, items: { type: string, format: binary } }
+                name: { type: string }
+                family: { type: string, description: "A family the user chose: binding, an unknown one is refused" }
+                family_hint: { type: string, description: "A default to group the draft's rows by when no family is given and the file names none; never reported as given, an unknown one is ignored" }
+      responses:
+        "201":
+          description: Opaque authenticated reference, not an original-file capability
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UploadedSource" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /v1/sources/{source}/extract:
+    post:
+      operationId: extractUploadedSource
+      summary: Draft a product from an authenticated prepared source
+      parameters:
+        - { in: path, name: source, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200":
+          description: Sanitized draft and its source reference. A given family (form field, or the sheet's own family column) selects the template the rows are grouped by; an unknown family is refused at upload. Spreadsheet facts are read by code from labelled columns only.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [product, components, operations, warnings]
+                properties:
+                  source_id: { type: string }
+                  expires_at: { type: string, format: date-time }
+                  product: { $ref: "#/components/schemas/Product" }
+                  plants: { type: array, items: { type: object, properties: { id: { type: string }, name: { type: string }, country: { type: string }, capabilities: { type: array, items: { type: string } }, name_guessed: { type: boolean } } } }
+                  components: { type: array, items: { $ref: "#/components/schemas/DraftRow" } }
+                  operations: { type: array, items: { $ref: "#/components/schemas/DraftRow" } }
+                  warnings: { type: array, items: { type: string } }
+                  questions: { type: array, items: { type: object, properties: { plant_id: { type: string }, ask: { type: string }, options: { type: array, items: { type: string } } } } }
+                  paragraphs: { type: integer }
+                  files: { type: array, items: { $ref: "#/components/schemas/MediaFile" } }
+                  unreadable: { type: array, items: { type: object, properties: { file: { type: integer }, page: { type: integer }, what: { type: string } } } }
+                  simulated: { type: boolean }
+                  trace: { type: object }
+                  family: { type: string, description: "The template the draft was grouped by, when there is one" }
+                  family_source: { type: string, enum: [given, file, default], description: "given: the user's choice; file: the sheet's family column; default: a non-binding hint the rows were grouped by" }
+                  name_source: { type: string, enum: [file, ai], description: "Absent when the user's own name was kept" }
+                  source_facts_cut: { type: array, items: { type: string }, description: "What did not fit in source_facts; absent when complete" }
+                  source_facts: { type: string, description: "The document's own facts (quantity, unit, unit cost, tariff code and edition as written, what is empty or unclear, and a PDF or photo's local reading). A prediction carries them only when the server finds the product unchanged from this draft; a client cannot supply them." }
+                  economics: { description: "Only when the file states an annual import value (annual units times unit price)", allOf: [{ $ref: "#/components/schemas/Economics" }] }
+                  economics_sources: { type: object, additionalProperties: { type: string, enum: [file, file_default_grouping] }, description: "Which fields came from the file: hts, annual_import_value_usd, group_costs (file_default_grouping when the groups are the default family's, which nobody chose)" }
+                  sheet_facts:
+                    type: object
+                    description: "Labelled spreadsheet columns as written: never inferred from unlabelled numbers. Reference only; the prediction reads parts, countries, operations, HTS and economics."
+                    properties:
+                      sheets: { type: array, items: { type: object, properties: { file: { type: integer }, sheet: { type: integer }, recognised: { type: boolean } } } }
+                      parts:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            file: { type: integer }
+                            sheet: { type: integer }
+                            row: { type: integer, description: "Original sheet row" }
+                            name: { type: string }
+                            qty: { type: string }
+                            unit: { type: string }
+                            unit_cost: { type: string }
+                            hts: { type: string }
+                            hts_edition: { type: string }
+                            missing: { type: array, items: { type: string }, description: "Labelled columns whose cell is empty" }
+                            unclear: { type: array, items: { type: string }, description: "Cells that are not a plain number or code" }
+                            costed: { type: boolean, description: "Its cost is in a group cost (a zero quantity is costed at zero)" }
+                            cost_group: { type: string, description: "The draft's group its cost went to" }
+                            cost_country: { type: string, description: "The country of the plant its cost went to" }
+                      cost_unclear: { type: array, items: { type: object, properties: { file: { type: integer }, sheet: { type: integer }, row: { type: integer }, reason: { type: string } } }, description: "Parts with a unit cost that is not in a group cost, with the reason" }
+                      labels: { type: object, additionalProperties: { type: string } }
+                      hts: { type: string }
+                      truncated: { type: boolean }
+        "403": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
   /health:
     get:
       operationId: getHealth
@@ -1418,6 +1526,8 @@ paths:
                 type: object
                 required: [product, family, warnings]
                 properties:
+                  source_id: { type: string, description: Authenticated draft reference for the next prediction }
+                  expires_at: { type: string, format: date-time }
                   product: { $ref: "#/components/schemas/Product" }
                   family: { type: string }
                   warnings: { type: array, items: { type: string } }
@@ -1696,6 +1806,8 @@ paths:
               schema:
                 type: object
                 properties:
+                  source_id: { type: string, description: Authenticated prepared draft reference for the next prediction }
+                  expires_at: { type: string, format: date-time }
                   product: { $ref: "#/components/schemas/Product" }
                   plants: { type: array, items: { type: object, properties: { id: { type: string }, name: { type: string }, country: { type: string }, capabilities: { type: array, items: { type: string } }, name_guessed: { type: boolean } } } }
                   components: { type: array, items: { $ref: "#/components/schemas/DraftRow" } }
@@ -1712,10 +1824,10 @@ paths:
       operationId: extractProductFromMedia
       summary: Draft an editable structured product from images or scanned PDFs (nothing is saved, nothing is predicted)
       description: |
-        "Import from an image or scanned document". Upload a photo or screenshot of a bill of materials, a scanned BOM or spec-sheet PDF, or a product photo with its spec sheet. The engine model (Gemini, multimodal; ENGINE_MODEL) reads the files once and returns the same draft as POST /v1/products/extract, with rows citing the file and page they were read from instead of a paragraph. Parts printed without a country are listed in one warning, never guessed. Rows the model was not sure it read are marked `unclear`; places it could not read are listed in `unreadable` and in `warnings`.
+        Upload a printed bill of materials or spec sheet directly in the application. Local rendering and English OCR prepare visible text and layout; automatic privacy minimization runs before the configured engine model receives that text. Original image/PDF bytes, hidden layers and file metadata are never model inputs. The response is the same draft as POST /v1/products/extract, with file/page references. OCR can misread confidently; the tested scope is limited. Parts printed without a country are listed in one warning, never guessed. Rows the model was not sure it read are marked `unclear`; places it could not read are listed in `unreadable` and in `warnings`.
         The draft is for review: show it to a person, let them edit it, then send the product to POST /v1/cases/predict. Never predict from it unreviewed.
         A separate endpoint from /v1/products/extract (JSON text) so each has one content type, one size limit and one schema.
-        Limits: 1 to 4 files, 8 MB together; images up to 12,000 pixels a side and 40 megapixels; PDFs up to 10 pages together; encrypted PDFs are refused. The type is sniffed from the bytes (the file name and declared Content-Type are ignored). Files are read into memory, sent to the model and dropped: they are not stored, cached or logged, and the response describes them by type, size and pages only.
+        Limits: 1 to 4 files, 8 MB together; images up to 12,000 pixels a side and 40 megapixels; PDFs up to 10 pages together; encrypted PDFs are refused. The type is sniffed from the bytes (the file name and declared Content-Type are ignored). Original bytes are prepared locally and discarded. A short-lived sealed prepared-source reference and encrypted token maps support the next step; case maps follow case retention. The response describes files by type, size and pages only.
         With LLM_PROVIDER=fake the answer is a fixed example with `simulated: true` and a first warning saying so. Rate-limited as light. Through the web proxy the body limit is 9 MB.
       requestBody:
         required: true
@@ -1742,6 +1854,8 @@ paths:
                 type: object
                 required: [product, components, operations, warnings, source, files, unreadable]
                 properties:
+                  source_id: { type: string, description: Authenticated prepared draft reference for the next prediction }
+                  expires_at: { type: string, format: date-time }
                   product: { $ref: "#/components/schemas/Product" }
                   plants: { type: array, items: { type: object, properties: { id: { type: string }, name: { type: string }, country: { type: string }, capabilities: { type: array, items: { type: string } }, name_guessed: { type: boolean } } } }
                   components: { type: array, items: { $ref: "#/components/schemas/DraftRow" } }
@@ -2885,6 +2999,8 @@ paths:
                 type: object
                 properties:
                   id: { type: string }
+                  source_id: { type: string, description: Short-lived authorized prepared demo reference }
+                  expires_at: { type: string, format: date-time }
                   order: { type: integer }
                   title: { type: string }
                   description: { type: string }
@@ -4969,7 +5085,7 @@ components:
       properties:
         code:
           type: string
-          enum: [invalid_input, not_found, model_unavailable, model_bad_response, out_of_scope, internal, rate_limited, too_many_in_flight, client_budget_reached, auth_rate_limited, forbidden, budget_reached, unauthenticated, conflict, unauthorized, quota_exceeded, audit_unavailable, review_not_found, declaration_not_found, part_not_found, link_revoked, link_expired, workspace_budget_reached, sso_not_configured, sso_failed, sso_other_workspace, sso_unavailable, sso_unverified, sso_domain_taken, sso_limit, scim_unverified_domain]
+          enum: [invalid_input, not_found, model_unavailable, model_bad_response, out_of_scope, internal, rate_limited, too_many_in_flight, client_budget_reached, auth_rate_limited, forbidden, budget_reached, unauthenticated, conflict, unauthorized, quota_exceeded, audit_unavailable, review_not_found, declaration_not_found, part_not_found, link_revoked, link_expired, workspace_budget_reached, sso_not_configured, sso_failed, sso_other_workspace, sso_unavailable, sso_unverified, sso_domain_taken, sso_limit, scim_unverified_domain, privacy_unavailable, privacy_blocked]
         message: { type: string }
         details: {}
     WebhookEventType:
@@ -5835,11 +5951,18 @@ components:
         operations: { type: array, items: { $ref: "#/components/schemas/Operation" } }
         hts: { type: string, example: "8419.89.95", description: "Optional tariff subheading; fills duty rates from the sourced table (GET /v1/duty-rates, D52). Not part of the facts." }
         textile: { $ref: "#/components/schemas/TextileFacts" }
+    UploadedSource:
+      type: object
+      required: [source_id, expires_at]
+      properties:
+        source_id: { type: string, pattern: '^src_[a-f0-9]{40}$' }
+        expires_at: { type: string, format: date-time }
     PredictRequest:
       type: object
       description: Either `facts` (pasted text, max 12,000 characters) or a structured `product` is required. U.S. cases without facts need a planner family. Japan cases can give the agreement and finished-good tariff code in `japan`.
       required: [date]
       properties:
+        source_id: { type: string, pattern: '^src_[a-f0-9]{40}$', description: Authenticated upload or draft reference; carries prepared facts and token context automatically }
         date: { type: string, format: date, description: Case date; only rulings dated strictly before it are used }
         facts: { type: string, maxLength: 12000 }
         product: { $ref: "#/components/schemas/Product" }
@@ -5987,6 +6110,8 @@ components:
         - type: object
           properties:
             id: { type: string }
+            source_id: { type: string, description: Short-lived authorized clone reference, not a raw export capability }
+            expires_at: { type: string, format: date-time }
             date: { type: string, format: date }
             facts: { type: string, description: The facts the engine read (rendered from the product when one was given) }
             product: { $ref: "#/components/schemas/Product" }
@@ -6045,6 +6170,7 @@ components:
                       description: { type: string }
                       net_per_year: { type: number }
                       target: { type: string }
+            source_facts_status: { type: string, enum: [included, included_partial, omitted_product_edited, omitted_facts_replaced, omitted_bom_version, omitted_too_long, omitted_unavailable], description: "Whether the uploaded document's own facts (source_facts of its draft) went into the facts this prediction read: included (complete), included_partial (some did not fit, see source_facts_cut), or omitted because the product, the facts or the BOM changed. Absent when the case came from no such source." }
             facts_source: { type: string, enum: [parts_list, pasted], description: "What the case's own prediction read (D220): parts_list when its facts are the structured product rendered with the family template, as scenarios and plan moves are; pasted when they are text the user gave, such as CBP's own facts. The two can give different answers for the same setup. Absent without a product." }
             rule_check: { $ref: "#/components/schemas/RuleCheck" }
             textile_rule_check: { $ref: "#/components/schemas/TextileRuleCheck" }

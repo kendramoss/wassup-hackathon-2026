@@ -222,3 +222,7 @@ func (p PlantIDs) lookup(plant, country string) (string, bool) {
 	id, ok := p.byIdentity[PlantIdentity(name)]
 	return id, ok
 }
+
+// Amount is amount for other packages: a non-negative finite number written
+// with optional "$", "," and spaces, or false.
+func Amount(s string) (float64, bool) { return amount(s) }

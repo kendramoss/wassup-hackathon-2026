@@ -41,9 +41,9 @@ export function askBody(question: string, pinned: boolean, history: readonly Ask
 }
 
 // Which turns of a pinned demo this visitor asked. The demo's chat comes back
-// from the server (seeded) and from use-case's sessionStorage copy (seeded +
-// visitor turns), so the chat alone cannot tell them apart after a reload.
-// This marker lives in the same per-tab sessionStorage, per case, keyed by
+// from the server (seeded) and from this tab's memory (seeded + visitor turns).
+// Refresh discards the private overlay and ownership marks together.
+// The marker stays only in memory, per case, keyed by
 // the turn's timestamp and the start of its question, and holds at most the
 // last ASK_HISTORY_MAX keys (older ones can never be sent). Never sent to the
 // server; the request carries only question and answer.
@@ -51,13 +51,17 @@ type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 const ownKey = (caseId: string) => `op:ask-own:${caseId}`;
 export const turnMark = (t: Shown & { at?: string }) => `${t.at ?? ""}|${(t.question ?? "").trim().slice(0, 80)}`;
 
-const defaultStore = (): Store | null => {
-  try {
-    return typeof sessionStorage === "undefined" ? null : sessionStorage;
-  } catch {
-    return null;
-  }
+const transientMarks = new Map<string, string>();
+export const transientAskStore: Store = {
+  getItem: (key) => transientMarks.get(key) ?? null,
+  setItem: (key, value) => {
+    transientMarks.delete(key);
+    transientMarks.set(key, value);
+    while (transientMarks.size > 32) transientMarks.delete(transientMarks.keys().next().value!);
+  },
+  removeItem: (key) => { transientMarks.delete(key); },
 };
+const defaultStore = (): Store => transientAskStore;
 
 export function ownedMarks(caseId: string, store: Store | null = defaultStore()): string[] {
   try {

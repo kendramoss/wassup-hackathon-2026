@@ -1,6 +1,7 @@
 package adcvd
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/blob"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/llm"
 )
 
@@ -285,5 +287,116 @@ func TestScopeFirstScreenPromptIsTheEvaluationsOwn(t *testing.T) {
 	}
 	if n != 40 {
 		t.Errorf("%d golden rows, want 40", n)
+	}
+}
+
+type mapMemo struct{ m map[string]any }
+
+func (c *mapMemo) Get(_ context.Context, k string) (any, bool) { v, ok := c.m[k]; return v, ok }
+func (c *mapMemo) Put(_ context.Context, k string, v any)      { c.m[k] = v }
+
+// The cache-only check never asks the model, answers a part only from a
+// scope-aware memo, and never from the process-wide maps.
+func TestScopeFirstCacheOnlyAsksNoModelAndNeedsTheScopedMemo(t *testing.T) {
+	tb := refineTable()
+	in := Input{Parts: []Part{wheelPart()}}
+
+	m := newScripted(`{"possible":[1]}`, readIn, nil, nil)
+	plain, _ := NewScopeFirst(m, "gemini-4-argon")
+	tb.CheckScopeFirst(in, plain)
+	before := len(m.Calls())
+	if r := tb.CheckScopeFirstCachedCtx(context.Background(), in, plain).Parts[0]; r.Status != StatusNotChecked {
+		t.Fatalf("process-wide maps answered a cache-only check: %s", r.Status)
+	}
+	if len(m.Calls()) != before {
+		t.Fatal("the cache-only check asked the model")
+	}
+
+	m = newScripted(`{"possible":[1]}`, readIn, nil, nil)
+	scoped, _ := NewScopeFirst(m, "gemini-4-argon")
+	scoped.WithMemo(&mapMemo{m: map[string]any{}})
+	if r := tb.CheckScopeFirstCachedCtx(context.Background(), in, scoped).Parts[0]; r.Status != StatusNotChecked || len(m.Calls()) != 0 {
+		t.Fatalf("empty memo: %s after %d calls", r.Status, len(m.Calls()))
+	}
+	tb.CheckScopeFirst(in, scoped)
+	before = len(m.Calls())
+	if r := tb.CheckScopeFirstCachedCtx(context.Background(), in, scoped).Parts[0]; r.Status != StatusPossible {
+		t.Fatalf("memoized part = %s", r.Status)
+	}
+	if len(m.Calls()) != before {
+		t.Fatal("the cache-only check asked the model")
+	}
+}
+
+// A scoped store keeps a memoized answer across a restart: a fresh check with
+// an empty memo answers a cache-only check from the store with no model call.
+// An unscoped store never answers one.
+func TestScopeFirstScopedStoreAnswersCacheOnlyAfterRestart(t *testing.T) {
+	tb := refineTable()
+	in := Input{Parts: []Part{wheelPart()}}
+	for _, tc := range []struct {
+		name   string
+		scoped bool
+		want   string
+	}{
+		{"scoped", true, StatusPossible},
+		{"unscoped", false, StatusNotChecked},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			st := blob.Dir{Dir: t.TempDir()}
+			m := newScripted(`{"possible":[1]}`, readIn, nil, nil)
+			first, _ := NewScopeFirst(m, "gemini-4-argon")
+			if tc.scoped {
+				first.SetScopedStore(st)
+			} else {
+				first.SetStore(st)
+			}
+			first.WithMemo(&mapMemo{m: map[string]any{}})
+			if r := tb.CheckScopeFirst(in, first).Parts[0]; r.Status != StatusPossible {
+				t.Fatalf("first check = %s", r.Status)
+			}
+
+			m2 := newScripted(`{"possible":[1]}`, readIn, nil, nil)
+			second, _ := NewScopeFirst(m2, "gemini-4-argon")
+			if tc.scoped {
+				second.SetScopedStore(st)
+			} else {
+				second.SetStore(st)
+			}
+			memo := &mapMemo{m: map[string]any{}}
+			second.WithMemo(memo)
+			if r := tb.CheckScopeFirstCachedCtx(context.Background(), in, second).Parts[0]; r.Status != tc.want {
+				t.Fatalf("cache-only after restart = %s, want %s", r.Status, tc.want)
+			}
+			if len(m2.Calls()) != 0 {
+				t.Fatal("the cache-only check asked the model")
+			}
+			if tc.scoped && len(memo.m) == 0 {
+				t.Fatal("a stored answer was not put back in the memo")
+			}
+		})
+	}
+}
+
+// A store that errors (no operation, wrong purpose) is a miss.
+type failStore struct{}
+
+func (failStore) Get(context.Context, string) ([]byte, bool, error) {
+	return nil, false, errors.New("no operation")
+}
+func (failStore) Put(context.Context, string, []byte) error { return errors.New("no operation") }
+
+func TestScopeFirstScopedStoreErrorIsAMiss(t *testing.T) {
+	tb := refineTable()
+	in := Input{Parts: []Part{wheelPart()}}
+	m := newScripted(`{"possible":[1]}`, readIn, nil, nil)
+	sf, _ := NewScopeFirst(m, "gemini-4-argon")
+	sf.SetScopedStore(failStore{})
+	sf.WithMemo(&mapMemo{m: map[string]any{}})
+	if r := tb.CheckScopeFirstCachedCtx(context.Background(), in, sf).Parts[0]; r.Status != StatusNotChecked {
+		t.Fatalf("cache-only with a failing store = %s", r.Status)
+	}
+	if r := tb.CheckScopeFirst(in, sf).Parts[0]; r.Status != StatusPossible {
+		t.Fatalf("check with a failing store = %s", r.Status)
 	}
 }

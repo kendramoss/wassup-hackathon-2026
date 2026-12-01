@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/caseagent"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/domain"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/store"
 )
@@ -148,6 +149,14 @@ func (a *api) ask(w http.ResponseWriter, r *http.Request) {
 	// The same question on the same case and conversation is answered from
 	// memory: the preset questions are asked again and again (18 Oct).
 	key := askKey(c, hist, q)
+	if a.d.Privacy != nil {
+		scoped, ok := a.d.Privacy.FlightKey(r.Context(), key)
+		if !ok {
+			a.fail(w, r, confidential.ErrStale)
+			return
+		}
+		key = scoped
+	}
 	a.askMu.Lock()
 	ans, hit := a.askMemo[key]
 	a.askMu.Unlock()
@@ -157,6 +166,12 @@ func (a *api) ask(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			a.fail(w, r, err)
 			return
+		}
+		if a.d.Privacy != nil {
+			if _, ok := a.d.Privacy.FlightKey(r.Context(), key); !ok {
+				a.fail(w, r, confidential.ErrStale)
+				return
+			}
 		}
 		a.askMu.Lock()
 		if a.askMemo == nil {

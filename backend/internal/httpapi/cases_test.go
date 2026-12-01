@@ -216,6 +216,9 @@ func newHarnessWith(t *testing.T, regime string, adjust func(*Deps)) harness {
 		// The new #421 test exercises the direct-client path explicitly.
 		TrustedProxyCIDRs: testProxyCIDRs(t),
 	}
+	// Plan-flight sharing needs a scope function; the harness keys by the caller's
+	// own key (production scoping is rt.FlightKey, tested in package enforce).
+	d.FlightKey = func(_ context.Context, key string) (string, bool) { return key, true }
 	if adjust != nil {
 		adjust(&d)
 	}
