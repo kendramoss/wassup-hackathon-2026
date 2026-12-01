@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Main } from "../chrome";
+import { SectionStep } from "../section-step";
 import { MethodArchitecture, MethodExperiments, MethodSchemas } from "../method-architecture";
 import { Fold } from "../ui";
 import { blob } from "@/lib/method";
@@ -64,6 +65,7 @@ function MethodGuardrails() {
 export function MethodPage() {
   return (
     <Main className="mi">
+      <SectionStep selector=".mi-hero, .mi > .mi-section, .mi-folds" />
       <header id="model" className="mi-hero">
         <h1>Method</h1>
         {/* Canvas 10 (1 Dec): the caveats stay on screen under the title. */}
@@ -86,7 +88,7 @@ export function MethodPage() {
       <MethodDropped />
       <MethodGuardrails />
 
-      <div>
+      <div className="mi-folds">
         <Fold title={<>Inputs and outputs of each step<Tech /></>} meta="the exact fields">
           <MethodSchemas />
         </Fold>
