@@ -71,7 +71,7 @@ jobs:
           gcloud run deploy backend --source backend
           --project "$PROJECT" --region "$REGION" --quiet
           --service-account "agent-backend@$PROJECT.iam.gserviceaccount.com"
-          --set-env-vars "GOOGLE_CLOUD_PROJECT=$PROJECT,GOOGLE_CLOUD_LOCATION=global,LLM_PROVIDER=vertex,CASES_STORE=firestore,VERIFIER_CACHE_STORE=firestore,TEXTILE_ENGINE=on,TEXTILE_FAST_PATH=0.95,TEXTILE_PROMPT=v2,DAILY_SPEND_CAP_USD=25,CASE_OWNERSHIP=on,PHARMA_ENGINE=on,PHARMA_FAST_PATH=0.85,USMCA_ENGINE=on,USMCA_FAST_PATH=0.95,FALLBACK_ENGINE_MODEL=gemini-3.8-flash,CASE_AGENT_MODEL=gemini-3.8-flash,FALLBACK_ENGINE_LOCATION=global,ENGINE_ATTEMPTS=1,LLM_CALL_GAP=8s,LLM_COOL_DOWN=60s,LLM_MAX_IN_FLIGHT=4,VERIFIER_PANEL=on,NEAR_MISS_ADVICE=on,FOLLOW_ADVICE=on,DUTY_LIVE_MFN=on,STREAM_PREDICT=on,HTS_SUGGEST=on,EXPORT_CFR177=on,BOM_VERSIONS=on,TEAMS=on,TEAMS_AUDIENCE=88903435351-i8mugbokimlne3ns8rlsql93qrc7mths.apps.googleusercontent.com,API_KEYS=on,STRICT_AUTH=on,REQUIRE_BEARER=on,USMCA_RULES_EXT=on,ATIGA_CHECK=on,BROKER_WORKFLOW=on,ERP_IMPORT=on,USAGE_METERING=on,ADMIN_CONSOLE=on,RETENTION=on,AUDIT_EXPORT=on,STATUS_PAGE=on,TARIFF_WATCH=on,SUPPLIER_DECLARATIONS=on,ADCVD_CHECK=on,ADCVD_SCOPE_READER=on,ADCVD_READER_MODEL=gemini-4-argon,TEXTILE_RULES=on,CACHE_PURGE=on,WEBHOOKS=on"
+          --set-env-vars "GOOGLE_CLOUD_PROJECT=$PROJECT,GOOGLE_CLOUD_LOCATION=global,LLM_PROVIDER=vertex,CASES_STORE=firestore,VERIFIER_CACHE_STORE=firestore,TEXTILE_ENGINE=on,TEXTILE_FAST_PATH=0.95,TEXTILE_PROMPT=v2,DAILY_SPEND_CAP_USD=25,CASE_OWNERSHIP=on,PHARMA_ENGINE=on,PHARMA_FAST_PATH=0.85,USMCA_ENGINE=on,USMCA_FAST_PATH=0.95,FALLBACK_ENGINE_MODEL=gemini-3.8-flash,CASE_AGENT_MODEL=gemini-3.8-flash,FALLBACK_ENGINE_LOCATION=global,ENGINE_ATTEMPTS=1,LLM_CALL_GAP=8s,LLM_COOL_DOWN=60s,LLM_MAX_IN_FLIGHT=4,VERIFIER_PANEL=on,NEAR_MISS_ADVICE=on,FOLLOW_ADVICE=on,DUTY_LIVE_MFN=on,STREAM_PREDICT=on,HTS_SUGGEST=on,EXPORT_CFR177=on,BOM_VERSIONS=on,TEAMS=on,TEAMS_AUDIENCE=88903435351-i8mugbokimlne3ns8rlsql93qrc7mths.apps.googleusercontent.com,API_KEYS=on,STRICT_AUTH=on,REQUIRE_BEARER=on,USMCA_RULES_EXT=on,ATIGA_CHECK=on,BROKER_WORKFLOW=on,ERP_IMPORT=on,USAGE_METERING=on,ADMIN_CONSOLE=on,RETENTION=on,AUDIT_EXPORT=on,STATUS_PAGE=on,TARIFF_WATCH=on,SUPPLIER_DECLARATIONS=on,ADCVD_CHECK=on,ADCVD_SCOPE_READER=on,ADCVD_READER_MODEL=gemini-4-argon,TEXTILE_RULES=on,CACHE_PURGE=on,WEBHOOKS=on,BLOB_ENCRYPTION=kms,BLOB_ENCRYPTION_KMS_KEY=projects/$PROJECT/locations/us-central1/keyRings/op-keys/cryptoKeys/op-cache"
           --set-secrets "ADMIN_TOKEN=origin-proof-admin-token:latest,AUDIT_ACTOR_KEY=audit-actor-key:latest,WEBHOOKS_SECRET_KEY=webhooks-secret-key:latest"
           --timeout=900
           --min-instances 0
@@ -82,8 +82,10 @@ jobs:
       # production stays on the previous revision and the frontend is not deployed.
       - id: candidate
         run: |
-          rev=$(gcloud run services describe backend --project "$PROJECT" --region "$REGION"             --format=json | jq -r '.status.traffic[] | select(.tag == "candidate") | .revisionName')
-          url=$(gcloud run services describe backend --project "$PROJECT" --region "$REGION"             --format=json | jq -r '.status.traffic[] | select(.tag == "candidate") | .url')
+          rev=$(gcloud run services describe backend --project "$PROJECT" --region "$REGION" \
+            --format=json | jq -r '.status.traffic[] | select(.tag == "candidate") | .revisionName')
+          url=$(gcloud run services describe backend --project "$PROJECT" --region "$REGION" \
+            --format=json | jq -r '.status.traffic[] | select(.tag == "candidate") | .url')
           [ -n "$rev" ] && [ -n "$url" ] || { echo "::error::no candidate tag after deploy"; exit 1; }
           echo "revision=$rev" >> "$GITHUB_OUTPUT"
           echo "url=$url" >> "$GITHUB_OUTPUT"
@@ -181,3 +183,55 @@ jobs:
           code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 60 "$FRONTEND_URL/")
           echo "frontend / -> $code"
           [ "$code" = "200" ] || { echo "::error::frontend returned $code"; exit 1; }
+
+  # Copies of the shared site that serve one tenant or one region (#872, #873;
+  # docs/design/tenant-isolation.md, docs/design/data-residency.md), plus the
+  # retention purge job (#875). Each runs the image production just took, with
+  # production's variables and its own overrides (database, tier, region,
+  # model endpoint, key). Secrets are per deployment and set once at creation.
+  satellites:
+    needs: [backend, frontend]
+    if: >-
+      always()
+      && (needs.backend.result == 'success' || needs.frontend.result == 'success')
+      && needs.backend.result != 'failure' && needs.frontend.result != 'failure'
+      && needs.backend.result != 'cancelled' && needs.frontend.result != 'cancelled'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.DEPLOYER }}
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Dedicated tenant and EU backends
+        if: needs.backend.result == 'success'
+        run: |
+          live=$(gcloud run services describe backend --project "$PROJECT" --region "$REGION" --format=json)
+          image=$(jq -r '.spec.template.spec.containers[0].image' <<<"$live")
+          # production's plain variables with overrides applied, '@'-separated for gcloud
+          envset() { jq -r --argjson o "$1" '[.spec.template.spec.containers[0].env[] | select(.value != null) | {(.name): .value}] | add + $o | to_entries | map("\(.key)=\(.value)") | "^@^" + join("@")' <<<"$live"; }
+          gcloud run services update backend-demo --project "$PROJECT" --region "$REGION" --quiet --image "$image" \
+            --set-env-vars "$(envset '{"FIRESTORE_DATABASE":"op-demo","TENANT_TIER":"dedicated","TENANT_WORKSPACE":"ws_demotenant01"}')" \
+            --update-secrets "ADMIN_TOKEN=op-demo-admin-token:latest,AUDIT_ACTOR_KEY=op-demo-audit-actor-key:latest,WEBHOOKS_SECRET_KEY=op-demo-webhooks-secret-key:latest"
+          gcloud run services update backend-eu --project "$PROJECT" --region europe-west1 --quiet --image "$image" \
+            --set-env-vars "$(envset '{"FIRESTORE_DATABASE":"op-eu","DATA_REGION":"eu","GOOGLE_CLOUD_LOCATION":"eu","FALLBACK_ENGINE_LOCATION":"eu","GOOGLE_VERTEX_BASE_URL":"https://aiplatform.eu.rep.googleapis.com/","BLOB_ENCRYPTION_KMS_KEY":"projects/wassup-hackathon-2026/locations/europe-west1/keyRings/op-keys-eu/cryptoKeys/op-cache"}')" \
+            --update-secrets "ADMIN_TOKEN=op-eu-admin-token:latest,AUDIT_ACTOR_KEY=op-eu-audit-actor-key:latest,WEBHOOKS_SECRET_KEY=op-eu-webhooks-secret-key:latest"
+      - name: Retention job image and settings
+        if: needs.backend.result == 'success'
+        run: |
+          gcloud builds submit backend --project "$PROJECT" --config backend/cloudbuild.retention.yaml --suppress-logs
+          live=$(gcloud run services describe backend --project "$PROJECT" --region "$REGION" --format=json)
+          vars=$(jq -r '[.spec.template.spec.containers[0].env[] | select(.value != null) | "\(.name)=\(.value)"] | "^@^" + join("@")' <<<"$live")
+          gcloud run jobs update op-retention --project "$PROJECT" --region "$REGION" --quiet \
+            --image "$REGION-docker.pkg.dev/$PROJECT/cloud-run-source-deploy/retention:latest" --set-env-vars "$vars" \
+            --update-secrets "ADMIN_TOKEN=origin-proof-admin-token:latest,AUDIT_ACTOR_KEY=audit-actor-key:latest,WEBHOOKS_SECRET_KEY=webhooks-secret-key:latest"
+      - name: Dedicated tenant and EU frontends
+        if: needs.frontend.result == 'success'
+        run: |
+          image=$(gcloud run services describe frontend --project "$PROJECT" --region "$REGION" --format='value(spec.template.spec.containers[0].image)')
+          gcloud run services update frontend-demo --project "$PROJECT" --region "$REGION" --quiet --image "$image"
+          gcloud run services update frontend-eu --project "$PROJECT" --region europe-west1 --quiet --image "$image"
