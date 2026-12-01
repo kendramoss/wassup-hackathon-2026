@@ -188,7 +188,8 @@ jobs:
   # docs/design/tenant-isolation.md, docs/design/data-residency.md), plus the
   # retention purge job (#875). Each runs the image production just took, with
   # production's variables and its own overrides (database, tier, region,
-  # model endpoint, key). Secrets are per deployment and set once at creation.
+  # model endpoint, key, and a $5/day model spend cap instead of production's $25).
+  # Secrets and max-instances (1) are set once at creation and kept by update.
   satellites:
     needs: [backend, frontend]
     if: >-
@@ -215,10 +216,10 @@ jobs:
           # production's plain variables with overrides applied, '@'-separated for gcloud
           envset() { jq -r --argjson o "$1" '[.spec.template.spec.containers[0].env[] | select(.value != null) | {(.name): .value}] | add + $o | to_entries | map("\(.key)=\(.value)") | "^@^" + join("@")' <<<"$live"; }
           gcloud run services update backend-demo --project "$PROJECT" --region "$REGION" --quiet --image "$image" \
-            --set-env-vars "$(envset '{"FIRESTORE_DATABASE":"op-demo","TENANT_TIER":"dedicated","TENANT_WORKSPACE":"ws_demotenant01"}')" \
+            --set-env-vars "$(envset '{"DAILY_SPEND_CAP_USD":"5","FIRESTORE_DATABASE":"op-demo","TENANT_TIER":"dedicated","TENANT_WORKSPACE":"ws_demotenant01"}')" \
             --update-secrets "ADMIN_TOKEN=op-demo-admin-token:latest,AUDIT_ACTOR_KEY=op-demo-audit-actor-key:latest,WEBHOOKS_SECRET_KEY=op-demo-webhooks-secret-key:latest"
           gcloud run services update backend-eu --project "$PROJECT" --region europe-west1 --quiet --image "$image" \
-            --set-env-vars "$(envset '{"FIRESTORE_DATABASE":"op-eu","DATA_REGION":"eu","GOOGLE_CLOUD_LOCATION":"eu","FALLBACK_ENGINE_LOCATION":"eu","GOOGLE_VERTEX_BASE_URL":"https://aiplatform.eu.rep.googleapis.com/","BLOB_ENCRYPTION_KMS_KEY":"projects/wassup-hackathon-2026/locations/europe-west1/keyRings/op-keys-eu/cryptoKeys/op-cache"}')" \
+            --set-env-vars "$(envset '{"DAILY_SPEND_CAP_USD":"5","FIRESTORE_DATABASE":"op-eu","DATA_REGION":"eu","GOOGLE_CLOUD_LOCATION":"eu","FALLBACK_ENGINE_LOCATION":"eu","GOOGLE_VERTEX_BASE_URL":"https://aiplatform.eu.rep.googleapis.com/","BLOB_ENCRYPTION_KMS_KEY":"projects/wassup-hackathon-2026/locations/europe-west1/keyRings/op-keys-eu/cryptoKeys/op-cache"}')" \
             --update-secrets "ADMIN_TOKEN=op-eu-admin-token:latest,AUDIT_ACTOR_KEY=op-eu-audit-actor-key:latest,WEBHOOKS_SECRET_KEY=op-eu-webhooks-secret-key:latest"
       - name: Retention job image and settings
         if: needs.backend.result == 'success'
