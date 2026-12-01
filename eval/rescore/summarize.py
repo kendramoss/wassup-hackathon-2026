@@ -61,7 +61,15 @@ def build(repo, month):
         cm = m.get("criterion_match", {})
         out["japan"] = figure(cm.get("k", 0), cm.get("n", 0)) | {"metrics": os.path.relpath(jp[0], repo)}
     else:
-        out["japan"] = figure(0, 0) | {"note": "no new Japan Customs rulings; nothing scored"}
+        new_jp = 0
+        for rp in sorted(glob.glob(os.path.join(repo, "eval/refresh/*/jp_report.json"))):
+            if os.path.basename(os.path.dirname(rp)).startswith(month):
+                new_jp += json.load(open(rp, encoding="utf-8")).get("new", 0)
+        if new_jp > 0:
+            out["japan"] = figure(0, 0) | {"new_rulings": new_jp,
+                "note": f"{new_jp} new Japan Customs rulings found by the refresh; not translated, labelled or scored"}
+        else:
+            out["japan"] = figure(0, 0) | {"note": "no new Japan Customs rulings; nothing scored"}
     out["earlier"] = {k: figure(v["correct"], v["cases"]) | {"source": v["source"]} for k, v in EARLIER.items()}
     reports = sorted(glob.glob(os.path.join(repo, "eval/refresh/*/cbp_report.json")))
     out["refresh_reports"] = [os.path.relpath(p, repo) for p in reports if os.path.basename(os.path.dirname(p)).startswith(month)]
