@@ -1,15 +1,14 @@
 import type { Metadata } from "next";
-import { tools } from "../catalog";
 import { ToolPicker } from "./picker";
 
 export const metadata: Metadata = { title: "Developers: Pick a tool" };
 
+// Same plain heading style as "What each endpoint does" (1 Dec).
 export default function Page() {
   return (
     <>
       <div className="dev-head wide">
-        <h1>The {tools.length} tools your agent can use</h1>
-        <p className="dev-sub">Your AI agent chooses the right tool on its own. Click any tool to see what it needs, what it gives back, and when to use it.</p>
+        <h1>What each tool does</h1>
       </div>
       <ToolPicker />
     </>

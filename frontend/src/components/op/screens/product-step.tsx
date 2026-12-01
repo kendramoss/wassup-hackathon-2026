@@ -559,7 +559,7 @@ export function ProductStep() {
   return (
     <ActionSlotProvider>
       <CaseTabs current="product" reached={1} title={name || "New check"} followUps={!japan} />
-      <Main>
+      <Main className="pb-32">
         <div className="min-w-0 max-w-[1020px]">
           {!viaBusiness ? (
             <BusinessIntro />
