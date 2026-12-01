@@ -1,9 +1,10 @@
-/* Method-only roles: indigo computation, amber review, teal checked evidence. */
+/* Method colours (1 Dec): the site's blue for every step, purple only for
+   the steps that use AI (the ones that name a Gemini model). */
 .mi {
-  --mi-model: #36436d;
-  --mi-model-wash: #eef0fa;
-  --mi-review: #6b4312;
-  --mi-review-wash: #f8eddb;
+  --mi-model: #5b3fa0;
+  --mi-model-wash: #efebfa;
+  --mi-review: var(--ok);
+  --mi-review-wash: var(--ok-wash);
   --mi-evidence: var(--ok); /* blue for success (canvas 01, 1 Dec); was teal-green */
   --mi-evidence-wash: var(--ok-wash);
   --mi-tone: var(--ink);
@@ -76,7 +77,7 @@
 .mi-schema dl { display: grid; gap: 3px; margin-top: 5px; }
 .mi-schema dl div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 6px; }
 .mi-schema dt, .mi-schema dd { min-width: 0; overflow-wrap: anywhere; font-size: 11px; }
-.mi-schema dt { color: var(--mi-model); }
+.mi-schema dt { color: var(--mi-tone); }
 .mi-schema dd { color: var(--dim); }
 .mi-enforced { padding: 8px 10px; background: var(--mi-tone-wash); border-left: 2px solid var(--mi-tone); }
 .mi-enforced h4 { color: var(--mi-tone); }

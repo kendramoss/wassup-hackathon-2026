@@ -65,7 +65,7 @@ export function MethodArchitecture() {
   return (
     <section id="how-its-built" className="mi-section" aria-labelledby="mi-architecture">
       <header className="mi-section-title">
-        <h2 id="mi-architecture">How an answer is made</h2>
+        <h2 id="mi-architecture">The process</h2>
         <span>each names its model</span>
       </header>
       <div className="mi-architecture">
