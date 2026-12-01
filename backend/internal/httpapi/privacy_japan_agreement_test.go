@@ -73,6 +73,9 @@ func TestPrivacyJapanTypedAgreementSurvivesHTTPPreflightAndSDK(t *testing.T) {
 			if status != 201 || calls == 0 {
 				t.Fatalf("validated agreement did not reach actual Japan engine: status%d calls%d engine_calls%d engine_error%v response%v", status, calls, engineCalls, engineErr, out)
 			}
+			if !strings.Contains(wire, strings.ReplaceAll(hsCode, ".", "")) || !strings.Contains(wire, "Vietnam") {
+				t.Fatalf("SDK lost the HS code or a decision country: %s", wire)
+			}
 			if !strings.Contains(wire, code) || strings.Contains(wire, "Oddleigh") || strings.Contains(wire, "person@example.test") {
 				t.Fatalf("SDK lost legal agreement or exposed contact: %s", wire)
 			}
