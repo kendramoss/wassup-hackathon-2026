@@ -138,7 +138,7 @@ const dropped = [
 function MethodDropped() {
   return (
     <section id="dropped" className="mi-section" aria-labelledby="mi-dropped">
-      <header className="mi-section-title"><h2 id="mi-dropped">What we tried and dropped</h2></header>
+      <header className="mi-section-title"><h2 id="mi-dropped">Methods we tried and dropped</h2></header>
       <div className="mi-triple-grid">
         {dropped.map((d) => (
           <article key={d.title} className="mi-card">

@@ -17,7 +17,7 @@ export default function Page() {
     <>
       <OldHashRedirect />
       <div className="dev-head">
-        <h1>UndeLabs in your own code</h1>
+        <h1>Quickstart</h1>
         <p className="dev-sub">Create an API key, send one request and get the answer.</p>
       </div>
       <div className="dev-quick">
