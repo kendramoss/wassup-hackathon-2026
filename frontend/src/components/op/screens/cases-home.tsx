@@ -327,6 +327,12 @@ export function DemoCard({ c, demo, story = false }: { c: CaseSummary; demo?: No
     };
   }, [demo?.id, demo?.has_plan]);
   const ready = fullDone && (changeDone || !demo?.id || !demo.has_plan);
+  if (!ready) return <CardSkeleton wide={story} />;
+  return <DemoCardBody c={c} demo={demo} story={story} full={full} change={change} />;
+}
+
+// The finished card, drawn once its case (and plan record) are in.
+export function DemoCardBody({ c, demo, story = false, full, change }: { c: CaseSummary; demo?: NonNullable<DemoList["demos"]>[number]; story?: boolean; full: CaseResponse | null; change: ActualChangeExtras | null }) {
   const own = full ? currentOrigin(full) : undefined;
   const cur = own?.country ? own : heldOf(demo?.cbp_held);
   const best = full?.plan?.plans?.[0];
@@ -335,7 +341,6 @@ export function DemoCard({ c, demo, story = false }: { c: CaseSummary; demo?: No
   const differs = Boolean(cur?.country && c.predicted_origin && cur.country.toLowerCase() !== c.predicted_origin.toLowerCase());
   const title = splitTitle(c.display_name);
   const net = best ? netText(best) : "";
-  if (!ready) return <CardSkeleton wide={story} />;
   // The one example with a later decision on record (CBP changed its answer
   // after the maker moved parts) is the full story: a wide card (canvas 01).
   const later = laterDecision(change);
