@@ -47,7 +47,8 @@ a.cs-card:hover, .cs-card:has(> .cs-cover:hover) { box-shadow: 0 12px 28px rgba(
 
 .cs-chip { align-self: flex-start; display: inline-flex; align-items: center; min-height: 26px; padding: 0 10px; border-radius: 999px; font-size: 13px; font-weight: 500; white-space: nowrap; }
 .cs-chip.ok { background: var(--ok-wash); color: var(--ok); }
-.cs-chip.warn { background: #fdf1dc; color: #8a5a00; }
+/* Red, not yellow, on the example cards (user, 1 Dec). */
+.cs-chip.warn { background: var(--fail-wash); color: var(--fail); }
 .cs-chip.grey { background: var(--wash); color: var(--body); }
 
 
