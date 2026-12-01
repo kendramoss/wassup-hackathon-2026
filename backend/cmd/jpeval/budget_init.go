@@ -48,7 +48,7 @@ func budgetInit(args []string) error {
 	rout := fs.Float64("rate-out", 0, "verified output USD per million tokens")
 	rsrc := fs.String("rates-source", "", "the quote or price page the rates were checked against")
 	smokeOut := fs.Int("smoke-max-output", 64, "output cap of the smoke check, 1 to 256")
-	splitList := fs.String("splits", "held_out,synthetic", "comma-separated splits the ledger plans: held_out, synthetic, dev_eval, dev_neg, fresh_1126 or fresh_1126_notwin")
+	splitList := fs.String("splits", "held_out,synthetic", "comma-separated splits the ledger plans: held_out, synthetic, dev_eval, dev_neg, fresh_1126, fresh_1126_notwin, fresh_<MMDD> or fresh_<MMDD>_notwin")
 	_ = fs.Parse(args)
 	if fs.NArg() != 0 || *path == "" || *smokeOut < 1 || *smokeOut > 256 {
 		return errors.New("budget-init needs -budget-ledger, rates and a 1 to 256 -smoke-max-output")

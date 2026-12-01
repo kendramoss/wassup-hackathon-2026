@@ -65,7 +65,7 @@ type candidateOptions struct {
 
 func candidate(args []string) error {
 	fs := flag.NewFlagSet("candidate", flag.ExitOnError)
-	split := fs.String("split", "dev_eval", "dev_eval, dev_neg, fresh_1126, fresh_1126_notwin, held_out, or synthetic")
+	split := fs.String("split", "dev_eval", "dev_eval, dev_neg, fresh_1126, fresh_1126_notwin, fresh_<MMDD>, fresh_<MMDD>_notwin, held_out, or synthetic")
 	tag := fs.String("tag", "", "required for development runs only")
 	id := fs.String("run-id", "", "unique id for a new held_out or synthetic run file (lowercase letters, digits, hyphens); omitted, the original fixed file name is used and an existing file stops the run")
 	workers := fs.Int("workers", 8, "number of requests in flight, up to 16")
@@ -234,8 +234,8 @@ var runPromptVersion = jpengine.PromptVersion
 
 func candidateName(split, tag, id string) (string, error) {
 	name := "jp-" + split + "-" + jpengine.DefaultModel + "-" + runPromptVersion + "-litellm"
-	switch split {
-	case "held_out", "synthetic":
+	switch {
+	case split == "held_out" || split == "synthetic":
 		if tag != "" {
 			return "", fmt.Errorf("%s uses one run file per run id; omit -tag", split)
 		}
@@ -246,7 +246,7 @@ func candidateName(split, tag, id string) (string, error) {
 			return "", errors.New("-run-id needs lowercase letters, digits and inner hyphens, at most 40 characters")
 		}
 		return name + "-" + id, nil
-	case "dev_eval", "dev_neg", "fresh_1126", "fresh_1126_notwin", "dev_eval_answered", "dev_neg_answered", "fresh_1126_answered":
+	case split == "dev_eval" || split == "dev_neg" || split == "dev_eval_answered" || split == "dev_neg_answered" || split == "fresh_1126_answered" || isFresh(split):
 		if id != "" {
 			return "", errors.New("development runs are named with -tag")
 		}

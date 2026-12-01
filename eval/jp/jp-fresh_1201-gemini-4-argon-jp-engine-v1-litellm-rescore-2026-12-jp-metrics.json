@@ -1,0 +1,90 @@
+{
+ "run": "jp-fresh_1201-gemini-4-argon-jp-engine-v1-litellm-rescore-2026-12-jp",
+ "split": "fresh_1201",
+ "expected_cases": 25,
+ "cases": 25,
+ "errors": 0,
+ "model_calls": 25,
+ "qualifies": 22,
+ "does_not_qualify": 0,
+ "undetermined": 3,
+ "criterion_match": {
+  "k": 22,
+  "n": 25,
+  "p": 0.88,
+  "lo": 0.7004,
+  "hi": 0.9583
+ },
+ "criterion_in_cited_set": {
+  "k": 22,
+  "n": 25,
+  "p": 0.88,
+  "lo": 0.7004,
+  "hi": 0.9583
+ },
+ "stated_country_match": {
+  "k": 18,
+  "n": 18,
+  "p": 1,
+  "lo": 0.8241,
+  "hi": 1
+ },
+ "stated_origin_match_including_eu": {
+  "k": 20,
+  "n": 21,
+  "p": 0.9524,
+  "lo": 0.7733,
+  "hi": 0.9915
+ },
+ "positive_recall": {
+  "k": 22,
+  "n": 25,
+  "p": 0.88,
+  "lo": 0.7004,
+  "hi": 0.9583
+ },
+ "synthetic_refusals": {
+  "k": 0,
+  "n": 0,
+  "p": 0,
+  "lo": 0,
+  "hi": 0
+ },
+ "criterion_match_by_agreement": {
+  "CPTPP": {
+   "k": 1,
+   "n": 2,
+   "p": 0.5,
+   "lo": 0.0945,
+   "hi": 0.9055
+  },
+  "JP-EU EPA": {
+   "k": 2,
+   "n": 3,
+   "p": 0.6667,
+   "lo": 0.2077,
+   "hi": 0.9385
+  },
+  "JP-US TA": {
+   "k": 1,
+   "n": 2,
+   "p": 0.5,
+   "lo": 0.0945,
+   "hi": 0.9055
+  },
+  "RCEP": {
+   "k": 18,
+   "n": 18,
+   "p": 1,
+   "lo": 0.8241,
+   "hi": 1
+  }
+ },
+ "cost_usd": 0.2361,
+ "budget_charged_usd": 0.2361,
+ "cost_per_case_usd": 0.0094,
+ "cost_per_model_call_usd": 0.0094,
+ "model_call_cases_latency_p50_ms": 8131,
+ "model_call_cases_latency_p95_ms": 11491,
+ "labels_sha256": "5a3e6babb81352e4b6a1f6af91fcbcbfd097461d47841eb9dfc01d1d29223405"
+}

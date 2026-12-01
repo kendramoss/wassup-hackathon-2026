@@ -112,6 +112,9 @@ func TestCandidateNames(t *testing.T) {
 		{"held_out", "", "d741-run-1", base + "-d741-run-1"},
 		{"synthetic", "", "x", "jp-synthetic-gemini-4-argon-jp-engine-v1-litellm-x"},
 		{"dev_eval", "smoke", "", "jp-dev_eval-gemini-4-argon-jp-engine-v1-litellm-smoke"},
+		{"fresh_1126", "fresh", "", "jp-fresh_1126-gemini-4-argon-jp-engine-v1-litellm-fresh"},
+		{"fresh_1201", "d980-fresh", "", "jp-fresh_1201-gemini-4-argon-jp-engine-v1-litellm-d980-fresh"},
+		{"fresh_1201_notwin", "d980-notwin", "", "jp-fresh_1201_notwin-gemini-4-argon-jp-engine-v1-litellm-d980-notwin"},
 	} {
 		if got, err := candidateName(c.split, c.tag, c.id); err != nil || got != c.want {
 			t.Errorf("candidateName(%q,%q,%q) = %q, %v; want %q", c.split, c.tag, c.id, got, err, c.want)
@@ -127,6 +130,17 @@ func TestCandidateNames(t *testing.T) {
 	}
 	if _, err := candidateName("dev_eval", "t", "x"); err == nil {
 		t.Error("run id with dev_eval accepted")
+	}
+	if _, err := candidateName("fresh_1201", "t", "x"); err == nil {
+		t.Error("run id with fresh_1201 accepted")
+	}
+	if _, err := candidateName("fresh_1201", "", ""); err == nil {
+		t.Error("fresh_1201 without a tag accepted")
+	}
+	for _, bad := range []string{"fresh_", "fresh_12", "fresh_1201x", "fresh_1201_answered", "fresh_1201_notwin_x"} {
+		if _, err := candidateName(bad, "t", ""); err == nil {
+			t.Errorf("split %q accepted", bad)
+		}
 	}
 }
 
