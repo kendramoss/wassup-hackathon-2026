@@ -6,6 +6,7 @@ import (
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/logsafe"
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential/enforce"
@@ -169,6 +170,10 @@ func (a *api) flushPrivacyResponse(w http.ResponseWriter, r *http.Request, b *pr
 	}
 	writeJSON(w, b.status, clean)
 }
+
+// listViewWorkers bounds the case views a list builds at once.
+const listViewWorkers = 8
+
 func (a *api) privacyResponseValue(r *http.Request, v any) (any, error) {
 	if m, ok := v.(map[string]any); ok {
 		for _, key := range []string{"cases", "rows"} {
@@ -183,9 +188,21 @@ func (a *api) privacyResponseValue(r *http.Request, v any) (any, error) {
 				if e != nil {
 					return nil, e
 				}
+				views := make([]any, len(cases))
+				errs := make([]error, len(cases))
+				var wg sync.WaitGroup
+				slots := make(chan struct{}, listViewWorkers)
+				for i, row := range cases {
+					wg.Add(1)
+					slots <- struct{}{}
+					go func(i int, row any) {
+						defer func() { <-slots; wg.Done() }()
+						views[i], errs[i] = a.privacyResponseValue(r, row)
+					}(i, row)
+				}
+				wg.Wait()
 				rows := make([]any, 0, len(cases))
-				for _, row := range cases {
-					c, e := a.privacyResponseValue(r, row)
+				for i, e := range errs {
 					if e != nil {
 						if status, _, _ := a.errorFor(r, e); status != http.StatusUnprocessableEntity && status != http.StatusNotFound {
 							return nil, e
@@ -193,7 +210,7 @@ func (a *api) privacyResponseValue(r *http.Request, v any) (any, error) {
 						a.d.Logger.WarnContext(r.Context(), "list row without a safe view", "request_id", requestRef(r.Context()), "err", logsafe.Err(e))
 						continue
 					}
-					rows = append(rows, c)
+					rows = append(rows, views[i])
 				}
 				cleanEnvelope.(map[string]any)[key] = rows
 				return cleanEnvelope, nil
