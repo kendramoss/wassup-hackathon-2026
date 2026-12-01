@@ -95,9 +95,11 @@ func TestStrictAuthSavedCaseRoutesStillRefuseUnverifiedCallers(t *testing.T) {
 		enableWorkflowPrivacy(t, d)
 		d.StrictAuth = true
 	})
+	// The site shows "sign in" only for 401 unauthenticated; a 422 read as
+	// "the check did not finish" to a signed-out visitor.
 	code, out := hs.do(t, "POST", "/v1/cases/predict", heatGunBody(t))
-	if code != 401 && code != 422 {
-		t.Fatalf("unverified predict: %d %v", code, out)
+	if code != 401 || out["code"] != "unauthenticated" {
+		t.Fatalf("unverified predict: %d %v, want 401 unauthenticated", code, out)
 	}
 	code, out = hs.doAs(t, "POST", "/v1/cases/predict", heatGunBody(t), map[string]string{"X-Admin-Token": testAdmin})
 	if code != 201 {

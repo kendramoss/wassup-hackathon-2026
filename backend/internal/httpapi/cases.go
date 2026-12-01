@@ -413,6 +413,11 @@ func (a *api) fail(w http.ResponseWriter, r *http.Request, err error) {
 // errorFor maps an error to status, code and a client-safe message, logging
 // server-side causes.
 func (a *api) errorFor(r *http.Request, err error) (int, string, string) {
+	// STRICT_AUTH: a signed-out caller is told to sign in, as before #1002,
+	// not that privacy protection failed.
+	if errors.Is(err, confidential.ErrDenied) && a.d.StrictAuth && !a.principalOf(r).Verified() {
+		err = errNeedsVerified
+	}
 	if errors.Is(err, confidential.ErrTabularParty) {
 		return http.StatusUnprocessableEntity, "privacy_blocked", confidential.TabularPartyMessage
 	}

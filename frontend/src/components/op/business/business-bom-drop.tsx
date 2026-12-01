@@ -10,6 +10,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ApiError, type ImportResponse } from "@/lib/api/client";
 import { routeFor, isImage } from "@/lib/media-upload";
 import { draftFromFiles } from "@/lib/source-upload";
+import { isSigninRequired } from "@/lib/roles";
 
 const SAMPLES = [
   { file: "heatgun-bom.csv", type: "text/csv", label: "CSV" },
@@ -22,6 +23,7 @@ const SAMPLES = [
 ];
 
 const plainError = (e: unknown) => {
+  if (isSigninRequired(e)) return "Sign in to use a parts list file.";
   const m = e instanceof ApiError || e instanceof Error ? e.message : "";
   return m
     ? `This file did not import: ${m.replace(/\.$/, "")}.`
