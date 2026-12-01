@@ -165,3 +165,56 @@ func TestPrivacyScopeReaderStillHidesNamesInThePartText(t *testing.T) {
 	e.model.smu.Unlock()
 	checkProvider(t, "scope reader", calls, []string{"diamond blade", "Diamond Sawblades and Parts Thereof"})
 }
+
+// What-if scenarios: each scenario's facts reach the models with the names
+// hidden and the decision facts intact.
+func TestPrivacyScenariosReceiveTheDecisionFacts(t *testing.T) {
+	raw := llm.FakeText(`{"route":"substantial_transformation","subfamily":"power_tools","regime":"substantial_transformation","reason":"tool"}`)
+	hs := newHarnessWith(t, RegimeGeneral, func(d *Deps) {
+		enableWorkflowPrivacy(t, d)
+		d.Router = router.New(d.Privacy.GuardModel(raw, "router"), "m", 512)
+	})
+	code, out := hs.do(t, "POST", "/v1/cases/predict", predictBodyWith("Cordless drill, motor made in China."))
+	if code != 201 {
+		t.Fatalf("predict %d %v", code, out)
+	}
+	before := len(raw.Calls())
+	body := `{"scenarios":[{"label":"Thailand motor","facts":` + stringMustJSON(factsWithParties) + `}]}`
+	code, out = hs.do(t, "POST", "/v1/cases/"+out["id"].(string)+"/scenarios", body)
+	if code != 200 {
+		t.Fatalf("scenarios %d %v", code, out)
+	}
+	checkProvider(t, "scenarios router", raw.Calls()[before:], decisionFacts)
+	seen := hs.engine.last.Facts
+	for _, v := range privateFacts {
+		if strings.Contains(seen, v) {
+			t.Errorf("scenarios engine saw %q", v)
+		}
+	}
+	for _, v := range decisionFacts {
+		if !strings.Contains(seen, v) {
+			t.Errorf("scenarios engine lost %q: %s", v, seen)
+		}
+	}
+}
+
+// Answers recheck: the answers join the facts and the clarifier gets both.
+func TestPrivacyAnswersRecheckReceivesTheDecisionFacts(t *testing.T) {
+	raw := llm.FakeText(`{"on_point":false,"on_point_reason":"different motor","questions":["Where is the motor wound?"]}`)
+	hs := newHarnessWith(t, RegimeGeneral, func(d *Deps) {
+		enableWorkflowPrivacy(t, d)
+		d.Engine = &fakeEngine{conf: 0.4}
+		d.Clarifier = clarify.New(d.Privacy.GuardModel(raw, "clarify"), "m", 512)
+	})
+	code, out := hs.do(t, "POST", "/v1/cases/predict", predictBodyWith(factsWithParties))
+	if code != 201 {
+		t.Fatalf("predict %d %v", code, out)
+	}
+	before := len(raw.Calls())
+	answer := `{"answers":[{"question":"Where is the motor wound?","answer":"The stator is wound in Malaysia by Wendell Quillfeather's team; 120 turns of copper wire."}]}`
+	code, out = hs.do(t, "POST", "/v1/cases/"+out["id"].(string)+"/answers", answer)
+	if code != 200 {
+		t.Fatalf("answers %d %v", code, out)
+	}
+	checkProvider(t, "answers recheck", raw.Calls()[before:], append([]string{"Malaysia", "stator", "120 turns", "copper wire"}, decisionFacts...))
+}
