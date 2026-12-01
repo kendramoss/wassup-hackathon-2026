@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, opLock, saveEconomics, type CaseResponse, type Economics, type Scenario } from "@/lib/api/client";
@@ -14,14 +13,13 @@ import { DutyBreakdown } from "../duty-breakdown";
 import { MoneyDrawer } from "../money-drawer";
 import { opsErrorText } from "../operational-fields";
 import { OpsDetail, OpsScope, OpsUnknown } from "../ops-result";
-import { comparisonNetText, feasibilityText, figureText, netText } from "../ops-view";
+import { comparisonNetText, feasibilityText, figureText } from "../ops-view";
 import { opsActive } from "@/lib/ops";
 import { groupName } from "../plan-bits";
 import { ReviewNote } from "../review-note";
-import { Term } from "../term";
 import { exampleDrafts, initialDrafts, scenarioBody, type Draft } from "@/lib/scenario-drafts";
 import { engineLabel, highestNet, planCheckOf, planCheckWords, readsDiffer } from "@/lib/plan-check";
-import { Button, ButtonLink, Chip, Country, Flag, Fold, Panel, PanelHead, Ruler, ScrollX, Spinner, StatusChip, cx } from "../ui";
+import { Button, ButtonLink, Chip, Country, Flag, Fold, Panel, PanelHead, ScrollX, Spinner, StatusChip, cx } from "../ui";
 
 export function ScenariosView() {
   return <CaseShell tab="scenarios">{(ctx) => <Scenarios {...ctx} />}</CaseShell>;
@@ -116,20 +114,20 @@ export function Scenarios({ id, c, setCase }: CaseCtx) {
       <Main className="flex flex-col gap-8">
         <div className="flex flex-wrap items-end gap-3">
           <div>
+            {/* Canvas 06 (1 Dec): three setups side by side, one chip and one
+                sentence each; money and the numbers behind them fold below. */}
             <p className="eyebrow">Optional</p>
-            <h1 className="mt-1 text-xl tracking-[-0.04em]">Scenarios side by side</h1>
-            <p className="duo mt-1 max-w-[80ch] text-sm text-dim">
-              Try your own moves. The check&apos;s answer doesn&apos;t change.
-            </p>
+            <h1 className="mt-1 text-[34px] font-medium leading-tight tracking-[-0.03em] sm:text-[40px]">Try other setups</h1>
+            <p className="read mt-2 max-w-[760px] text-lg text-body">Move parts yourself and compare. The check&apos;s answer doesn&apos;t change.</p>
           </div>
           {!editing && (
             <Button variant="ghost" className="ml-auto" onClick={() => setEditing(true)} {...writeGate(caseReadOnly(c))}>
-              Edit scenarios
+              Edit setups
             </Button>
           )}
         </div>
 
-        <MoneyStrip c={c} locked={busy || saving} onEdit={c.pinned || caseReadOnly(c) ? undefined : () => setMoneyOpen(true)} />
+        {editing || sc.length === 0 ? <MoneyStrip c={c} locked={busy || saving} onEdit={c.pinned || caseReadOnly(c) ? undefined : () => setMoneyOpen(true)} /> : null}
 
         {editing && <Editor drafts={drafts} setDrafts={setDrafts} c={c} groups={groups} />}
         {error ? <ErrorBox error={error} onRetry={retrySave ? (retrySave.id === id ? () => void saveMoney(retrySave.economics) : undefined) : run} demoTitle={c.display_name} /> : null}
@@ -167,12 +165,32 @@ export function Scenarios({ id, c, setCase }: CaseCtx) {
 
         {!editing && sc.length > 0 && <Cards sc={sc} c={c} />}
 
-        {!editing && sc.length > 0 && <ReviewNote place="scenarios" />}
-        {!editing && product && sc.some((s) => s.product && (s.comparison?.moved?.length ?? 0) > 0) && (
+        {!editing && sc.length > 0 && (
           <div>
-            <Fold title="Where each part is made" meta="today and in each scenario">
-              <Matrix sc={sc} c={c} />
+            {product && sc.some((s) => s.product && (s.comparison?.moved?.length ?? 0) > 0) ? (
+              <Fold title="Where each part is made" meta="today and in each setup">
+                <Matrix sc={sc} c={c} />
+              </Fold>
+            ) : null}
+            <Fold title="Money assumptions" meta={pricedEconomics(c)?.annual_import_value_usd ? `${money(pricedEconomics(c)!.annual_import_value_usd)} imports a year · edit` : "none yet"}>
+              <MoneyStrip c={c} locked={busy || saving} onEdit={c.pinned || caseReadOnly(c) ? undefined : () => setMoneyOpen(true)} />
             </Fold>
+            <Fold
+              title={
+                <>
+                  How sure, for each setup
+                  <span className="ml-2 rounded-md bg-wash px-2 py-0.5 text-xs font-normal text-dim">Technical</span>
+                </>
+              }
+              meta="calibration and model numbers"
+            >
+              <HowSure sc={sc} />
+            </Fold>
+          </div>
+        )}
+        {!editing && sc.length > 0 && (
+          <div className="border-t border-line pt-3.5">
+            <ReviewNote place="scenarios" />
           </div>
         )}
       </Main>
@@ -309,42 +327,11 @@ function prettyLabel(label?: string) {
   return (label ?? "").replace(/[a-z]+(?:_[a-z]+)+|\bpcba\b/g, (g) => groupName(g));
 }
 
-// The plan search's recommendation above the cards, so a scenario's engine
-// answer is never read as the plan (D220).
-function PlanLine({ c }: { c: CaseResponse }) {
-  const best = c.plan?.plans?.find((p) => p.shown && (p.move?.length ?? 0) > 0);
-  if (!c.plan) return null;
-  const href = `/cases/${encodeURIComponent(c.id ?? "")}/plan`;
-  return (
-    <p className="duo border border-line bg-sheet px-4 py-3 text-[13px]">
-      {best ? (
-        <>
-          <span className="text-ok">The plan search recommends:</span> {best.description} · {netText(best)}
-          {best.operations ? "" : "/yr"}.{" "}
-        </>
-      ) : (
-        <>The plan search found no backed move. </>
-      )}
-
-      <Link href={href} className="text-ok underline underline-offset-2">
-        Open Plan →
-      </Link>
-    </p>
-  );
-}
-
 function Cards({ sc, c }: { sc: Scenario[]; c: CaseResponse }) {
   const cur = currentOrigin(c)?.country ?? c.prediction?.origin_country;
   const live = liveMfnOrigins(pricedEconomics(c));
-  const confs = sc.map((s) => s.prediction?.confidence ?? 0);
-  const bestConf = Math.max(...confs);
-  // A chip only marks a clear winner; on a tie it says nothing (#89). A move
-  // the plan search did not show is never "highest net" (D220).
-  const oneBestConf = confs.filter((x) => x === bestConf).length === 1;
   const top = highestNet(sc);
   return (
-    <div className="flex flex-col gap-5">
-    <PlanLine c={c} />
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
       {sc.map((s, i) => {
         const p = s.prediction ?? {};
@@ -353,71 +340,37 @@ function Cards({ sc, c }: { sc: Scenario[]; c: CaseResponse }) {
         const pc = planCheckOf(s);
         const words = pc ? planCheckWords(pc) : null;
         const differs = nothingMoves ? readsDiffer(c, s) : null;
+        const isPlan = top?.index === i && top.checked;
+        const sentence = nothingMoves
+          ? "Nothing moves, so nothing changes."
+          : isPlan
+            ? "The plan: the biggest yearly saving among moves a past decision backs."
+            : words
+              ? words.supported
+                ? words.line
+                : "It is almost backed, not backed. A broker should check before you rely on it."
+              : p.decisive_step || null;
         return (
-          <Panel key={i} className="flex flex-col gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-[15px] font-medium">{prettyLabel(s.label)}</h2>
-              {top?.index === i && <Chip tone={top.checked ? "ok" : undefined}>{top.checked ? "highest net" : "highest net · not precedent-checked"}</Chip>}
-              {confs[i] === bestConf && oneBestConf && sc.length > 1 && <Chip>highest engine confidence</Chip>}
-            </div>
-            <p className="flex items-center gap-3 text-[40px] leading-none tracking-[-0.06em]">
-              <Flag country={p.origin_country} size={30} />
+          <section key={i} aria-label={prettyLabel(s.label)} className={cx("biz-card flex flex-col gap-3 p-6", isPlan && "shadow-[0_8px_24px_rgba(19,33,58,0.05),inset_0_0_0_2px_var(--ok)]")}>
+            <h2 className="text-base font-semibold">{prettyLabel(s.label)}</h2>
+            <p className="flex items-center gap-3 text-[36px] font-medium leading-none tracking-[-0.03em]">
+              <Flag country={p.origin_country} size={28} />
               {p.origin_country}
             </p>
-            <span className="flex flex-wrap items-center gap-2 self-start">
-              {s.triage?.route === "auto" ? <Chip>{engineLabel(s)}</Chip> : <StatusChip route={s.triage?.route} />}
+            <span className="self-start">
+              {words ? (
+                <span className={cx("biz-chip", words.supported ? "ok" : "ask")}>{words.supported && pc?.supporting_ruling ? `Backed by ${pc.supporting_ruling}` : words.supported ? "Backed" : "Almost backed"}</span>
+              ) : s.triage?.route === "auto" ? (
+                <Chip>{engineLabel(s)}</Chip>
+              ) : (
+                <StatusChip route={s.triage?.route} />
+              )}
             </span>
-            {words && (
-              <div className={cx("border px-3 py-2 text-xs", words.supported ? "border-ok bg-ok-wash" : "border-dashed border-ask-line bg-ask-wash")}>
-                <p className="flex flex-wrap items-center gap-2">
-                  <span className="eyebrow">Plan search</span>
-                  <Chip tone={words.tone}>{words.chip}</Chip>
-                </p>
-                <p className={cx("duo mt-1", words.supported ? "text-ok" : "text-ask")}>
-                  {words.line}
-                  {pc?.supporting_ruling ? <> · closest support {pc.supporting_ruling}</> : null}.
-                </p>
-              </div>
-            )}
-            {differs && <p className="duo text-xs text-dim">{differs}</p>}
-            {(cmp?.moved?.length ?? 0) > 0 && (
-              <p className="flex flex-wrap items-center gap-1.5 text-xs">
-                <span className="text-dim">Moves</span>
-                {cmp!.moved!.map((m) => (
-                  <Chip key={`${m.group}-${m.to_plant}`} tone="ok">
-                    {groupName(m.group)}
-                  </Chip>
-                ))}
-                {cmp!.moved![0]?.to_plant && (
-                  <span className="text-dim">
-                    to {c.product?.plants?.find((pl) => pl.id === cmp!.moved![0].to_plant)?.name ?? cmp!.moved![0].to_plant}
-                  </span>
-                )}
-              </p>
-            )}
-            {(() => {
-              const o = originConf(p);
-              return (
-                <Ruler
-                  value={o.value}
-                  bar={o.bar}
-                  label={`${o.bar.toFixed(2)} auto-accept`}
-                  width={220}
-                  caption={o.calibrated ? <Term explain={copy.terms.calibrated.text}>{originConfCaption({ ...o, calibrated: false })}</Term> : originConfCaption(o)}
-                />
-              );
-            })()}
-            {p.decisive_step && <p className="duo clamp-2 text-[13px]">{p.decisive_step}</p>}
-            {cmp?.origin_differs_from_current && cur && (nothingMoves || !s.product) && (
-              <p className="duo text-[13px] text-ask">
-                △ Differs from CBP: <Country name={cur} />
-              </p>
-            )}
-            <div className="mt-auto border-t border-line pt-3">
-              <p className="eyebrow">Net per year · illustrative</p>
+            <div className="border-t border-line pt-3">
+              <p className="text-[13px] text-dim">Yearly saving</p>
               {cmp?.operations ? (
                 <>
-                  <p className={cx("mt-1 leading-none tracking-[-0.05em]", cmp.net_usd ? "text-[28px]" : "text-[20px]")}>{comparisonNetText(cmp)}</p>
+                  <p className="mt-1 font-mono text-[28px] leading-none tracking-[-0.03em]">{comparisonNetText(cmp)}</p>
                   <p className="mt-1.5 text-xs text-dim">
                     {nothingMoves
                       ? `Nothing moves, so duty stays at ${cur ?? "the current origin"}'s ${pct(cmp.duty_rate)}`
@@ -430,24 +383,48 @@ function Cards({ sc, c }: { sc: Scenario[]; c: CaseResponse }) {
                 </>
               ) : cmp && cmp.net_usd !== null && cmp.net_usd !== undefined ? (
                 <>
-                  <p className="mt-1 text-[28px] leading-none tracking-[-0.05em]">{money(cmp.net_usd)}</p>
-                  <p className="mt-1.5 text-xs text-dim">
-                    {nothingMoves
-                      ? `Nothing moves, so duty stays at ${cur ?? "the current origin"}'s ${pct(cmp.duty_rate)}`
-                      : `${money(cmp.duty_savings_usd)} duty saved − ${money(cmp.added_cost_usd)} added cost · duty ${pct(cmp.duty_rate)}`}
-                    {(nothingMoves ? cur && live.has(cur) : p.origin_country && live.has(p.origin_country)) ? ` (${MFN_ONLY})` : ""}
-                    {!s.product && cmp.origin_differs_from_current ? " · if the predicted origin holds" : ""}
-                  </p>
+                  <p className="mt-1 font-mono text-[28px] leading-none tracking-[-0.03em]">{money(cmp.net_usd)}</p>
+                  {!nothingMoves ? (
+                    <p className="mt-1.5 text-xs text-dim">
+                      {money(cmp.duty_savings_usd)} less tax − {money(cmp.added_cost_usd)} extra cost
+                      {p.origin_country && live.has(p.origin_country) ? ` (${MFN_ONLY})` : ""}
+                      {!s.product && cmp.origin_differs_from_current ? " · if the predicted origin holds" : ""}
+                    </p>
+                  ) : null}
                 </>
               ) : (
                 <p className="mt-1 text-xs text-dim">— add duty rates or costs</p>
               )}
             </div>
-          </Panel>
+            {sentence ? <p className="read text-sm leading-[21px] text-body">{sentence}</p> : null}
+            {differs && <p className="duo text-xs text-dim">{differs}</p>}
+            {cmp?.origin_differs_from_current && cur && (nothingMoves || !s.product) && (
+              <p className="duo text-[13px] text-ask">
+                △ Differs from Customs: <Country name={cur} />
+              </p>
+            )}
+          </section>
         );
       })}
     </div>
-    </div>
+  );
+}
+
+// How sure each setup's answer is, with the model's own number, in one
+// place instead of a ruler on every card (canvas 06).
+function HowSure({ sc }: { sc: Scenario[] }) {
+  return (
+    <ul className="flex flex-col gap-2 text-[13px]">
+      {sc.map((s, i) => {
+        const o = originConf(s.prediction ?? {});
+        return (
+          <li key={i} className="duo">
+            <span className="font-medium">{prettyLabel(s.label)}</span>: {originConfCaption(o)} · answers on its own from {o.bar.toFixed(2)}
+          </li>
+        );
+      })}
+      <li className="duo text-dim">{copy.terms.calibrated.text}</li>
+    </ul>
   );
 }
 

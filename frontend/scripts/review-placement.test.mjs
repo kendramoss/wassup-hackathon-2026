@@ -209,8 +209,8 @@ test("scenarios: saved scenarios show the scenario note and the scope line once;
   assert.equal(n.length, 1);
   assert.equal(n[0].props["data-review-note"], "scenarios");
   for (const s of [R.scenarios, R.scenariosBounded, J.compareScope]) assert.ok(noteText(n[0]).includes(s), s);
-  assert.ok(app.btn("Edit scenarios"));
-  assert.match(all(app), /highest net/, "existing chips stay");
+  assert.ok(app.btn("Edit setups"));
+  assert.match(all(app), /Yearly saving/, "the cards stay");
 });
 
 test("scenarios: no saved scenarios, no note", async () => {

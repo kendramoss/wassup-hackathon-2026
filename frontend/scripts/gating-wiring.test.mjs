@@ -138,7 +138,7 @@ test("scenarios with saved scenarios: Edit scenarios is gated for a read-only ca
   const sc = [{ label: "s", origin_country: "China" }];
   for (const [name, extra, gated] of STATES) {
     const app = await screen(scenarios, { case: { ...extra, scenarios: sc } });
-    const b = app.btn("Edit scenarios");
+    const b = app.btn("Edit setups");
     assert.ok(b, name);
     assert.equal(Boolean(b.props.disabled), gated, name);
   }

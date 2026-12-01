@@ -47,6 +47,9 @@ import { html } from "./render-support.mjs";
 // 1 Dec re-captured compare once, on purpose (canvas 07): a plain heading
 // and lead, the country picker in a card, the button says how many
 // countries, and the ranking fold is tagged Technical. No money markup changed.
+// 1 Dec re-captured scenarios once, on purpose (canvas 06): each card has one
+// chip, the yearly saving and one sentence; the plan banner and per-card
+// rulers are gone; money and how-sure fold below. Money figures unchanged.
 globalThis.window = new EventTarget();
 globalThis.document = Object.assign(new EventTarget(), { body: { style: {} }, activeElement: null });
 stubNavigation({ id: "c1", search: "target=Thailand" });
