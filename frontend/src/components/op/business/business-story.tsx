@@ -7,7 +7,7 @@
 // p50 4.6 s. The money row is the illustrative fixture ($500k / $180k).
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { BusinessBar } from "./business-bar";
 import { BusinessGun3D } from "./business-gun-3d";
 import { useDemoLinks } from "../demo-links";
@@ -261,33 +261,8 @@ export function BusinessStory() {
               <p className="biz-fine">Made for these roles. No customers yet.</p>
             </Text>
             <Actions next="Next: try it" />
-            {/* Chapter 6 (canvas 6Q, 1 Dec): the path as one line, the request large under it. */}
-            <div className="biz-visual biz-handoff">
-              <ol className="biz-hand-path" aria-label="From one check to an official decision">
-                <li className="biz-hand-node"><b>One check</b></li>
-                <li aria-hidden="true"><svg className="biz-hand-arrow" width="40" height="20" viewBox="0 0 40 20" aria-hidden="true" fill="none" stroke="var(--ok)" strokeWidth="1.6"><path d="M0 10h34M28 4l7 6-7 6" /></svg></li>
-                <li className="biz-hand-node req"><b>Ready request</b></li>
-                <li aria-hidden="true"><svg className="biz-hand-arrow" width="40" height="20" viewBox="0 0 40 20" aria-hidden="true" fill="none" stroke="var(--ok)" strokeWidth="1.6"><path d="M0 10h34M28 4l7 6-7 6" /></svg></li>
-                <li className="biz-hand-node strong"><b>Your broker</b></li>
-                <li aria-hidden="true"><svg className="biz-hand-arrow" width="40" height="20" viewBox="0 0 40 20" aria-hidden="true" fill="none" stroke="var(--ok)" strokeWidth="1.6"><path d="M0 10h34M28 4l7 6-7 6" /></svg></li>
-                <li className="biz-hand-node strong"><b>Official decision</b></li>
-              </ol>
-              <article className="biz-request" aria-label="Draft request for a ruling">
-                <span className="biz-request-kicker mono">Draft · 19 CFR Part 177</span>
-                <h3>Request for a ruling on country of origin</h3>
-                <dl>
-                  <dt>Product</dt><dd>Heat gun, 12.5 A, 120 V</dd>
-                  <dt>Parts made in</dt><dd>Thailand: motor and fan, circuit board, switch, power cord, housing</dd>
-                  <dt>Asked origin</dt><dd>Thailand</dd>
-                  <dt>Supported by</dt><dd className="mono">N345938</dd>
-                </dl>
-                <p className="biz-request-sign">Importer name and signature: <span>[your client]</span></p>
-                <div className="biz-request-foot">
-                  <span className="biz-stamp-th">MADE IN THAILAND</span>
-                  <span className="biz-hand-then">Your broker checks it, signs, sends it to U.S. Customs</span>
-                </div>
-              </article>
-            </div>
+            {/* Chapter 6 (canvas 6Q, 1 Dec): the path as one line, a card under it for each step. */}
+            <Handoff on={active === 5} />
           </Chapter>
 
           <Chapter i={6}>
@@ -565,6 +540,105 @@ const decisions = [
   { year: "2026", ref: "Official decision N357771 · 2026", fact: "Motor, fan, circuit board and cord now made in Thailand", stamp: "MADE IN: THAILAND", th: true },
   { year: "2022", ref: "Official decision N328954 · 2022", fact: "Motor, circuit board, switch and cord from China", stamp: "MADE IN: CHINA", th: false },
 ];
+
+// Chapter 6: the path from one check to an official decision. Each step has
+// its own card under the path.
+const handSteps = ["One check", "Ready request", "Your broker", "Official decision"];
+function Handoff({ on }: { on: boolean }) {
+  const [step, setStep] = useState(0);
+  // While the chapter is in view, the cards step 1, 2, 3, 4, then start
+  // again at 1, on repeat. A click on a step stops it there.
+  const [hold, setHold] = useState(false);
+  const [wasOn, setWasOn] = useState(on);
+  if (on !== wasOn) {
+    setWasOn(on);
+    if (on) { setStep(0); setHold(false); }
+  }
+  useEffect(() => {
+    if (!on || hold || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const t = setTimeout(() => setStep((s) => (s + 1) % handSteps.length), 3500);
+    return () => clearTimeout(t);
+  }, [on, hold, step]);
+  const card = (i: number) => `biz-request${step === i ? " on" : ""}`;
+  return (
+    <div className="biz-visual biz-handoff">
+      <ol className="biz-hand-path" aria-label="From one check to an official decision">
+        {handSteps.map((t, i) => (
+          <Fragment key={t}>
+            {i > 0 && <li aria-hidden="true"><svg className={`biz-hand-arrow${step >= i ? " done" : ""}`} width="40" height="20" viewBox="0 0 40 20" aria-hidden="true" fill="none" stroke="var(--ok)" strokeWidth="1.6"><path d="M0 10h34M28 4l7 6-7 6" /></svg></li>}
+            <li>
+              <button type="button" className={`biz-hand-node${i >= 2 ? " strong" : ""}${step === i ? " req" : ""}`} aria-pressed={step === i} onClick={() => { setStep(i); setHold(true); }}>
+                <b>{t}</b>
+              </button>
+            </li>
+          </Fragment>
+        ))}
+      </ol>
+      <div className="biz-hand-cards">
+        <article className={card(0)} aria-label="One check" aria-hidden={step !== 0}>
+          <span className="biz-request-kicker mono">Check · about 5 seconds</span>
+          <h3>Where is this heat gun made?</h3>
+          <dl>
+            <dt>Product</dt><dd>Heat gun, 12.5 A, 120 V</dd>
+            <dt>Parts listed</dt><dd>Motor and fan, circuit board, switch, power cord, housing, and where each is made</dd>
+            <dt>Likely country</dt><dd>Thailand</dd>
+            <dt>Based on</dt><dd className="mono">N345938</dd>
+          </dl>
+          <p className="biz-request-sign">A likely answer, not an official decision</p>
+          <div className="biz-request-foot">
+            <span className="biz-stamp-th">LIKELY: THAILAND</span>
+            <span className="biz-hand-then">Next, UndeLabs fills in the request</span>
+          </div>
+        </article>
+        <article className={card(1)} aria-label="Draft request for a ruling" aria-hidden={step !== 1}>
+          <span className="biz-request-kicker mono">Draft · 19 CFR Part 177</span>
+          <h3>Request for a ruling on country of origin</h3>
+          <dl>
+            <dt>Product</dt><dd>Heat gun, 12.5 A, 120 V</dd>
+            <dt>Parts made in</dt><dd>Thailand: motor and fan, circuit board, switch, power cord, housing</dd>
+            <dt>Asked origin</dt><dd>Thailand</dd>
+            <dt>Supported by</dt><dd className="mono">N345938</dd>
+          </dl>
+          <p className="biz-request-sign">Importer name and signature: <span>[your client]</span></p>
+          <div className="biz-request-foot">
+            <span className="biz-stamp-th">MADE IN THAILAND</span>
+            <span className="biz-hand-then">Your broker checks it, signs, sends it to U.S. Customs</span>
+          </div>
+        </article>
+        <article className={card(2)} aria-label="What your broker does" aria-hidden={step !== 2}>
+          <span className="biz-request-kicker mono">Your customs broker</span>
+          <h3>Checks the request and sends it</h3>
+          <dl>
+            <dt>Checks</dt><dd>The parts, where each is made, and the tariff code</dd>
+            <dt>Adds</dt><dd>Your company name and signature</dd>
+            <dt>Sends</dt><dd>The request to U.S. Customs</dd>
+            <dt>Starts from</dt><dd>A filled draft, not a blank form</dd>
+          </dl>
+          <p className="biz-request-sign">UndeLabs does not replace your broker</p>
+          <div className="biz-request-foot">
+            <span className="biz-stamp-th">SENT TO U.S. CUSTOMS</span>
+            <span className="biz-hand-then">Then U.S. Customs decides</span>
+          </div>
+        </article>
+        <article className={card(3)} aria-label="Official decision" aria-hidden={step !== 3}>
+          <span className="biz-request-kicker mono">U.S. Customs · official decision</span>
+          <h3>The answer you can rely on</h3>
+          <dl>
+            <dt>Wait</dt><dd>About 21 days</dd>
+            <dt>Decides</dt><dd>The country on the label, and so the import tax</dd>
+            <dt>For this product</dt><dd>Customs said Thailand in 2026, after the maker moved these parts</dd>
+            <dt>Decision</dt><dd className="mono">N357771</dd>
+          </dl>
+          <p className="biz-request-sign">Import tax: about 41.7% made in China, about 16.7% made in Thailand</p>
+          <div className="biz-request-foot">
+            <span className="biz-stamp-th">MADE IN THAILAND</span>
+            <span className="biz-hand-then">Official, from U.S. Customs</span>
+          </div>
+        </article>
+      </div>
+    </div>
+  );
+}
 
 function Decisions() {
   const [front, setFront] = useState("2026");

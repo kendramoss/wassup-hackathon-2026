@@ -718,3 +718,31 @@
 .biz-request-foot .biz-hand-then { font-size: 16px; }
 /* Chapter 6: the path and request sit to the right, away from the team list (1 Dec). */
 @media (min-width: 1024px) { #ch6 .biz-visual.biz-handoff { justify-self: end !important; } }
+
+/* Chapter 6: each step on the path is a button with its own card under it.
+   The cards share one grid cell, so the box keeps the tallest card's height
+   and nothing jumps when they switch. */
+.biz-hand-path button.biz-hand-node { border: 0; font: inherit; cursor: pointer; transition: box-shadow 300ms ease, background-color 300ms ease; }
+.biz-hand-path button.biz-hand-node:focus-visible { outline: 2px solid var(--ok); outline-offset: 2px; }
+.biz-hand-path button.biz-hand-node.req { background: #ffffff; }
+.biz-hand-path .biz-hand-arrow { opacity: 0.35; transition: opacity 300ms ease; }
+.biz-hand-path .biz-hand-arrow.done { opacity: 1; }
+.biz-hand-cards { display: grid; width: 738px; max-width: 100%; }
+.biz-hand-cards > .biz-request { grid-area: 1 / 1; width: auto; visibility: hidden; opacity: 0; transition: opacity 250ms ease, visibility 0s 250ms; }
+.biz-hand-cards > .biz-request.on { visibility: visible; opacity: 1; transition: opacity 250ms ease; }
+.biz-request .biz-stamp-th { display: inline-block; }
+@media (prefers-reduced-motion: no-preference) {
+  .biz-hand-cards > .biz-request.on { animation: biz-hand-in 400ms cubic-bezier(0.2, 0.7, 0.2, 1); }
+  .biz-hand-cards > .on dl > * { animation: biz-hand-fill 260ms ease-out both; }
+  .biz-hand-cards > .on dl > :nth-child(-n+2) { animation-delay: 200ms; }
+  .biz-hand-cards > .on dl > :nth-child(n+3):nth-child(-n+4) { animation-delay: 350ms; }
+  .biz-hand-cards > .on dl > :nth-child(n+5):nth-child(-n+6) { animation-delay: 500ms; }
+  .biz-hand-cards > .on dl > :nth-child(n+7) { animation-delay: 650ms; }
+  .biz-hand-cards > .on .biz-request-sign { animation: biz-hand-fill 260ms ease-out 800ms both; }
+  .biz-hand-cards > .on .biz-stamp-th { animation: biz-hand-stamp 380ms cubic-bezier(0.3, 1.4, 0.5, 1) 1000ms both; }
+  .biz-hand-cards > .on .biz-hand-then { animation: biz-hand-fill 300ms ease-out 1300ms both; }
+}
+@media (prefers-reduced-motion: reduce) { .biz-hand-cards > .biz-request, .biz-hand-path .biz-hand-arrow, .biz-hand-path button.biz-hand-node { transition: none; } }
+@keyframes biz-hand-in { from { opacity: 0; transform: translateY(10px); } }
+@keyframes biz-hand-fill { from { opacity: 0; } }
+@keyframes biz-hand-stamp { from { opacity: 0; transform: scale(1.8) rotate(-6deg); } }
