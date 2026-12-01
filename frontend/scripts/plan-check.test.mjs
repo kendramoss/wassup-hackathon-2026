@@ -108,7 +108,7 @@ test("origin: the pinned demo explains its watch and the second reading", async 
   const c = { ...caseJson, watch: { ...caseJson.watch, basis: undefined } };
   const text = all(await screen(OriginStep, c));
   assert.match(text, /Two inputs, two answers/);
-  assert.match(text, /not available on this demo/);
+  assert.match(text, /not available on this (demo|example)/);
   assert.doesNotMatch(text, /older version of UndeLabs that did not record/);
 });
 

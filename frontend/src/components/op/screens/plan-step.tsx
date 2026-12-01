@@ -7,7 +7,7 @@ import { api, ApiError, opLock, opsActive, saveEconomics, streamPlan, withStaleF
 import { VIEWER_REASON, caseReadOnly, writeGate } from "@/lib/roles";
 import { copy } from "@/lib/copy";
 import { demoFor } from "@/lib/demo-store";
-import { BAR, conf, isProxy, money, originShort } from "@/lib/format";
+import { BAR, conf, isProxy, money } from "@/lib/format";
 import { decisionHref } from "@/lib/method";
 import { useStepLabel } from "../demo-tour";
 import { CaseShell, currentOrigin, type CaseCtx } from "../case-shell";
@@ -25,7 +25,7 @@ import { ReviewNote } from "../review-note";
 import { backtestState, type DemoChangeLookup } from "../plan-bits";
 import { regimeOf } from "@/lib/regime";
 import { pricedEconomics } from "@/lib/live-mfn";
-import { Button, ButtonLink, Chip, Country, Dimension, Drawer, Flag, Fold, MiniRuler, Panel, PanelHead, RulingLink, Ruler, ScrollX, cx } from "../ui";
+import { Button, ButtonLink, Chip, Country, Dimension, Drawer, Flag, Fold, MiniRuler, RulingLink, ScrollX, cx } from "../ui";
 
 export function PlanStep() {
   return <CaseShell tab="plan">{(ctx) => <PlanScreen {...ctx} />}</CaseShell>;
@@ -463,7 +463,6 @@ function PlanSearch({ id, c, setCase }: CaseCtx) {
           objective={result.objective}
           result={result}
           backtest={btShown}
-          from={from}
           // The search's own count; the "No change" baseline isn't a move.
           total={(result.stats as Record<string, number> | undefined)?.moves_searched ?? (result.plans?.length ?? 0) + (result.rejected ?? []).filter((p) => p.rejection_kind !== "current_setup").length}
         />
@@ -475,7 +474,6 @@ function PlanSearch({ id, c, setCase }: CaseCtx) {
       <Main className="flex flex-col gap-8">
         {error ? isNoTemplateError(error) ? <NoPlanTemplateNote id={id} /> : <ErrorBox error={error} onRetry={run} demoTitle={c.display_name} /> : null}
         {result && !searching && stale && <StaleMoneyBanner kind="plan" onRun={run} readOnly={readOnly} busy={!req} />}
-        {result && !searching && <ReviewNote place="plan" best={Boolean(best)} />}
         {!result && !searching && (
           // The action first, then the inputs it uses: money is optional and
           // illustrative, so it folds under a one-line summary (open when
@@ -514,83 +512,83 @@ function PlanSearch({ id, c, setCase }: CaseCtx) {
             (left) beside what to do next (right); the rest folds (17 Oct). */}
         {result && <AllMoves result={result} onDraft={draft} stale={stale} product={c.product} asOf={c.date} />}
         {result && (
-          <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_320px]">
-            <div className="flex min-w-0 flex-col gap-6">
-              {lead && <WhySupported plan={lead} asOf={c.date} />}
-              <div>
-                {lead && c.product && (
-                  <Fold title={`${best ? "Best plan" : "Closest move"}, by plant`} meta={best ? "moved in blue" : "below the bar"}>
-                    <PlantDiagram product={c.product} plan={lead} below={!best} />
-                  </Fold>
-                )}
-                <Fold title="Money · illustrative" meta={economics.annual_import_value_usd ? `${money(economics.annual_import_value_usd)} imports a year` : "no import value yet"}>
-                  <p className="duo text-[13px]">
-                    {economics.annual_import_value_usd ? `${money(economics.annual_import_value_usd)} imports a year` : "No import value yet"}
-                    {Object.keys(economics.duty_rates ?? {}).length ? ` · duty ${Object.entries(economics.duty_rates ?? {}).map(([k, v]) => `${k} ${Math.round(v * 1000) / 10}%`).join(", ")}` : ""}{" "}
-                    <button type="button" className="inline-flex min-h-6 items-center text-ok underline underline-offset-2" onClick={() => setShowMoney(true)} aria-haspopup="dialog">
-                      Edit
-                    </button>
-                  </p>
-                </Fold>
-                {result.backtest && btState !== "ready" ? (
-                  <Fold id="backtest" title="Backtest against CBP's actual ruling" open>
-                    <p role="status" className="duo text-[13px] text-dim">
-                      {btState === "loading" ? (
-                        copy.plan.backtestLoading
-                      ) : (
-                        <>
-                          {copy.plan.backtestFailed}{" "}
-                          <button
-                            type="button"
-                            className="inline-flex min-h-6 items-center text-ok underline underline-offset-2"
-                            onClick={() => {
-                              setLookup(null);
-                              setLookupTry((n) => n + 1);
-                            }}
-                          >
-                            {copy.plan.backtestRetry}
-                          </button>
-                        </>
-                      )}
-                    </p>
-                  </Fold>
-                ) : result.backtest && btShown ? (
-                  // Open by default (judge panel round 4): the backtest is the
-                  // strongest evidence on this screen, so it is not behind a click.
-                  <Fold
-                    id="backtest"
-                    title="Backtest against CBP's actual ruling"
-                    meta={best && btShown ? backtestShort(btShown) : undefined}
-                    open
-                  >
-                    {btShown ? (
-                      <BacktestPanel
-                        v={btShown}
-                        source={typeof (result.backtest as Record<string, unknown>).source === "string" ? String((result.backtest as Record<string, unknown>).source) : undefined}
-                        closest={best ? undefined : closest}
-                        target={target}
-                        from={from}
-                        tour={tour}
-                        next={tour && lead ? draftHref(moveKey(lead)) : undefined}
-                      />
-                    ) : null}
-                  </Fold>
-                ) : null}
-                {result.stats ? (
-                  <Fold title="Search details" meta={`${(result.stats as Record<string, number>).moves_searched} moves searched`}>
-                    <Stats stats={result.stats as Record<string, number>} proxy={isProxy(c.llm_provider)} />
-                  </Fold>
-                ) : null}
-              </div>
-            </div>
-            <NextSteps
-              steps={[{ label: copy.plan.compare, href: `/cases/${encodeURIComponent(id)}/compare` }]}
-              suggestions={[
-                // Only when the nets can't be worked out yet.
-                ...(!economics.annual_import_value_usd ? [{ label: "Add money inputs to see the net per year", onClick: () => setShowMoney(true) }] : []),
-                { label: "Try your own what-ifs", href: `/cases/${encodeURIComponent(id)}/scenarios` },
-              ]}
-            />
+          <div>
+            {lead && (
+              <Fold title={lead.shown ? "Why it's backed" : "Why it's close"} meta="the past decision, side by side">
+                <WhySupported plan={lead} asOf={c.date} />
+              </Fold>
+            )}
+            {lead && c.product && (
+              <Fold title="Your plants after the move" meta="what moves where">
+                {movedParts(c.product, lead).some((g) => g.items.length > 0) ? <MoveIncludes product={c.product} plan={lead} /> : null}
+                <PlantDiagram product={c.product} plan={lead} below={!best} />
+              </Fold>
+            )}
+            <Fold title="Money assumptions" meta={economics.annual_import_value_usd ? `${money(economics.annual_import_value_usd)} imports a year · edit` : "no import value yet · edit"}>
+              <p className="duo text-[13px]">
+                {economics.annual_import_value_usd ? `${money(economics.annual_import_value_usd)} imports a year` : "No import value yet"}
+                {Object.keys(economics.duty_rates ?? {}).length ? ` · duty ${Object.entries(economics.duty_rates ?? {}).map(([k, v]) => `${k} ${Math.round(v * 1000) / 10}%`).join(", ")}` : ""}{" "}
+                <button type="button" className="inline-flex min-h-6 items-center text-ok underline underline-offset-2" onClick={() => setShowMoney(true)} aria-haspopup="dialog">
+                  Edit
+                </button>
+              </p>
+            </Fold>
+            {result.backtest && btState !== "ready" ? (
+              <Fold id="backtest" title="Backtest against Customs' real decision" open>
+                <p role="status" className="duo text-[13px] text-dim">
+                  {btState === "loading" ? (
+                    copy.plan.backtestLoading
+                  ) : (
+                    <>
+                      {copy.plan.backtestFailed}{" "}
+                      <button
+                        type="button"
+                        className="inline-flex min-h-6 items-center text-ok underline underline-offset-2"
+                        onClick={() => {
+                          setLookup(null);
+                          setLookupTry((n) => n + 1);
+                        }}
+                      >
+                        {copy.plan.backtestRetry}
+                      </button>
+                    </>
+                  )}
+                </p>
+              </Fold>
+            ) : result.backtest && btShown ? (
+              <Fold id="backtest" title="Backtest against Customs' real decision" meta={best ? backtestShort(btShown) : undefined} open={tour}>
+                <BacktestPanel
+                  v={btShown}
+                  source={typeof (result.backtest as Record<string, unknown>).source === "string" ? String((result.backtest as Record<string, unknown>).source) : undefined}
+                  closest={best ? undefined : closest}
+                  target={target}
+                  from={from}
+                  tour={tour}
+                  next={tour && lead ? draftHref(moveKey(lead)) : undefined}
+                />
+              </Fold>
+            ) : null}
+            {result.stats ? (
+              <Fold
+                title={
+                  <>
+                    How the moves were searched
+                    <span className="ml-2 rounded-md bg-wash px-2 py-0.5 text-xs font-normal text-dim">Technical</span>
+                  </>
+                }
+                meta={`${(result.stats as Record<string, number>).moves_searched} moves, precedent check bar ${BAR}`}
+              >
+                <Stats stats={result.stats as Record<string, number>} proxy={isProxy(c.llm_provider)} />
+                <div className="mt-4">
+                  <AllTrails result={result} />
+                </div>
+              </Fold>
+            ) : null}
+          </div>
+        )}
+        {result && !searching && (
+          <div className="border-t border-line pt-3.5">
+            <ReviewNote place="plan" best={Boolean(best)} />
           </div>
         )}
         {showMoney && (
@@ -649,14 +647,6 @@ function PlanSearch({ id, c, setCase }: CaseCtx) {
   );
 }
 
-// "No change" is the baseline, not a move: "3 more moves and the
-// no-change row" keeps the count in line with "Moves searched" (#90).
-function moreLabel(hidden: number, withBaseline: boolean): string {
-  const moves = withBaseline ? hidden - 1 : hidden;
-  if (!withBaseline) return `${moves} more ${moves === 1 ? "move" : "moves"}`;
-  return moves > 0 ? `${moves} more ${moves === 1 ? "move" : "moves"} and the no-change row` : "Show the no-change row";
-}
-
 function Band({ children, left, right }: { children: React.ReactNode; left?: React.ReactNode; right?: string }) {
   return (
     <section aria-label="Plan summary" className="border-b border-dashed border-guide">
@@ -706,21 +696,17 @@ function PlanBand({
   plan,
   target,
   below,
-  shown,
-  total,
   stale,
   demoted,
   objective,
   product,
   backtest,
-  from,
   result,
 }: {
   result?: PlanResult;
   plan: Plan;
   product?: Product | null;
   backtest?: BacktestView;
-  from: string;
   target: string;
   below: boolean;
   shown: number;
@@ -732,68 +718,49 @@ function PlanBand({
   const stepNo = useStepLabel("plan", "Step 3 of 4");
   const v = plan.verdict?.confidence;
   const small = smallestSupported(result?.plans ?? [], product);
+  const support = plan.verdict?.supporting_ruling;
+  // Canvas "Every page, proposed" 04 (1 Dec): the best move is the headline
+  // with the yearly money beside it; the check's ruler and the reaches-origin
+  // chip are gone (the folds below hold them).
   return (
-    <Band
-      left={
-        <>
-          {below ? 0 : shown} of {total} moves backed by an earlier ruling (<Term explain={copy.terms.bar.text}>bar {BAR}</Term>)
-          {demoted ? ` (${demoted} more cleared it but not your operating inputs)` : null}
-        </>
-      }
-      right={below ? "closest first" : undefined}>
-      <div>
-        <p className={cx("eyebrow", below && "text-ask")}>{stepNo} · {below ? copy.plan.none : copy.plan.best}</p>
-        <h1 className="duo mt-1 text-[26px] font-normal leading-tight tracking-[-0.05em] sm:text-[32px]">
-          {below ? "Closest: move " : "Move "}
-          <Explained text={sentence(plan)} terms={["pcba"]} /> to <To country={target} />
-        </h1>
-        {movedParts(product, plan).some((g) => g.items.length > 0) ? (
-          <details className="group mt-2 max-w-[80ch] text-xs">
-            <summary className="inline-flex min-h-6 cursor-pointer list-none items-center gap-1.5 text-ok [&::-webkit-details-marker]:hidden">
-              <span aria-hidden="true" className="inline-block w-3 text-dim transition-transform group-open:rotate-90">
-                ▸
-              </span>
-              {copy.plan.partsThatMove}
-            </summary>
-            <MoveIncludes product={product} plan={plan} />
-          </details>
-        ) : null}
-        <div className="mt-4 flex flex-wrap gap-2">
-          {below ? <Chip tone="ask">△ Below the bar · {conf(v)}</Chip> : <Chip tone="ok">{copy.plan.supported}</Chip>}
-          {!below && <TierChip plan={plan} result={result} />}
-          {!below && small === plan && <Chip>{copy.plan.tier.smallest}</Chip>}
-          <Chip>
-            Reaches <Country name={plan.prediction?.origin_country} /> · origin {originShort(plan.prediction)}
-          </Chip>
-          <PlanRuleChip plan={plan} explain />
-        </div>
-        <PlanRuleNote plan={plan} className="mt-2 max-w-[80ch]" />
-        {!below && small && small !== plan ? (
-          <p className="duo mt-2 max-w-[80ch] text-xs text-dim">{copy.plan.tier.smallestLine(movePhrase(small, product?.family), partsMoved(small, product))}</p>
-        ) : null}
-      </div>
-      <div>
-        <BandNet plan={plan} below={below} stale={stale} objective={objective} />
-      </div>
-      <div>
-        <p className="eyebrow">
-          <Term explain={copy.terms.check.text}>Precedent check</Term>
-        </p>
-        <Ruler value={v} caption={[`check ${conf(v)}`, agreementWords(plan.verdict?.agreement)].filter(Boolean).join(" · ")} />
-        {!below && backtest ? (
-          // The backtest beside the check (judge panel round 4): what the
-          // manufacturer really changed, from CBP's later ruling. Round 5
-          // (D310): count only parts that changed origin, say what the plan
-          // moves beyond that, and that the test is not blind.
-          <p className="duo mt-3 text-xs">
-            <span className="text-body">Backtest:</span> {backtestWords(backtest, target, from)}{" "}
-            <a href="#backtest" className="whitespace-nowrap text-ok underline underline-offset-2">
-              See the parts ↓
-            </a>
+    <section aria-label="Plan summary" className="column mx-auto w-full max-w-[1240px] px-4 pt-10 sm:px-10">
+      <div className="grid items-end gap-10 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="flex min-w-0 flex-col gap-3.5">
+          <p className={cx("eyebrow", below && "text-ask")}>
+            {stepNo} · {below ? copy.plan.none : "The best move"}
           </p>
-        ) : null}
+          <h1 className="text-[32px] font-medium leading-tight tracking-[-0.03em] sm:text-[40px]">
+            {below ? "Closest: move " : "Move "}
+            <Explained text={sentence(plan)} terms={["pcba"]} /> to <To country={target} />
+          </h1>
+          <div className="flex flex-wrap gap-2.5">
+            {below ? (
+              <Chip tone="ask" className="biz-chip ask">△ Below the bar · {conf(v)}</Chip>
+            ) : (
+              <Chip tone="ok" className="biz-chip ok">
+                Backed by {support ? <>past decision <RulingLink id={support} support /></> : "a past decision"}
+              </Chip>
+            )}
+            {!below && backtest ? (
+              <a href="#backtest" className="biz-chip ok">
+                {backtestShort(backtest)}
+              </a>
+            ) : null}
+            {!below && small === plan ? <Chip className="biz-chip">Smallest move that works</Chip> : null}
+            {!below ? <TierChip plan={plan} result={result} /> : null}
+            <PlanRuleChip plan={plan} explain />
+          </div>
+          <PlanRuleNote plan={plan} className="max-w-[80ch]" />
+          {!below && small && small !== plan ? (
+            <p className="duo max-w-[80ch] text-xs text-dim">{copy.plan.tier.smallestLine(movePhrase(small, product?.family), partsMoved(small, product))}</p>
+          ) : null}
+          {demoted ? <p className="text-[13px] text-dim">{demoted} more cleared it but not your operating inputs.</p> : null}
+        </div>
+        <div className="biz-card p-6">
+          <BandNet plan={plan} below={below} stale={stale} objective={objective} />
+        </div>
       </div>
-    </Band>
+    </section>
   );
 }
 
@@ -997,21 +964,25 @@ function AllMoves({ result, onDraft, stale, product, asOf }: { result: PlanResul
   // A result stored before D341 keeps its net-only order (it is the order
   // the stored backtest read); say so when that could differ.
   const storedOrder = !result.ranking && (result.plans?.length ?? 0) > 1;
+  const plans = result.plans?.length ?? 0;
   return (
-    <section className="min-w-0">
-      <h2 className="eyebrow mb-2.5">
-        Moves searched · {moves} · {result.plans?.length ? (storedOrder ? "best net first" : result.ranking?.rule === "tier_then_rule_then_net" ? copy.plan.tier.orderRule : copy.plan.tier.order) : "closest first by precedent check"}
-      </h2>
-      {storedOrder ? <p className="duo mb-2 text-xs text-dim">{copy.plan.tier.stored}</p> : null}
-      {planRuleCaption(result) ? <p className="duo mb-2 max-w-[80ch] text-xs text-dim">{planRuleCaption(result)}</p> : null}
-      {/* A table from sm up; on phones each move is a card, so the precedent
-          check and net per year stay in view (#96). */}
-      <div className="relative overflow-x-auto">
-        <table className="w-full border-collapse border border-line bg-sheet text-[13px] max-sm:block sm:min-w-[560px]">
+    <section className="biz-card min-w-0 p-6 sm:p-8" aria-labelledby="moves-h">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <h2 id="moves-h" className="text-[22px] font-medium tracking-[-0.02em]">
+          {plans ? "Moves that work" : "Moves searched, closest first"}
+        </h2>
+        <span className="text-[13px] text-dim">
+          {plans} of {moves} moves are backed by a past decision
+        </span>
+      </div>
+      {storedOrder ? <p className="duo mt-2 text-xs text-dim">{copy.plan.tier.stored}</p> : null}
+      {planRuleCaption(result) ? <p className="duo mt-2 max-w-[80ch] text-xs text-dim">{planRuleCaption(result)}</p> : null}
+      <div className="relative mt-3 overflow-x-auto">
+        <table className="w-full border-collapse text-[15px] max-sm:block sm:min-w-[560px]">
           <thead className="max-sm:sr-only">
             <tr>
-              {["Move", "Outcome", "Precedent check", "Net per year", ""].map((h, i) => (
-                <th key={i} scope="col" className="whitespace-nowrap border-b border-line bg-paper px-3.5 py-2.5 text-left text-[11px] font-medium uppercase tracking-[0.08em] text-dim">
+              {["Move", "Backed by", "Yearly saving", ""].map((h, i) => (
+                <th key={i} scope="col" className="whitespace-nowrap border-b border-line py-2 pr-4 text-left text-[12.5px] font-normal text-dim">
                   {h || <span className="sr-only">Draft</span>}
                 </th>
               ))}
@@ -1022,69 +993,49 @@ function AllMoves({ result, onDraft, stale, product, asOf }: { result: PlanResul
               const key = moveKey(p);
               const grey = !p.shown;
               return (
-                <tr key={key || "baseline"} className={cx("border-b border-line last:border-0 max-sm:grid max-sm:grid-cols-[1fr_auto] max-sm:items-center max-sm:gap-x-3 max-sm:gap-y-2 max-sm:px-3.5 max-sm:py-3", grey && "text-dim")}>
-                  <td className="duo px-3.5 py-2.5 text-ink max-sm:col-span-2 max-sm:p-0">
+                <tr key={key || "baseline"} className={cx("border-b border-line/60 align-top last:border-0 max-sm:grid max-sm:grid-cols-[1fr_auto] max-sm:gap-x-3 max-sm:gap-y-1.5 max-sm:py-3", grey && "text-dim")}>
+                  <td className="duo py-3.5 pr-4 text-ink max-sm:col-span-2 max-sm:p-0">
                     {p.description}
-                    <span className="mt-0.5 block text-xs text-dim">
-                      {p.shown ? (
-                        <>
-                          Supported by {p.verdict?.supporting_ruling ? <RulingLink id={p.verdict.supporting_ruling} asOf={asOf} support /> : "an earlier ruling"}
-                          {p.verdict?.counter_ruling ? (
-                            <>
-                              ; counter <RulingLink id={p.verdict.counter_ruling} />
-                            </>
-                          ) : null}
-                        </>
-                      ) : p.rejection_kind === "below_confidence_bar" ? (
-                        <>
-                          {p.verdict?.supporting_ruling ? (
-                            <>
-                              Closest support <RulingLink id={p.verdict.supporting_ruling} asOf={asOf} support />
-                            </>
-                          ) : (
-                            copy.plan.belowBarRow(conf(p.verdict?.confidence))
-                          )}
-                        </>
-                      ) : isCostRejection(p) ? (
-                        <>
-                          <b className="font-medium text-ink">{copy.opsResult.rejectedOps}.</b> {stale ? copy.opsResult.rejectedOpsStale : p.rejection_reason}
-                        </>
-                      ) : (
-                        p.rejection_reason
-                      )}
-                    </span>
+                    {p.shown && small === p ? <span className="biz-chip ml-2 align-middle">Smallest move that works</span> : null}
+                    {!p.shown ? <span className="ml-2 align-middle">{outcome(p)}</span> : null}
+                    {isCostRejection(p) ? (
+                      <span className="mt-0.5 block text-xs text-dim">
+                        <b className="font-medium text-ink">{copy.opsResult.rejectedOps}.</b> {stale ? copy.opsResult.rejectedOpsStale : p.rejection_reason}
+                      </span>
+                    ) : p.rejection_kind === "below_confidence_bar" && !p.verdict?.supporting_ruling ? (
+                      <span className="mt-0.5 block text-xs text-dim">{copy.plan.belowBarRow(conf(p.verdict?.confidence))}</span>
+                    ) : !p.shown && p.rejection_kind !== "below_confidence_bar" && p.rejection_reason ? (
+                      <span className="mt-0.5 block text-xs text-dim">{p.rejection_reason}</span>
+                    ) : null}
                     {p.operations && !stale && <OpsDetail ops={p.operations} objective={result.objective} className="mt-1.5" />}
-                    {p.shown || p.rule_check ? (
+                    {p.rule_check ? (
                       <span className="mt-1 flex flex-wrap gap-1.5">
-                        {p.shown ? <TierChip plan={p} result={result} /> : null}
-                        {p.shown && small === p ? <Chip>{copy.plan.tier.smallest}</Chip> : null}
                         <PlanRuleChip plan={p} />
                       </span>
                     ) : null}
                     <PlanRuleNote plan={p} className="mt-0.5" />
                     {p.from_advice && <span className="mt-0.5 block text-xs text-ask">{copy.plan.advice.tried}</span>}
                     {p.near_miss && <NearMiss nm={p.near_miss} fallbackRuling={p.verdict?.supporting_ruling} />}
-                    <CheckTrail trail={p.verdict?.trail} />
                   </td>
-                  <td className="px-3.5 py-2.5 max-sm:p-0">{outcome(p)}</td>
-                  <td className="px-3.5 py-2.5 max-sm:col-start-1 max-sm:p-0">
-                    <span className="mb-0.5 block text-[11px] uppercase tracking-[0.06em] text-dim sm:hidden">Precedent check</span>
-                    <MiniRuler value={p.verdict?.confidence} />
-                    {p.verdict?.confidence != null && (
-                      <span className="mt-0.5 block text-xs text-dim">
-                        <span className="font-mono tabular-nums">{conf(p.verdict.confidence)}</span>
-                        {agreementWords(p.verdict.agreement) ? ` · ${agreementWords(p.verdict.agreement)}` : ""}
-                      </span>
+                  <td className="whitespace-nowrap py-3.5 pr-4 text-[13px] text-dim max-sm:p-0">
+                    {p.verdict?.supporting_ruling ? (
+                      <>
+                        {p.shown ? "Backed by " : "Closest "}
+                        <RulingLink id={p.verdict.supporting_ruling} asOf={asOf} support />
+                      </>
+                    ) : p.rejection_kind === "current_setup" ? (
+                      "—"
+                    ) : (
+                      "none found"
                     )}
                   </td>
-                  <td className="whitespace-nowrap px-3.5 py-2.5 max-sm:col-start-2 max-sm:row-start-2 max-sm:p-0 max-sm:text-right">
-                    <span className="mb-0.5 block text-[11px] uppercase tracking-[0.06em] text-dim sm:hidden">Net per year</span>
-                    {stale ? <span className="text-dim">{copy.stale.hidden}</span> : netText(p)}
-                    {p.operations && !stale && <OpsScope ops={p.operations} className="mt-1 max-w-[30ch] whitespace-normal text-[11px]" />}
+                  <td className="whitespace-nowrap py-3.5 pr-4 font-mono text-[17px] tabular-nums max-sm:p-0 max-sm:text-right">
+                    {stale ? <span className="font-sans text-sm text-dim">{copy.stale.hidden}</span> : netText(p)}
+                    {p.operations && !stale && <OpsScope ops={p.operations} className="mt-1 max-w-[30ch] whitespace-normal font-sans text-[11px]" />}
                   </td>
-                  <td className="px-3.5 py-2.5 text-right max-sm:col-span-2 max-sm:p-0 max-sm:text-left empty:max-sm:hidden">
+                  <td className="py-3.5 text-right max-sm:col-span-2 max-sm:p-0 max-sm:text-left empty:max-sm:hidden">
                     {(p.shown || p.rejection_kind === "below_confidence_bar") && key ? (
-                      <button type="button" className="whitespace-nowrap text-xs text-ok hover:underline" onClick={() => onDraft(key)}>
+                      <button type="button" className="inline-flex min-h-11 items-center whitespace-nowrap text-sm text-ok hover:underline sm:min-h-0" onClick={() => onDraft(key)}>
                         Draft{p.shown ? "" : " (below bar)"} →
                       </button>
                     ) : null}
@@ -1096,12 +1047,29 @@ function AllMoves({ result, onDraft, stale, product, asOf }: { result: PlanResul
         </table>
       </div>
       {every.length > 3 && (
-        <button type="button" className="mt-2 text-[13px] text-ok hover:underline" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-          {open ? "Show the top 3" : moreLabel(every.length - 3, noChange.length > 0)}
+        <button type="button" className="mt-3 inline-flex min-h-11 items-center text-sm text-ok hover:underline" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+          {open ? "Show the top 3" : `Show the other ${every.length - 3}, including the ones that don't work`}
         </button>
       )}
       {open && result.duty_rates_note && <p className="duo mt-2 text-xs text-dim">Duty rates: {result.duty_rates_note}</p>}
     </section>
+  );
+}
+
+// How the check found each move's rulings, for every move in one place
+// (canvas 04: one fold for all, not one per row).
+function AllTrails({ result }: { result: PlanResult }) {
+  const rows = [...(result.plans ?? []), ...(result.rejected ?? [])].filter((p) => p.verdict?.trail?.length);
+  if (!rows.length) return <p className="duo text-[13px] text-dim">No search trail was recorded for these moves.</p>;
+  return (
+    <div className="flex flex-col gap-3">
+      {rows.map((p) => (
+        <div key={moveKey(p) || "baseline"}>
+          <p className="duo text-[13px] font-medium">{p.description}</p>
+          <CheckTrail trail={p.verdict?.trail} />
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -1199,11 +1167,6 @@ function backtestShort(v: BacktestView): string {
 }
 
 // The band's sentence: what the comparison is, and that it is not blind.
-function backtestWords(v: BacktestView, target: string, from: string): string {
-  const of = v.missed.length === 0 ? `all ${parts(v.changed.length)}` : `${v.moved.length} of the ${parts(v.changed.length)}`;
-  const kept = v.alsoKept.length ? `, and ${v.alsoKept.length} it kept in ${from}` : "";
-  return `moves ${of} the maker really moved to ${target}${v.ruling ? ` (${v.ruling})` : ""}${kept}. Not a blind test.`;
-}
 
 // With no plan over the bar the backend compares CBP's change with nothing,
 // so the view compares it with the closest move the page highlights instead.

@@ -9,14 +9,14 @@ import { copy } from "@/lib/copy";
 import { VIEWER_REASON, caseReadOnly } from "@/lib/roles";
 import { recordExport } from "@/lib/record-export";
 import { CaseShell, type CaseCtx } from "../case-shell";
-import { ErrorBox, Footer, Main, Next, NextSteps } from "../chrome";
+import { ErrorBox, Footer, Main, Next } from "../chrome";
 import { moveKey, movePhrase } from "../plan-bits";
 import { tourHref, useStepLabel, useTour } from "../demo-tour";
 import { ReviewNotes, fillIn, letterComponents } from "../letter";
 import { ReviewNote } from "../review-note";
 import { BrokerReviews } from "../broker-reviews";
 import { BrokerPreview } from "../broker-preview";
-import { Button, Panel, PanelHead, Spinner, cx } from "../ui";
+import { Button, Fold, Spinner, cx } from "../ui";
 
 export function DraftStep() {
   return <CaseShell tab="draft">{(ctx) => <Draft {...ctx} />}</CaseShell>;
@@ -59,6 +59,7 @@ function Draft({ id, c, setCase }: CaseCtx) {
   const [error, setError] = useState<unknown>(null);
   const draft = drafts[format] ?? null;
   const [values, setValues] = useState<Record<string, string>>({});
+  const [moreFields, setMoreFields] = useState(false);
   const formId = useId();
 
   const pick = move ? { move_key: move, target } : {};
@@ -129,131 +130,143 @@ function Draft({ id, c, setCase }: CaseCtx) {
 
   return (
     <>
-      <Main className="grid gap-10 lg:grid-cols-[360px_minmax(0,1fr)]">
-        <div className="no-print flex flex-col gap-5">
-          <div>
-            <p className="eyebrow">{stepNo} · Draft for broker</p>
-            <h1 className="mt-1 text-xl tracking-[-0.04em]">Ruling request</h1>
-            {/* The shown plan is the default letter; today's setup is the
-                second choice, and the other way round when asked for. */}
-            {defaulted && shownPlan ? (
-              <p className="duo mt-2 text-sm">
-                <span className="block text-[13px] text-dim">
-                  Move {movePhrase(shownPlan)}
-                  {c.plan?.target ? ` to ${c.plan.target}` : ""}.
-                </span>
-                <Link href={tourHref(`/cases/${encodeURIComponent(id)}/draft?setup=current`, tour)} className="text-ok underline underline-offset-2">
-                  Draft for today&apos;s setup instead →
-                </Link>
-              </p>
-            ) : current && shownPlan ? (
-              <p className="duo mt-2 text-sm">
-                <Link href={tourHref(`/cases/${encodeURIComponent(id)}/draft`, tour)} className="text-ok underline underline-offset-2">
-                  Draft for the shown plan instead →
-                </Link>
-                <span className="block text-[13px] text-dim">
-                  Move {movePhrase(shownPlan)}
-                  {c.plan?.target ? ` to ${c.plan.target}` : ""}.
-                </span>
-              </p>
-            ) : null}
+      <Main className="flex flex-col gap-8">
+        {/* Canvas "Every page, proposed" 05 (1 Dec): a plain outcome and the
+            two real actions first; the form is two fields; the rest folds. */}
+        <div className="no-print flex flex-wrap items-end justify-between gap-6">
+          <div className="flex min-w-0 flex-col gap-2.5">
+            <p className="eyebrow">{stepNo}</p>
+            <h1 className="text-[34px] font-medium leading-tight tracking-[-0.03em] sm:text-[40px]">Your ruling request is ready</h1>
+            <p className="read max-w-[760px] text-lg text-body">Fill in who is asking, then send it to your broker or download it.</p>
           </div>
-          {cfr177 && (
-            <fieldset>
-              <legend className="eyebrow">Format</legend>
-              <div className="mt-1.5 flex flex-col gap-1.5">
+          <div className="flex flex-wrap items-center gap-3">
+            <Button variant="ghost" onClick={download} disabled={!draft || readOnly} title={readOnly ? VIEWER_REASON : undefined}>
+              Download
+            </Button>
+            {c.pinned ? null : (
+              <a href="#send" className="inline-flex min-h-11 items-center rounded-lg bg-ink px-5 text-[15px] font-medium text-paper hover:bg-body">
+                Send to your broker →
+              </a>
+            )}
+          </div>
+        </div>
+        <div className="grid gap-10 lg:grid-cols-[400px_minmax(0,1fr)]">
+          <div className="no-print flex flex-col gap-5">
+            {cfr177 && (
+              <div role="group" aria-label="Format" className="flex w-fit gap-1 rounded-xl bg-wash p-1">
                 {formats.map((f) => (
-                  <label
+                  <button
                     key={f.key}
-                    className={cx(
-                      "flex min-h-10 cursor-pointer items-center gap-2.5 border px-3 text-sm",
-                      format === f.key ? "border-ink bg-sheet" : "border-line bg-white hover:border-edge",
-                    )}
+                    type="button"
+                    aria-pressed={format === f.key}
+                    onClick={() => setFormat(f.key)}
+                    className={cx("min-h-9 rounded-[9px] px-3.5 text-sm font-medium", format === f.key ? "bg-sheet text-ink shadow-[0_1px_2px_rgba(19,33,58,0.08)]" : "text-dim hover:text-ink")}
                   >
-                    <input type="radio" name={`${formId}-format`} checked={format === f.key} onChange={() => setFormat(f.key)} className="accent-[var(--ok)]" />
-                    {f.label}
-                  </label>
+                    {f.key === "cfr177" ? "Full letter (Part 177)" : f.label}
+                  </button>
                 ))}
               </div>
-              {format === "cfr177" && <p className="duo mt-2 text-xs text-dim">{copy.jurisdiction.part177Help}</p>}
-              {format === "cfr177" && (
-                <p className="duo mt-2 text-xs text-dim">Laid out on 19 C.F.R. § 177.2. Each highlighted [FILL IN] is something the case doesn&apos;t know: complete or delete it before filing.</p>
-              )}
-            </fieldset>
-          )}
-          {format === "markdown" && (
-            <Panel>
-              <PanelHead>Requester</PanelHead>
-              <form id={formId} className="flex flex-col gap-3.5" onSubmit={(e) => e.preventDefault()}>
-                {fields.map((f) => (
-                  <div key={f.key}>
-                    <label htmlFor={`${formId}${f.key}`} className="eyebrow block">
-                      {f.label}
-                    </label>
-                    {"area" in f ? (
-                      <textarea
-                        id={`${formId}${f.key}`}
-                        className="duo mt-1.5 min-h-20 w-full rounded-[2px] border border-line bg-white px-3 py-2 text-sm"
-                        value={values[f.key] ?? ""}
-                        onChange={(e) => setValues({ ...values, [f.key]: e.target.value })}
-                      />
+            )}
+            {format === "cfr177" && <p className="duo -mt-2 text-xs text-dim">{copy.jurisdiction.part177Help}</p>}
+            {format === "cfr177" ? <p className="duo -mt-3 text-xs text-dim">Each highlighted [FILL IN] is something the check doesn&apos;t know: complete or delete it before filing.</p> : null}
+            {format === "markdown" && (
+              <section className="biz-card flex flex-col gap-3.5 p-6" aria-labelledby={`${formId}-who`}>
+                <h2 id={`${formId}-who`} className="text-base font-semibold">
+                  Who is asking
+                </h2>
+                <form id={formId} className="flex flex-col gap-3.5" onSubmit={(e) => e.preventDefault()}>
+                  {fields.filter((f) => moreFields || f.key === "[REQUESTER NAME]" || f.key === "[NAME]").map((f) => (
+                    <div key={f.key} className="flex flex-col gap-1.5">
+                      <label htmlFor={`${formId}${f.key}`} className="text-sm font-medium text-body">
+                        {f.key === "[REQUESTER NAME]" ? "Company" : f.label}
+                      </label>
+                      {"area" in f ? (
+                        <textarea
+                          id={`${formId}${f.key}`}
+                          className="duo min-h-20 w-full rounded-[10px] border-0 bg-white px-3.5 py-2.5 text-[15px] shadow-[inset_0_0_0_1px_rgba(19,33,58,0.16)]"
+                          value={values[f.key] ?? ""}
+                          onChange={(e) => setValues({ ...values, [f.key]: e.target.value })}
+                        />
+                      ) : (
+                        <input
+                          id={`${formId}${f.key}`}
+                          className="min-h-11 w-full rounded-[10px] border-0 bg-white px-3.5 text-[15px] shadow-[inset_0_0_0_1px_rgba(19,33,58,0.16)]"
+                          value={values[f.key] ?? ""}
+                          onChange={(e) => setValues({ ...values, [f.key]: e.target.value })}
+                        />
+                      )}
+                    </div>
+                  ))}
+                </form>
+                {!moreFields ? (
+                  <button type="button" className="inline-flex min-h-11 items-center self-start text-sm text-ok hover:underline" onClick={() => setMoreFields(true)}>
+                    Add title, address and contact
+                  </button>
+                ) : null}
+                <p className="text-xs text-dim">Fills the letter&apos;s blanks. Nothing is sent.</p>
+              </section>
+            )}
+            {/* A pinned example can't make review links: it previews what the
+                broker gets, as a PDF (1 Dec). */}
+            {c.pinned && <BrokerPreview draft={draft} letter={body} date={dated} label={defaulted ? "the shown plan" : move ? "the chosen move" : "the current setup"} />}
+            <div>
+              {shownPlan && (defaulted || current) ? (
+                <Fold title={defaulted ? "For today's setup instead of the plan" : "For the shown plan instead of today's setup"} meta="switch">
+                  <p className="duo text-[13px] text-body">
+                    {defaulted ? (
+                      <>
+                        This letter asks about the plan: move {movePhrase(shownPlan)}
+                        {c.plan?.target ? ` to ${c.plan.target}` : ""}.{" "}
+                        <Link href={tourHref(`/cases/${encodeURIComponent(id)}/draft?setup=current`, tour)} className="text-ok underline underline-offset-2">
+                          Draft for today&apos;s setup instead →
+                        </Link>
+                      </>
                     ) : (
-                      <input
-                        id={`${formId}${f.key}`}
-                        className="mt-1.5 w-full rounded-[2px] border border-line bg-white px-3 py-2 text-sm"
-                        value={values[f.key] ?? ""}
-                        onChange={(e) => setValues({ ...values, [f.key]: e.target.value })}
-                      />
+                      <Link href={tourHref(`/cases/${encodeURIComponent(id)}/draft`, tour)} className="text-ok underline underline-offset-2">
+                        Draft for the shown plan instead →
+                      </Link>
                     )}
-                  </div>
-                ))}
-              </form>
-              <p className="mt-3 text-xs text-dim">Fills the letter&apos;s blanks. Nothing is sent.</p>
-            </Panel>
-          )}
-          {/* A pinned demo can't make review links, so it shows the page the
-              broker would see instead (D220). */}
-          {c.pinned && (
-            <BrokerPreview
-              c={c}
-              draft={draft}
-              plan={move && !target ? [...(c.plan?.plans ?? []), ...(c.plan?.rejected ?? [])].find((p) => moveKey(p) === move) : undefined}
-              label={defaulted ? "the shown plan" : move ? "the chosen move" : "the current setup"}
-            />
-          )}
-          <BrokerReviews
-            id={id}
-            c={c}
-            setCase={setCase}
-            selection={{ move: move ?? null, target: target ?? null, format }}
-            draftLabel={defaulted ? "the shown plan" : move ? "the chosen move" : "the current setup"}
-            ready={Boolean(draft)}
-          />
-          <NextSteps
-            inline
-            steps={[{ label: "Back to the plan", href: tourHref(`/cases/${encodeURIComponent(id)}/plan`, tour) }]}
-          />
+                  </p>
+                </Fold>
+              ) : null}
+              {!c.pinned ? (
+                <Fold id="send" title="Send to your broker" meta="a private review link" open>
+                  <BrokerReviews
+                    id={id}
+                    c={c}
+                    setCase={setCase}
+                    selection={{ move: move ?? null, target: target ?? null, format }}
+                    draftLabel={defaulted ? "the shown plan" : move ? "the chosen move" : "the current setup"}
+                    ready={Boolean(draft)}
+                  />
+                </Fold>
+              ) : null}
+              {notes.length ? (
+                <Fold title="Check every fact before filing" meta="what the draft assumes">
+                  <ReviewNotes notes={notes} />
+                </Fold>
+              ) : null}
+            </div>
+          </div>
+          {/* From lg up the letter scrolls in its own box beside the form (18 Oct). */}
+          <div className="letter-scroll min-w-0 lg:sticky lg:top-[150px] lg:max-h-[calc(100vh-170px)] lg:overflow-y-auto lg:pb-6 lg:pr-3">
+            {error ? <ErrorBox error={error} onRetry={load} /> : null}
+            {!draft && !error && <Spinner label="Drafting the letter…" />}
+            {draft && (
+              <article
+                className="letter mx-auto max-w-[760px] rounded-xl bg-white px-7 py-10 text-[15px] leading-[1.7] text-ink shadow-[0_8px_24px_rgba(19,33,58,0.08),inset_0_0_0_1px_rgba(19,33,58,0.08)] sm:px-14 sm:py-14"
+                style={{ fontFamily: "Georgia, 'Times New Roman', Times, serif" }}
+              >
+                {/* The 177.2 letter has its own [FILL IN: date] line. */}
+                {!/\[FILL IN: date\]/.test(body) && <p className="mb-10 text-right text-[14px] text-dim">{dated}</p>}
+                <ReactMarkdown components={letterComponents}>{body.replace(fillIn, (m) => "`" + m + "`")}</ReactMarkdown>
+              </article>
+            )}
+          </div>
         </div>
-        {/* From lg up the letter scrolls in its own box beside the form (18 Oct). */}
-        <div className="letter-scroll min-w-0 lg:sticky lg:top-[150px] lg:max-h-[calc(100vh-170px)] lg:overflow-y-auto lg:pb-6 lg:pr-3">
-          {error ? <ErrorBox error={error} onRetry={load} /> : null}
-          {!draft && !error && <Spinner label="Drafting the letter…" />}
-          {draft && (
-            <>
-            <ReviewNotes notes={notes} />
-            <ReviewNote place="draft" />
-            <article
-              className="letter mx-auto max-w-[760px] border border-line bg-white px-7 py-10 text-[15px] leading-[1.7] text-ink shadow-[0_1px_2px_rgba(19,33,58,0.08),0_14px_36px_rgba(19,33,58,0.12)] sm:px-16 sm:py-16"
-              style={{ fontFamily: "Georgia, 'Times New Roman', Times, serif" }}
-            >
-              {/* The 177.2 letter has its own [FILL IN: date] line. */}
-              {!/\[FILL IN: date\]/.test(body) && <p className="mb-10 text-right text-[14px] text-dim">{dated}</p>}
-              <ReactMarkdown components={letterComponents}>{body.replace(fillIn, (m) => "`" + m + "`")}</ReactMarkdown>
-              {/* The letter's body usually opens with the same notice; print it once. */}
-              {/* No disclaimer in the letter itself: it's in the notes above, on screen only. */}
-            </article>
-            </>
-          )}
+        {/* The two disclaimer boxes become one footnote (canvas 05). */}
+        <div className="no-print border-t border-line pt-3.5">
+          <ReviewNote place="draft" />
         </div>
       </Main>
       <Footer>

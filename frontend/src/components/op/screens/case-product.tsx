@@ -9,7 +9,7 @@ import { BomVersion } from "../bom-version";
 import { CaseShell } from "../case-shell";
 import { Footer, Main, Next, StepEyebrow } from "../chrome";
 import { PartsByGroup } from "../parts-by-group";
-import { ButtonLink, Fold, Panel, Spinner } from "../ui";
+import { ButtonLink, Fold, Spinner } from "../ui";
 
 // Step 1 for an existing case: what the engine read. A case is not edited in
 // place; "Start a new check" copies nothing and keeps this one intact.
@@ -19,24 +19,38 @@ export function CaseProduct() {
       {({ id, c, reload }) => (
         <>
           <Main className="flex max-w-[1240px] flex-col gap-6">
-            <div>
+            {/* Canvas 02 (1 Dec): a big product name and one line of description. */}
+            <div className="flex flex-col gap-2.5">
               <StepEyebrow tab="product" followUps={hasFollowUps(c)} />
-              <h1 className="mt-1 text-xl tracking-[-0.04em]">{c.product?.name || "Pasted description"}</h1>
-              {c.product?.description && <Description text={c.product.description} />}
+              <h1 className="text-[34px] font-medium leading-tight tracking-[-0.03em] sm:text-[40px]">{c.product?.name || "Pasted description"}</h1>
+              {c.product?.description ? (
+                <p className="read max-w-[760px] truncate text-lg text-body" title={c.product.description}>
+                  {c.product.description}
+                </p>
+              ) : null}
             </div>
             {c.product?.components?.length ? (
-              <Panel>
+              <section className="biz-card p-7 sm:px-8">
                 <PartsByGroup product={c.product} origin={c.prediction?.origin_country} />
-              </Panel>
+              </section>
             ) : null}
-            {c.product?.components?.length && c.prediction?.origin_country ? <BomVersion id={id} c={c} reload={reload} /> : null}
             <div>
-              <Fold title="Facts the engine read" open={!c.product?.components?.length}>
+              {c.product?.components?.length && c.prediction?.origin_country ? <BomVersion id={id} c={c} reload={reload} /> : null}
+              <Fold
+                title={
+                  <>
+                    What the check read
+                    <span className="ml-2 rounded-md bg-wash px-2 py-0.5 text-xs font-normal text-dim">Technical</span>
+                  </>
+                }
+                meta="the description it was given"
+                open={!c.product?.components?.length}
+              >
                 <p className="duo whitespace-pre-wrap text-[13px] leading-relaxed">{c.facts}</p>
               </Fold>
             </div>
             <p className="text-[13px] text-dim">
-              <Link href={`/cases/new?from=${encodeURIComponent(id)}`} className="inline-flex items-center text-ok underline underline-offset-2">
+              <Link href={`/cases/new?from=${encodeURIComponent(id)}`} className="inline-flex min-h-11 items-center text-ok underline underline-offset-2">
                 {c.product?.plants?.length ? "Start a new check from this one" : "Add parts and plants on a new check"}
               </Link>
             </p>
@@ -52,20 +66,6 @@ export function CaseProduct() {
         </>
       )}
     </CaseShell>
-  );
-}
-
-// The product's own description, first sentence shown; the rest on request.
-function Description({ text }: { text: string }) {
-  const cut = text.search(/\.\s/);
-  if (cut < 0 || cut > text.length - 3) return <p className="duo mt-1 max-w-[80ch] text-sm text-dim">{text}</p>;
-  return (
-    <details className="group duo mt-1 max-w-[80ch] text-sm text-dim">
-      <summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden">
-        {text.slice(0, cut + 1)} <span className="text-ok group-open:hidden">More</span>
-      </summary>
-      {text.slice(cut + 2)}
-    </details>
   );
 }
 

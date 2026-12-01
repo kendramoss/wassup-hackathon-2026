@@ -108,6 +108,9 @@ test("the download is the raw letter with the requester's fields filled in, byte
     app.find((e) => e.type === "input" && e.props.id?.endsWith(label))[0].props.onChange({ target: { value: v } });
     app.refresh();
   };
+  // 1 Dec (canvas 05): two fields show; the rest open behind a link.
+  app.find((e) => e.type === "button" && JSON.stringify(e.props.children).includes("Add title"))[0].props.onClick();
+  app.refresh();
   set("[REQUESTER NAME]", "Acme Ltd");
   set("[NAME]", "Jane Doe");
   set("[TITLE]", "Compliance lead");
@@ -129,9 +132,9 @@ test("the download is the raw letter with the requester's fields filled in, byte
 test("the cfr177 download is the raw long letter, byte for byte", async () => {
   const env = setup();
   const app = await mount();
-  const pick = app.find((e) => e.type === "input" && e.props.type === "radio");
+  const pick = app.find((e) => e.type === "button" && "aria-pressed" in (e.props ?? {}));
   assert.equal(pick.length, 2, "both formats offered");
-  pick[1].props.onChange();
+  pick[1].props.onClick();
   app.refresh();
   await app.btn("Download Markdown").props.onClick();
   await app.flush();
@@ -171,11 +174,8 @@ test("on screen: the letter article holds the letter and nothing else; every not
   const notes = renderedNotes(app);
   assert.ok(notes.some((n) => n.name === "ReviewNotes"), "the server notes are rendered");
   for (const n of notes) assert.ok(!inside.has(n.el), `${n.name} is not inside the letter`);
-  // Same parent, notes first, then the letter.
-  const frag = app.find((e) => Array.isArray(e.props?.children) && e.props.children.includes(article))[0];
-  const kids = frag.props.children;
-  const at = (name) => kids.findIndex((k) => k?.type?.name === name);
-  assert.ok(at("ReviewNotes") >= 0 && at("ReviewNotes") < kids.indexOf(article), "server notes sit before the letter");
+  // 1 Dec (canvas 05): the server notes sit in a fold beside the letter
+  // ("Check every fact before filing"), never inside it.
   // The rendered server notes carry the words as sent.
   const rn = notes.find((n) => n.name === "ReviewNotes");
   for (const m of SERVER_NOTES) assert.ok(rn.text.includes(m.slice(0, 60)));
@@ -210,8 +210,9 @@ test("the new draft note sits beside the letter, once, and is screen only", asyn
 test("the Part 177 picker uses the reviewed label and help text", async () => {
   setup();
   const app = await mount();
-  const page = textOf(app.find((e) => e.type === "fieldset")[0].props.children);
-  assert.ok(page.includes("Ruling request letter (19 CFR Part 177)"), page);
+  const page = textOf(app.find((e) => e.props?.role === "group" && e.props?.["aria-label"] === "Format")[0].props.children);
+  // Canvas 05 (1 Dec): a two-option switch, "Full letter (Part 177)".
+  assert.ok(page.includes("Full letter (Part 177)"), page);
   // Copy sweep 1: the help shows once the Part 177 letter is the chosen format.
   const { readFileSync } = await import("node:fs");
   const src = readFileSync(new URL("../src/components/op/screens/draft-step.tsx", import.meta.url), "utf8");

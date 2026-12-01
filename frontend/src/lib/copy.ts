@@ -273,6 +273,12 @@ export const copy = {
     privacy: {
       title: "Privacy policy",
       intro: "This page says what UndeLabs stores when you use it, where that data goes, and how to remove it.",
+      short: [
+        "We keep the checks you make so you can come back to them.",
+        "Product facts go to Gemini on Google Cloud to make an answer.",
+        "Logs don't keep your product details, names or keys.",
+        "Delete a check and it's gone; clear cookies and a visitor's checks are hidden.",
+      ],
       sections: [
         {
           h: "What you enter",
@@ -318,6 +324,12 @@ export const copy = {
     terms: {
       title: "Terms of service",
       intro: "These terms apply when you use UndeLabs, a tool that predicts the US country of origin CBP would likely assign to a product and searches for production moves that could change it.",
+      short: [
+        "Answers are likely results from past Customs decisions, not a ruling or legal advice.",
+        "Money figures are examples and depend on what you enter.",
+        "Use it lawfully. You keep the rights to what you enter.",
+        "It's a hackathon project, as is: it may change or stop without notice.",
+      ],
       sections: [
         {
           h: "Not a ruling or legal advice",
