@@ -105,6 +105,15 @@ func (a *api) privacyGroups() []string {
 	return out
 }
 
+// statelessHelpers are the routes that save nothing (#1137). Their unsaved
+// request is sealed and guarded like any other, but needs no verified user or
+// case-creation right: those gated case writes, and these never wrote a case.
+var statelessHelpers = map[string]bool{
+	"POST /v1/products/import": true, "POST /v1/products/extract": true, "POST /v1/products/extract-media": true,
+	"POST /v1/products/money-prefill": true, "POST /v1/products/hts-suggest": true, "POST /v1/products/parts-hts-suggest": true,
+	"POST /v1/products/cost-estimate": true, "POST /v1/products/family-check": true, "POST /v1/adcvd/check": true,
+}
+
 // privacyWorkflow runs after identity and admission middleware, regardless of
 // metering. Body projection happens before any workflow or response-cache read.
 func (a *api) privacyWorkflow(h http.HandlerFunc) http.HandlerFunc {
@@ -403,7 +412,8 @@ func (a *api) privacyAccess(r *http.Request, initial principal) func(context.Con
 			}
 			h = current
 		}
-		if a.d.StrictAuth && !p.Verified() && !h.Pinned {
+		stateless := h.Pending && statelessHelpers[r.Pattern]
+		if a.d.StrictAuth && !p.Verified() && !h.Pinned && !stateless {
 			return confidential.ErrDenied
 		}
 		if purpose == confidential.PurposeHuman && !p.signedIn() {
@@ -416,7 +426,7 @@ func (a *api) privacyAccess(r *http.Request, initial principal) func(context.Con
 					return confidential.ErrDenied
 				}
 			}
-			if !p.mayCreateCases() {
+			if !stateless && !p.mayCreateCases() {
 				return confidential.ErrDenied
 			}
 			return nil
