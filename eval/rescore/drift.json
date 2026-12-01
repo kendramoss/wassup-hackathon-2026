@@ -4,5 +4,31 @@
   "min_cases": 20,
   "min_baseline": 30
  },
- "results": []
+ "results": [
+  {
+   "series": "cbp",
+   "month": "2026-12",
+   "status": "too_few_cases",
+   "alert": false,
+   "p_value": 1,
+   "this_month": {
+    "correct": 12,
+    "cases": 13,
+    "accuracy": 0.9231,
+    "ci95": [
+     0.6669,
+     0.9863
+    ]
+   },
+   "baseline": {
+    "correct": 417,
+    "cases": 460,
+    "accuracy": 0.9065,
+    "ci95": [
+     0.8764,
+     0.9299
+    ]
+   }
+  }
+ ]
 }
