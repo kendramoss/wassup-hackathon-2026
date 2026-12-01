@@ -9,7 +9,7 @@ export default function Page() {
     <>
       <div className="dev-head wide">
         <h1>What each tool does</h1>
-        <p className="dev-sub">For AI agents, such as Claude or Cursor. Your agent calls these tools by name. Pick one on the left to see what to send, what comes back, and an example.</p>
+        <p className="dev-sub">For AI agents, such as Claude or Cursor. Your agent calls these tools by name.</p>
       </div>
       <ToolPicker />
     </>
