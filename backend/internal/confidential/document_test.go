@@ -230,15 +230,24 @@ func TestDocRowsTextRowsAndTitlesGoThroughTheDetector(t *testing.T) {
 
 var _ = context.Background
 
+// Every header form that must be protected or refused, on both the raw
+// fallback side (DocRows) and the legacy text side (Projector.Text).
+var partyHeaderVariants = []string{
+	"Supplier & Contact Country", "Contact Person Country", "Supplier&Contact Country", "Supplier + Contact Country",
+	"Supplier, Contact & Country", "Supplier (Contact) Country", "SUPPLIER   &  CONTACT  COUNTRY", "Supplier & Contact Country *",
+	"Supplier & Contact Country Code", "Supplier Address", "Vendor Details", "Manufacturer Info", "Vendor (Tier 1)",
+	"\uff33\uff55\uff50\uff50\uff4c\uff49\uff45\uff52 & \uff23\uff4f\uff4e\uff54\uff41\uff43\uff54 \uff23\uff4f\uff55\uff4e\uff54\uff52\uff59",
+	"\uff36\uff45\uff4e\uff44\uff4f\uff52 Details",
+	"Supp\u200blier & Contact Country", "Supplier\u00a0Address", "Vendor\u2060 Details", "Supp\u00adlier Details",
+	"Suppliers Details", "Subsupplier Details", "Sub-Supplier Details", "Tier 2 Suppliers", "Vendors", "Supplier_Details",
+	"Suppli\u00e9r Details", "Suppli\u0301er Details", "Sup plier Details", "S u p p l i e r Details", "Vend or Details",
+	"Su\u0440\u0440lier Details", "Suppl\u0456er Details", "\u0405upplier Details", "Vendo\u0433 Details", "\u03bdendor Details",
+	"Su\u03c1\u03c1lier Details", "\u03a3upplier Details", "Manufactur\u0435r Info", "Custom\u0435r Details", "Compan\u0443 Info",
+}
+
 func TestDocRowsRawLegacyTextWithAnUnreadablePartyHeaderIsRefused(t *testing.T) {
 	e := newEnv(t)
-	headers := []string{
-		"Supplier & Contact Country", "Contact Person Country", "Supplier&Contact Country", "Supplier + Contact Country",
-		"Supplier, Contact & Country", "Supplier (Contact) Country", "SUPPLIER   &  CONTACT  COUNTRY", "Supplier & Contact Country *",
-		"Supplier & Contact Country Code", "Supplier Address", "Vendor Details", "Manufacturer Info", "Vendor (Tier 1)",
-		"\uff33\uff55\uff50\uff50\uff4c\uff49\uff45\uff52 & \uff23\uff4f\uff4e\uff54\uff41\uff43\uff54 \uff23\uff4f\uff55\uff4e\uff54\uff52\uff59",
-		"Supp\u200blier & Contact Country", "Supplier\u00a0Address", "Vendor\u2060 Details",
-	}
+	headers := partyHeaderVariants
 	for i, h := range headers {
 		for j, layout := range []string{
 			"=== FILE 1 PAGE 1 ===\nL1: Part | %s | Qty\nL2: Housing | Bellweather Ostrander | 4\n",
@@ -293,11 +302,7 @@ func projectLegacy(t *testing.T, id, text string) (string, error) {
 // header form protects its column, read on the folded form, exactly as in the
 // typed path.
 func TestLegacyOCRTextWithAPartyWordHeaderProtectsItsColumnOnTheFoldedForm(t *testing.T) {
-	for i, h := range []string{
-		"Supplier & Contact Country Code", "Supplier Address", "Vendor Details", "Manufacturer Info", "Vendor (Tier 1)",
-		"\uff33\uff55\uff50\uff50\uff4c\uff49\uff45\uff52 & \uff23\uff4f\uff4e\uff54\uff41\uff43\uff54 \uff23\uff4f\uff55\uff4e\uff54\uff52\uff59",
-		"Supp\u200blier & Contact Country", "Supplier & Contact Country", "Supplier\u00a0Address",
-	} {
+	for i, h := range partyHeaderVariants {
 		text := fmt.Sprintf("=== FILE 1 PAGE 1 ===\nL1: Part | %s | Qty\nL2: Housing | Bellweather Ostrander | 4\n", h)
 		out, err := projectLegacy(t, "l"+strconv.Itoa(i), text)
 		if err == nil && (strings.Contains(out, "Bellweather") || strings.Contains(out, "Ostrander")) {
@@ -317,5 +322,31 @@ func TestLegacyOCRTextWithProtectedOrPlainHeadersStaysAvailable(t *testing.T) {
 	out, err = projectLegacy(t, "ok2", "=== FILE 1 PAGE 1 ===\nL1: Part | Process | Country\nL2: Housing | Casting | Norway\n")
 	if err != nil || !strings.Contains(out, "Casting") || !strings.Contains(out, "Norway") {
 		t.Fatalf("%v %q", err, out)
+	}
+}
+
+// A data cell in a protected supplier column is tokenized whole, even when it
+// holds a party word; the header-role detection only ever adds protection.
+func TestLegacyOCRPartyWordInsideADataCellOfAProtectedColumnIsStillTokenized(t *testing.T) {
+	for i, v := range []string{"Ostrander Customer Services", "Quillfeather Supplier Holdings", "Tarquin Oddleigh Company", "Wren Oddleigh Owner", "Bellweather Vendor Group"} {
+		text := fmt.Sprintf("=== FILE 1 PAGE 1 ===\nL1: Part | Supplier | Qty\nL2: Housing | %s | 4\n", v)
+		out, err := projectLegacy(t, "d"+strconv.Itoa(i), text)
+		if err != nil {
+			continue
+		}
+		for _, w := range strings.Fields(v) {
+			if w == "Customer" || w == "Services" || w == "Supplier" || w == "Holdings" || w == "Company" || w == "Owner" || w == "Vendor" || w == "Group" {
+				continue
+			}
+			if strings.Contains(out, w) {
+				t.Errorf("value %q: %q was sent: %q", v, w, out)
+			}
+		}
+		if !strings.Contains(out, "[COMPANY_") && !strings.Contains(out, "[PERSON_") {
+			t.Errorf("value %q was not tokenized: %q", v, out)
+		}
+		if strings.Contains(out, "Supplier Holdings") || strings.Contains(out, "Customer Services") {
+			t.Errorf("value %q left words in the clear: %q", v, out)
+		}
 	}
 }

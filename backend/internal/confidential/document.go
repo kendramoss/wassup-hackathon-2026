@@ -141,20 +141,75 @@ func foldCell(cell string) string {
 	return strings.Trim(foldHeader(TokenPattern.ReplaceAllString(cell, " ")), " .:;*")
 }
 
+// confusables folds the Cyrillic and Greek letters that look like Latin ones
+// to those Latin letters (a bounded list, lower case).
+var confusables = map[rune]rune{
+	'\u0430': 'a', '\u0435': 'e', '\u043e': 'o', '\u0440': 'p', '\u0441': 'c', '\u0443': 'y', '\u0445': 'x',
+	'\u0456': 'i', '\u0458': 'j', '\u0455': 's', '\u04cf': 'l', '\u0501': 'd', '\u04bb': 'h', '\u043a': 'k',
+	'\u043c': 'm', '\u043d': 'h', '\u0442': 't', '\u0432': 'b', '\u0433': 'r', '\u0491': 'r', '\u0438': 'u',
+	'\u0446': 'u', '\u0448': 'w', '\u0461': 'w', '\u051b': 'q', '\u0475': 'v',
+	'\u03b1': 'a', '\u03b2': 'b', '\u03b3': 'y', '\u03b5': 'e', '\u03b9': 'i', '\u03ba': 'k', '\u03bd': 'v',
+	'\u03bf': 'o', '\u03c1': 'p', '\u03c4': 't', '\u03c5': 'u', '\u03c7': 'x', '\u03c9': 'w', '\u03b7': 'n',
+	'\u03bc': 'u', '\u03c3': 's', '\u03c2': 's', '\u03b6': 'z',
+}
+
+// squash is the form party stems are matched on: NFKC, format characters
+// (zero-width, soft hyphen) removed, combining marks removed, lower case,
+// Cyrillic and Greek lookalikes folded to Latin, and every character that is
+// not a letter or digit removed, so intra-word spaces and punctuation do not
+// hide a word.
+func squash(s string) string {
+	s = norm.NFKC.String(s)
+	s = norm.NFD.String(s)
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case unicode.Is(unicode.Cf, r), unicode.Is(unicode.Mn, r), unicode.Is(unicode.Me, r):
+			continue
+		}
+		r = unicode.ToLower(r)
+		if c, ok := confusables[r]; ok {
+			r = c
+		}
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// partyStems are the party words matched as substrings of the squashed cell,
+// so plurals, prefixes ("Subsupplier", "Tier 2 Suppliers") and split words are
+// caught. Over-protection is the accepted cost.
+var partyStems = []string{
+	"supplier", "vendor", "manufacturer", "buyer", "seller", "customer", "company", "exporter", "importer",
+	"consignee", "shipper", "soldto", "shipto", "billto", "notifyparty", "contact", "person", "representative",
+	"requester", "applicant", "submitter", "signatory", "signer", "recipient", "sender", "attention", "attn",
+	"author", "owner", "manager", "preparedby", "signedby", "fullname", "liaison", "partner",
+}
+
+func hasPartyStem(cell string) bool {
+	q := squash(TokenPattern.ReplaceAllString(cell, " "))
+	for _, st := range partyStems {
+		if strings.Contains(q, st) {
+			return true
+		}
+	}
+	return false
+}
+
 // partyHeaderRole is the role the legacy text path gives a table header cell,
 // read on the folded form: the legacy rules' own role when they read the cell
-// as a party header, else company for any cell that carries a party word. It
+// as a party header, else company for any cell that carries a party stem. It
 // is the rule the typed path applies (any party word in a header protects its
-// column). ok is false for every other cell.
+// column), made robust to word form and lookalike letters. ok is false for
+// every other cell.
 func partyHeaderRole(cell string) (Class, bool) {
-	cell = foldCell(cell)
-	if cl, ok := tablePartyRole(cell); ok {
+	if cl, ok := tablePartyRole(foldCell(cell)); ok {
 		return cl, true
 	}
-	for _, w := range reHeaderWord.FindAllString(strings.ToLower(cell), -1) {
-		if _, ok := partyRole(w); ok {
-			return ClassCompany, true
-		}
+	if hasPartyStem(cell) {
+		return ClassCompany, true
 	}
 	return "", false
 }
@@ -167,7 +222,7 @@ func partyWordHeader(cell string) bool {
 	if _, ok := partyHeaderRole(cell); !ok {
 		return false
 	}
-	_, legacy := tablePartyRole(strings.Trim(cell, " .:;*"))
+	_, legacy := tablePartyRole(strings.Trim(foldHeader(cell), " .:;*"))
 	return !legacy
 }
 

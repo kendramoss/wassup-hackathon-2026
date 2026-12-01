@@ -400,9 +400,6 @@ func ocrRoles(t string) ([]nspan, error) {
 				if _, party := tablePartyRole(raw); party || allLabels && columnLabel(raw) {
 					continue
 				}
-				if _, party := partyHeaderRole(raw); party && len(cells) >= 2 && header[col] != "" {
-					continue
-				}
 			}
 			if v, ok := roleCellValue(raw, c); ok {
 				off := start + len(prefix) + field.s + strings.Index(raw, v)

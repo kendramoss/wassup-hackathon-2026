@@ -868,7 +868,8 @@ func postMediaKeyed(t *testing.T, run typedRun) (int, map[string]any) {
 func TestLegacyRoutesNeverSendThePartyNameUnderAnUnreadablePartyHeader(t *testing.T) {
 	headers := []string{"Vendor Details", "Supplier Address", "Manufacturer Info", "Vendor (Tier 1)", "Supplier & Contact Country Code",
 		"\uff33\uff55\uff50\uff50\uff4c\uff49\uff45\uff52 & \uff23\uff4f\uff4e\uff54\uff41\uff43\uff54 \uff23\uff4f\uff55\uff4e\uff54\uff52\uff59",
-		"Supp\u200blier & Contact Country"}
+		"Supp\u200blier & Contact Country", "Suppliers Details", "Subsupplier Details", "Suppli\u00e9r Details",
+		"Su\u0440\u0440lier Details", "Su\u03c1\u03c1lier Details", "\u03a3upplier Details", "Sup plier Details"}
 	frags := []string{"Bellweather", "Ostrander"}
 	check := func(t *testing.T, route string, run typedRun, code int, out map[string]any) {
 		t.Helper()
@@ -907,6 +908,37 @@ func TestLegacyRoutesNeverSendThePartyNameUnderAnUnreadablePartyHeader(t *testin
 			}
 			c, out := run.hs.doAs(t, "POST", "/v1/sources/"+up["source_id"].(string)+"/extract", `{}`, map[string]string{"X-API-Key": run.key})
 			check(t, "source extract", run, c, out)
+		})
+	}
+	for _, v := range []string{"Ostrander Customer Services", "Quillfeather Supplier Holdings"} {
+		text := "=== FILE 1 PAGE 1 ===\nL1: Part | Supplier | Qty\nL2: Housing | " + v + " | 4\n"
+		fr := []string{"Ostrander", "Quillfeather"}
+		run1 := func(t *testing.T, route string, run typedRun, code int, out map[string]any) {
+			t.Helper()
+			if code < 400 && providerCalls(run) == 0 {
+				t.Fatalf("%s answered %d with no provider call", route, code)
+			}
+			assertNoFragments(t, route, run.allRequests()+stringMustJSON(out), fr)
+		}
+		t.Run("datacell/media/"+v, func(t *testing.T) {
+			run := typedHarness(t, &simulatedOCR{text: text})
+			code, out := postMediaKeyed(t, run)
+			run1(t, "extract-media", run, code, out)
+		})
+		t.Run("datacell/extract/"+v, func(t *testing.T) {
+			run := typedHarness(t, nil)
+			code, out := run.hs.doAs(t, "POST", "/v1/products/extract", stringMustJSON(map[string]any{"facts": text, "family": "vehicle_parts"}), map[string]string{"X-API-Key": run.key})
+			run1(t, "extract", run, code, out)
+		})
+		t.Run("datacell/jsonsource/"+v, func(t *testing.T) {
+			run := typedHarness(t, nil)
+			code, up := run.hs.doAs(t, "POST", "/v1/sources", stringMustJSON(map[string]any{"facts": text, "family": "vehicle_parts"}), map[string]string{"X-API-Key": run.key})
+			if code != 201 {
+				run1(t, "source upload", run, code, up)
+				return
+			}
+			c, out := run.hs.doAs(t, "POST", "/v1/sources/"+up["source_id"].(string)+"/extract", `{}`, map[string]string{"X-API-Key": run.key})
+			run1(t, "source extract", run, c, out)
 		})
 	}
 	t.Run("a header the legacy rules read still answers with the name protected", func(t *testing.T) {
