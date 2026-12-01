@@ -149,7 +149,7 @@
 }
 
 /* Check a product (/business/check, #893): two plain steps on the grid. */
-.biz-check { flex: 1; min-height: 0; overflow-y: auto; box-sizing: border-box; padding: 56px 24px 64px; display: flex; justify-content: center; background-color: var(--paper); background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px); background-size: 20px 20px; background-attachment: local; }
+.biz-check { flex: 1; min-height: 0; overflow-y: auto; box-sizing: border-box; padding: 56px 24px 64px; display: flex; justify-content: center; align-items: flex-start; /* the form keeps its full height, so the 64px below it shows */ background-color: var(--paper); background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px); background-size: 20px 20px; background-attachment: local; }
 .biz-check-row { width: min(1040px, 100%); display: flex; gap: 40px; align-items: flex-start; }
 .biz-check-row > .biz-check-col { flex: 1; min-width: 0; width: auto; }
 .biz-check-col { width: min(720px, 100%); display: flex; flex-direction: column; gap: 28px; }
