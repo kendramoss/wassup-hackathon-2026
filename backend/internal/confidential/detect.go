@@ -79,6 +79,7 @@ type invItem struct {
 	class     Class
 	re        *regexp.Regexp
 	ambiguous bool
+	words     []string // lower-case words of the value, for the product phrase rule
 }
 
 // Skipped counts values too short to match without flooding the text (a single
@@ -97,7 +98,7 @@ func (inv *Inventory) Add(class Class, value string) {
 		return
 	}
 	_, isCountry := domain.KnownCountry(strings.Join(strings.Fields(norm.NFKC.String(value)), " "))
-	inv.items = append(inv.items, invItem{class: class, re: re, ambiguous: isCountry})
+	inv.items = append(inv.items, invItem{class: class, re: re, ambiguous: isCountry, words: entityWords(norm.NFKC.String(value))})
 }
 
 // inventoryRegexp matches value case-insensitively, whitespace-flexibly and
@@ -366,7 +367,11 @@ func (d *Detector) detect(ctx context.Context, text string, inv *Inventory, tain
 			strongSpans = append(strongSpans, atomSpan{f.s, f.e})
 		}
 	}
-	for _, f0 := range combineNER(found, strongSpans) {
+	var groups map[string]bool
+	if taint != nil {
+		groups = taint.groups
+	}
+	for _, f0 := range productPhrases(t, combineNER(found, strongSpans), inv, groups, strongSpans, &stats) {
 		if f0.ner && !overlapsAny(f0, strongSpans) && (technicalDescriptor(t[f0.s:f0.e]) || fullyInside(f0, rulingLabels)) {
 			_, party := partyRoleBefore(t, f0.s)
 			if !party && !reCueTail.MatchString(strings.TrimRight(t[:f0.s], " ")) {
