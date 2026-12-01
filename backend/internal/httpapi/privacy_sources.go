@@ -109,7 +109,14 @@ func (a *api) uploadSource(w http.ResponseWriter, r *http.Request) {
 			value["family_hint"] = hint
 		}
 		sf := extract.ReadSheetFacts(r.Context(), files)
-		if tables, _ := extract.BuildTables(r.Context(), files, prepared); len(tables) > 0 {
+		tables, status := extract.BuildTables(r.Context(), files, prepared)
+		if status != "" {
+			// The typed tables are what protects the columns; a document whose
+			// tables cannot be built is refused, never read as legacy text.
+			writeError(w, http.StatusUnprocessableEntity, "invalid_input", "this document's tables are too large or cannot be read safely; split it into smaller files", nil)
+			return
+		}
+		if len(tables) > 0 {
 			if sf == nil {
 				sf = &extract.SheetFacts{Sheets: []extract.SheetRead{}}
 			}

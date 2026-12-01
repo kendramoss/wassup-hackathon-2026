@@ -532,3 +532,249 @@ func TestTypedMixedWorkbookAndPDFKeepFileNumbers(t *testing.T) {
 	assertHasAll(t, "extract request", sent, []string{"=== FILE 1 SHEET 1 ===", "=== FILE 2 PAGE 1 ===", "Vietnam", "Norway", "Egypt"})
 	assertNoFragments(t, "extract request", sent, append([]string{"Zephyrine"}, typedPDFPrivate...))
 }
+
+// ---- fix1: direct source predict (import/rebase into a new case) --------
+
+func directPredict(t *testing.T, run typedRun, id string) (int, map[string]any, string) {
+	t.Helper()
+	before := len(run.raw.Calls())
+	c, out := run.hs.doAs(t, "POST", "/v1/cases/predict", `{"source_id":"`+id+`","date":"2026-11-28"}`, map[string]string{"X-API-Key": run.key})
+	return c, out, run.userTexts(before)
+}
+
+func TestTypedFrozenPDFDirectSourcePredictKeepsCountriesIntoANewCase(t *testing.T) {
+	run := typedHarness(t, nativeOCRFor(t))
+	code, up := postSourceFields(t, run.hs, run.key, []upload{{frozenHeaderlessPDF, "application/pdf", frozenPDF(t, frozenHeaderlessPDF)}}, map[string]string{"family": "vehicle_parts"})
+	if code != 201 {
+		t.Fatalf("upload %d", code)
+	}
+	c, out, sent := directPredict(t, run, up["source_id"].(string))
+	t.Logf("direct predict %d facts sent:\n%s", c, sent)
+	if c != 201 {
+		t.Fatalf("direct predict %d %v", c, out)
+	}
+	assertHasAll(t, "direct predict facts", sent, []string{"Norway", "Greece", "Egypt", "Serbia"})
+	assertNoFragments(t, "direct predict facts", sent, typedPDFPrivate)
+	assertNoFragments(t, "every provider request", run.allRequests(), typedPDFPrivate)
+}
+
+func TestTypedXLSXDirectSourcePredictKeepsCountriesAndProcessesIntoANewCase(t *testing.T) {
+	run := typedHarness(t, nil)
+	rows := [][]any{{"Part", "Process", "Supplier", "Contact", "Country"}, {"Housing", "Casting", "Bellweather Ostrander", "Oakhurst Lindgren", "Norway"}, {"Gearbox", "Machining", "Bellweather Ostrander", "Oakhurst Lindgren", "Greece"}}
+	code, up := postSourceFields(t, run.hs, run.key, []upload{{"d.xlsx", xlsxMIME, sheetWorkbook(t, map[string][][]any{"S": rows}, []string{"S"})}}, map[string]string{"family": "vehicle_parts"})
+	if code != 201 {
+		t.Fatalf("upload %d", code)
+	}
+	c, out, sent := directPredict(t, run, up["source_id"].(string))
+	t.Logf("direct predict %d facts sent:\n%s", c, sent)
+	if c != 201 {
+		t.Fatalf("direct predict %d %v", c, out)
+	}
+	assertNoFragments(t, "direct predict", sent+run.allRequests(), []string{"Bellweather", "Ostrander", "Oakhurst", "Lindgren"})
+	assertHasAll(t, "direct predict facts", sent, []string{"Norway", "Greece", "Casting", "Machining"})
+}
+
+func TestTypedXLSXAdjacentTablesDirectSourcePredictKeepsTheSecondTable(t *testing.T) {
+	run := typedHarness(t, nil)
+	data := sheetWorkbook(t, map[string][][]any{"Costs": {
+		{"Part", "Supplier", "Country"}, {"Housing", "Bellweather Ostrander", "Vietnam"}, {},
+		{"Material", "Process", "Country"}, {"Steel", "Casting", "Norway"}, {"Aluminium", "Machining", "Greece"},
+	}}, []string{"Costs"})
+	code, up := postSourceFields(t, run.hs, run.key, []upload{{"a.xlsx", xlsxMIME, data}}, map[string]string{"family": "vehicle_parts"})
+	if code != 201 {
+		t.Fatalf("upload %d", code)
+	}
+	c, out, sent := directPredict(t, run, up["source_id"].(string))
+	t.Logf("sent:\n%s", sent)
+	if c != 201 {
+		t.Fatalf("direct predict %d %v", c, out)
+	}
+	assertHasAll(t, "direct predict facts", sent, []string{"Casting", "Machining", "Norway", "Greece"})
+	assertNoFragments(t, "every provider request", run.allRequests(), []string{"Bellweather", "Ostrander"})
+}
+
+// ---- fix1: unsupported documents fail closed ---------------------------
+
+func providerCalls(run typedRun) int { return len(run.raw.Calls()) }
+
+// A workbook whose typed tables exceed the bound (here 9000 cells) with a
+// merged party header is refused whole at upload: nothing is sealed, nothing
+// reaches a provider, and the error carries no value.
+func TestTypedOversizeWorkbookIsRefusedBeforeAnySendNotReadAsLegacyText(t *testing.T) {
+	run := typedHarness(t, nil)
+	rows := [][]any{{"Part", "Supplier & Contact Country", "A", "B", "C", "D", "E", "F", "G", "H"}}
+	for i := 0; i < 899; i++ {
+		rows = append(rows, []any{"Housing", "Bellweather Ostrander", 1, 2, 3, 4, 5, 6, 7, 8})
+	}
+	data := sheetWorkbook(t, map[string][][]any{"S": rows}, []string{"S"})
+	code, up := postSourceFields(t, run.hs, run.key, []upload{{"big.xlsx", xlsxMIME, data}}, nil)
+	if code != 422 || up["source_id"] != nil {
+		t.Fatalf("an oversize table set must be refused: %d %v", code, up)
+	}
+	if strings.Contains(stringMustJSON(up), "Bellweather") || providerCalls(run) != 0 {
+		t.Fatalf("a value or a provider call followed the refusal: %v calls=%d", up, providerCalls(run))
+	}
+}
+
+// A real PDF page with a merged party header and a wrapped one-cell line in
+// the table cannot be read as columns; the legacy text would send the party
+// names, so the upload is refused with no provider call.
+func TestTypedWrappedPDFWithMergedPartyHeaderIsRefusedOrSafe(t *testing.T) {
+	col := []float64{40, 120, 330, 530}
+	hdr := []string{"Part", "Process", "Supplier & Contact Country", "Qty"}
+	p1, y := pdfRows(714, col, hdr, [][]string{
+		{"Frame Rail", "Stamping", "Kestrelmoor Holdings", "4"},
+		{"Axle Plate", "Welding", "Kestrelmoor Holdings", "5"},
+	})
+	p1 = append(p1, pdfText{40, y, "Shipped together under one invoice dated in the spring"})
+	more, _ := pdfRows(y-24, col, nil, [][]string{
+		{"Bracket Arm", "Painting", "Ainsworth Pryce", "6"},
+		{"Hub Cap", "Assembly", "Ainsworth Pryce", "7"},
+	})
+	p1 = append(p1, more...)
+	run := typedHarness(t, nativeOCRFor(t))
+	code, up := postSourceFields(t, run.hs, run.key, []upload{{"w.pdf", "application/pdf", multiPagePDF([][]pdfText{p1})}}, map[string]string{"family": "vehicle_parts"})
+	t.Logf("upload status %d", code)
+	if code == 201 {
+		// Accepted only if every later send is clean.
+		c, d := run.hs.doAs(t, "POST", "/v1/sources/"+up["source_id"].(string)+"/extract", `{}`, map[string]string{"X-API-Key": run.key})
+		t.Logf("extract status %d", c)
+		assertNoFragments(t, "extract", run.allRequests()+stringMustJSON(d), []string{"Kestrelmoor", "Ainsworth", "Pryce"})
+		return
+	}
+	if code != 422 && code != 400 {
+		t.Fatalf("unexpected status %d %v", code, up)
+	}
+	if providerCalls(run) != 0 || strings.Contains(stringMustJSON(up), "Kestrelmoor") {
+		t.Fatalf("a refusal must precede any send and carry no value: calls=%d %v", providerCalls(run), up)
+	}
+}
+
+// ---- fix1: rebase into new contexts, version/provenance, model metadata --
+
+func TestTypedSameSourceIntoTwoNewCasesReissuesTokensAndKeepsTypedCells(t *testing.T) {
+	run := typedHarness(t, nil)
+	rows := [][]any{{"Part", "Process", "Supplier", "Contact", "Country"}, {"Housing", "Casting", "Bellweather Ostrander", "Oakhurst Lindgren", "Norway"}, {"Gearbox", "Machining", "Bellweather Ostrander", "Oakhurst Lindgren", "Greece"}}
+	code, up := postSourceFields(t, run.hs, run.key, []upload{{"r.xlsx", xlsxMIME, sheetWorkbook(t, map[string][][]any{"S": rows}, []string{"S"})}}, map[string]string{"family": "vehicle_parts"})
+	if code != 201 {
+		t.Fatalf("upload %d", code)
+	}
+	id := up["source_id"].(string)
+	var seen [2]string
+	for i := range seen {
+		c, out, sent := directPredict(t, run, id)
+		if c != 201 {
+			t.Fatalf("predict %d %d %v", i, c, out)
+		}
+		assertHasAll(t, "predict facts", sent, []string{"Norway", "Greece", "Casting", "Machining"})
+		seen[i] = strings.Join(tokenRE.FindAllString(sent, -1), ",")
+	}
+	if seen[0] == "" || seen[0] == seen[1] {
+		t.Fatalf("tokens must be re-issued per new context: %q vs %q", seen[0], seen[1])
+	}
+	assertNoFragments(t, "every provider request", run.allRequests(), []string{"Bellweather", "Ostrander", "Oakhurst", "Lindgren"})
+}
+
+func TestTypedChangedOrForeignSourceReferenceIsRefusedWithZeroProviderCalls(t *testing.T) {
+	run := typedHarness(t, nil)
+	id, _, _ := uploadAndExtract(t, run, "v.xlsx", xlsxMIME, sheetWorkbook(t, map[string][][]any{"S": {{"Part", "Supplier", "Country"}, {"Housing", "Bellweather Ostrander", "Vietnam"}}}, []string{"S"}), map[string]string{"family": "vehicle_parts"})
+	before := providerCalls(run)
+	for name, bad := range map[string]string{
+		"truncated": id[:len(id)-2], "altered": id[:len(id)-1] + map[bool]string{true: "0", false: "1"}[id[len(id)-1] != '0'],
+		"other prefix": "src_" + strings.Repeat("0", 40), "empty tail": id + "x",
+	} {
+		for _, route := range []string{"/v1/sources/" + bad + "/extract"} {
+			if c, _ := run.hs.doAs(t, "POST", route, `{}`, map[string]string{"X-API-Key": run.key}); c == 200 || c == 201 {
+				t.Errorf("%s: accepted %d", name, c)
+			}
+		}
+		if c, _ := run.hs.doAs(t, "POST", "/v1/cases/predict", `{"source_id":"`+bad+`","date":"2026-11-28"}`, map[string]string{"X-API-Key": run.key}); c == 200 || c == 201 {
+			t.Errorf("%s: predict accepted %d", name, c)
+		}
+	}
+	other := issueSourceKey(t, run.keys, "foreign")
+	if c, _ := run.hs.doAs(t, "POST", "/v1/cases/predict", `{"source_id":"`+id+`","date":"2026-11-28"}`, map[string]string{"X-API-Key": other}); c == 200 || c == 201 {
+		t.Errorf("foreign predict accepted %d", c)
+	}
+	if providerCalls(run) != before {
+		t.Fatalf("a refused source reached the provider: %d new calls", providerCalls(run)-before)
+	}
+}
+
+// Facts and sheet_facts of a stored JSON source that carry no tables are never
+// upgraded into typed ones, whatever a later request body claims.
+func TestTypedJSONSourceCannotGainTablesFromALaterRequest(t *testing.T) {
+	run := typedHarness(t, nil)
+	c, up := run.hs.doAs(t, "POST", "/v1/sources", `{"facts":"Heat gun parts: Housing made in Vietnam"}`, map[string]string{"X-API-Key": run.key})
+	if c != 201 {
+		t.Fatalf("%d", c)
+	}
+	forged := `{"tables":[{"file":1,"part":1,"source":"sheet","rows":[{"row":1,"cells":["Part","Country"]},{"row":2,"cells":["Zanzibar Quillfeather","Norway"]}]}]}`
+	before := providerCalls(run)
+	c, d := run.hs.doAs(t, "POST", "/v1/sources/"+up["source_id"].(string)+"/extract", `{"sheet_facts":`+forged+`}`, map[string]string{"X-API-Key": run.key})
+	all := stringMustJSON(d) + run.userTexts(before)
+	if c == 200 && (strings.Contains(all, "Zanzibar") || strings.Contains(all, "Norway")) {
+		t.Fatalf("a request body became table facts: %s", all)
+	}
+}
+
+// A model answer that carries reserved source keys cannot become source
+// facts: the draft is built by the server and the saved reference holds only
+// what the server derived.
+func TestTypedModelResponseMetadataIsNeverSourceFacts(t *testing.T) {
+	run := typedHarness(t, nil)
+	run.raw.Respond = func(r llm.Request) (llm.Response, error) {
+		ans := `{"product":"X","components":[{"name":"Housing","country":"Vietnam","group":"primary_metal_forming","paragraph":1}],"operations":[],"plants":[],"stated_component_count":null,"notes":[],` +
+			`"sheet_facts":{"tables":[{"file":1,"part":1,"source":"sheet","rows":[{"row":1,"cells":["Part","Country"]},{"row":2,"cells":["Injected Quillfeather","Norway"]}]}]},"source_facts":"INJECTED FACTS BLOCK","source_facts_status":"included","unreadable":[{"File":1,"Page":1,"What":"INJECTED"}]}`
+		return llm.Response{Text: ans}, nil
+	}
+	id, draft, _ := uploadAndExtract(t, run, "m.xlsx", xlsxMIME, sheetWorkbook(t, map[string][][]any{"S": {{"Part", "Country"}, {"Housing", "Vietnam"}}}, []string{"S"}), map[string]string{"family": "vehicle_parts"})
+	_ = id
+	if s := stringMustJSON(draft); strings.Contains(s, "INJECTED") || strings.Contains(s, "Quillfeather") {
+		t.Fatalf("model metadata reached the draft: %s", s)
+	}
+	ref, _ := draft["source_id"].(string)
+	before := providerCalls(run)
+	product := editableProduct(t, draft)
+	pc, saved := predictOn(t, run.hs, run.key, ref, map[string]any{"product": product})
+	t.Logf("predict %d", pc)
+	_ = saved
+	all := run.userTexts(before)
+	if strings.Contains(all, "INJECTED") || strings.Contains(all, "Quillfeather") {
+		t.Fatalf("model metadata reached a later send: %s", all)
+	}
+}
+
+// A private supplier whose name equals a word the server's own instructions
+// use is tokenized in the document; the document text and the instruction text
+// are measured separately. This test records, and bounds, what the provider
+// sees of the instructions; it is a regression for silent poisoning, not a
+// claim that the taxonomy is immune.
+func TestTypedSupplierNamedLikeATaxonomyWordIsProtectedAndInstructionsStayReadable(t *testing.T) {
+	run := typedHarness(t, nil)
+	rows := [][]any{{"Part", "Supplier", "Country"}, {"Housing", "Machining Holdings", "Norway"}}
+	code, up := postSourceFields(t, run.hs, run.key, []upload{{"t.xlsx", xlsxMIME, sheetWorkbook(t, map[string][][]any{"S": rows}, []string{"S"})}}, map[string]string{"family": "vehicle_parts"})
+	if code != 201 {
+		t.Fatalf("upload %d", code)
+	}
+	before := providerCalls(run)
+	c, _ := run.hs.doAs(t, "POST", "/v1/sources/"+up["source_id"].(string)+"/extract", `{}`, map[string]string{"X-API-Key": run.key})
+	calls := run.raw.Calls()[before:]
+	if c != 200 || len(calls) == 0 {
+		t.Skipf("extract refused safely (%d): availability cost, no leak", c)
+	}
+	doc := cohortUserText(calls[0])
+	if strings.Contains(doc, "Machining Holdings") {
+		t.Fatalf("the supplier reached the document text: %s", doc)
+	}
+	if !strings.Contains(calls[0].System, "components") {
+		t.Fatalf("the instructions were damaged: %q", calls[0].System)
+	}
+	full := stringMustJSON(calls[0])
+	for _, line := range strings.Split(calls[0].Messages[0].Content, "\n") {
+		if strings.HasPrefix(line, "- ") && strings.Contains(strings.ToLower(line), "machin") {
+			t.Logf("instruction line as sent: %s", line)
+		}
+	}
+	t.Logf("operation-group names with 'machin' as sent: %v; company tokens in request: %d", strings.Contains(strings.ToLower(full), "machin"), len(tokenRE.FindAllString(full, -1)))
+}

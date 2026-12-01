@@ -265,6 +265,10 @@ func htmlRoles(t string) []nspan {
 var (
 	reOCRWrapper = regexp.MustCompile(`^=== FILE (\d{1,3}) PAGE (\d{1,4}) ===$`)
 	reOCRLine    = regexp.MustCompile(`^L\d{1,4}: `)
+	// A sheet wrapper is a table boundary too: where the text is not read as
+	// sheet blocks (a JSON string, a numbered paragraph) the rows of a later
+	// sheet or table must not inherit the party columns of an earlier one.
+	reOCRSheetWrapper = regexp.MustCompile(`^=== FILE \d{1,3} SHEET \d{1,3} ===$`)
 )
 
 // ErrUnsupportedContinuation: a page continues the party columns of the page
@@ -319,6 +323,11 @@ func ocrRoles(t string) ([]nspan, error) {
 			}
 			carry, carryWidth, pending, carried = next, nextWidth, next != nil, false
 			roles, file, page = nil, f, p
+			continue
+		}
+		if reOCRSheetWrapper.MatchString(body) {
+			roles, carry, pending, carried, width, carryWidth = nil, nil, false, false, 0, 0
+			file, page = -1, -1
 			continue
 		}
 		prefix := reOCRLine.FindString(body)

@@ -117,6 +117,33 @@ func headerOf(cell string) (role colRole, label, known, ambiguous bool) {
 	return colRole{kind: colFree}, false, false, false
 }
 
+// rawUnsafe reports whether legacy text (a file whose columns could not be
+// separated) holds a header made only of header words that names a party in a
+// form the legacy column rules do not read as one ("Supplier & Contact
+// Country"). The legacy path would send the names under it, so the file is
+// refused, not read as text.
+func rawUnsafe(text string) bool {
+	for _, line := range strings.Split(text, "\n") {
+		content := line
+		if loc := reOCRLine.FindStringIndex(line); loc != nil {
+			content = line[loc[1]:]
+		}
+		cells := tableCells(content, '|')
+		if len(cells) < 2 {
+			continue
+		}
+		for _, c := range cells {
+			cell := strings.TrimSpace(content[c.s:c.e])
+			if role, label, known, _ := headerOf(cell); known && label && role.kind == colParty {
+				if _, legacy := tablePartyRole(cell); !legacy {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 func blankCell(s string) bool {
 	v := strings.TrimSpace(s)
 	return v == "" || v == "(blank)"
@@ -147,6 +174,9 @@ func (p *Projector) DocRows(rows []DocRow) ([]DocRow, []string, error) {
 		o := DocRow{Row: r.Row, Kind: r.Kind}
 		switch r.Kind {
 		case DocRaw, DocText, DocTitle:
+			if r.Kind == DocRaw && rawUnsafe(r.Text) {
+				return nil, nil, ErrAmbiguousEntity
+			}
 			s, err := p.Text(FieldFree, r.Text)
 			if err != nil {
 				return nil, nil, err

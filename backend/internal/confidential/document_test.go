@@ -227,3 +227,34 @@ func TestDocRowsTextRowsAndTitlesGoThroughTheDetector(t *testing.T) {
 }
 
 var _ = context.Background
+
+func TestDocRowsRawLegacyTextWithAnUnreadablePartyHeaderIsRefused(t *testing.T) {
+	e := newEnv(t)
+	for i, text := range []string{
+		"=== FILE 1 PAGE 1 ===\nL1: Part | Supplier & Contact Country\nL2: Housing | Bellweather Ostrander\n",
+		"=== FILE 1 PAGE 1 ===\nL1: Part | Contact Person Country\nL2: Housing | Tarquin Oddleigh\n",
+	} {
+		grantAll(e, "t1", "r"+string(rune('a'+i)))
+		_, err := e.svc.Compile(context.Background(), alice("t1"), scope("t1", "r"+string(rune('a'+i)), 1), confidential.PurposeCustomerWorkflow, func(p *confidential.Projector) error {
+			_, _, err := p.DocRows([]confidential.DocRow{{Kind: confidential.DocRaw, Text: text}})
+			return err
+		})
+		if err == nil {
+			t.Errorf("raw text %d with an unreadable party header was accepted", i)
+		}
+	}
+}
+
+func TestDocRowsRawLegacyTextWithAHeaderTheLegacyRulesProtectStays(t *testing.T) {
+	e := newEnv(t)
+	grantAll(e, "t1", "c1")
+	var out []confidential.DocRow
+	_, err := e.svc.Compile(context.Background(), alice("t1"), scope("t1", "c1", 1), confidential.PurposeCustomerWorkflow, func(p *confidential.Projector) error {
+		var err error
+		out, _, err = p.DocRows([]confidential.DocRow{{Kind: confidential.DocRaw, Text: "=== FILE 1 PAGE 1 ===\nL1: Part | Supplier | Country\nL2: Housing | Bellweather Ostrander | Norway\n"}})
+		return err
+	})
+	if err != nil || strings.Contains(out[0].Text, "Ostrander") || !strings.Contains(out[0].Text, "Norway") {
+		t.Fatalf("%v %+v", err, out)
+	}
+}
