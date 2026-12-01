@@ -135,12 +135,16 @@ reproduce: ## recompute every published number from committed files: no model ca
 	python3 -I -B eval/jp/labels.py . --check
 	python3 -I -B eval/jp/labels.py . --fresh --check
 	python3 -I -B eval/jp/fresh_twins.py . --check
+	python3 -I -B eval/jp/labels.py . --fresh --data data/jp/fresh-1201 --check
+	python3 -I -B eval/jp/fresh_twins.py . --data data/jp/fresh-1201 --check
 	python3 -I -B eval/jp/answer_oracle.py . --check
 	python3 -I -B eval/jp/test_answer_oracle.py
 	python3 -I -B eval/jp/test_refresh.py
+	python3 -I -B eval/jp/test_fresh_data.py
 	python3 -I -B eval/rescore/test_build_split.py
 	python3 -I -B eval/rescore/test_summarize.py
 	python3 -I -B eval/rescore/summarize.py . --month 2026-11 --check
+	python3 -I -B eval/rescore/summarize.py . --month 2026-12 --check
 	cd $(GO_DIR) && go run ./cmd/evaldrift check
 	python3 -I -B eval/jp/check_translations.py . --check
 	cd $(GO_DIR) && go run ./cmd/rcepeval -check
@@ -157,6 +161,7 @@ reproduce: ## recompute every published number from committed files: no model ca
 	cd $(GO_DIR) && go run ./cmd/jpeval candidate-summary -prompt-version jp-engine-v1 -split dev_neg -tag d916-neg -check
 	cd $(GO_DIR) && go run ./cmd/jpeval candidate-summary -split fresh_1126 -tag d919-fresh -check
 	cd $(GO_DIR) && go run ./cmd/jpeval candidate-summary -split fresh_1126_notwin -tag d919-notwin -check
+	cd $(GO_DIR) && go run ./cmd/jpeval candidate-summary -split fresh_1201 -tag rescore-2026-12-jp -check
 	cd $(GO_DIR) && go run ./cmd/jpeval candidate-summary -split dev_eval_answered -tag d921-dev -check
 	cd $(GO_DIR) && go run ./cmd/jpeval candidate-summary -split fresh_1126_answered -tag d921-fresh -check
 	cd $(GO_DIR) && go run ./cmd/jpeval candidate-summary -split dev_neg_answered -tag d921-neg -check

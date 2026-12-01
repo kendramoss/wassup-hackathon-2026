@@ -2,7 +2,7 @@
 
 Usage: python3 -I -B eval/jp/labels.py <repo> [--check]
        python3 -I -B eval/jp/labels.py <repo> --held-out --confirm-phase2   (phase 2 only)
-       python3 -I -B eval/jp/labels.py <repo> --fresh [--check]   (D919: data/jp/fresh-1126; prints only the count)
+       python3 -I -B eval/jp/labels.py <repo> --fresh [--data data/jp/fresh-MMDD] [--check]   (D919: default data/jp/fresh-1126; prints only the count)
 
 Writes data/jp/labels-dev.jsonl for the development split. Held-out labels are
 written only with --held-out --confirm-phase2, and nothing about them is printed.
@@ -127,8 +127,16 @@ def label(r):
 
 def main():
     repo = sys.argv[1]
+    if "--data" in sys.argv and "--fresh" not in sys.argv:
+        sys.exit("--data applies only with --fresh")
     if "--fresh" in sys.argv:
-        d = os.path.join(repo, "data/jp/fresh-1126")
+        data = "data/jp/fresh-1126"
+        if "--data" in sys.argv:
+            i = sys.argv.index("--data") + 1
+            if i >= len(sys.argv):
+                sys.exit("--data needs a directory")
+            data = sys.argv[i]
+        d = os.path.join(repo, data)
         rows = [json.loads(l) for l in open(os.path.join(d, "rulings.jsonl"), encoding="utf-8")]
         out = "".join(json.dumps(label(r), ensure_ascii=False, sort_keys=True) + "\n" for r in rows)
         p = os.path.join(d, "labels.jsonl")
