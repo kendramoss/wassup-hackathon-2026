@@ -66,26 +66,26 @@ func NewHandler(logger *slog.Logger, info Info, deps ...Deps) http.Handler {
 		mux.HandleFunc("POST /v1/cases/predict", a.limit(light, a.predict))
 		mux.HandleFunc("POST /v1/cases/batch", a.limit(bulk, a.batch))
 		mux.HandleFunc("GET /v1/cases", a.cheap(a.listCases))
-		mux.HandleFunc("POST /v1/products/import", a.limit(light, a.importProduct))
+		mux.HandleFunc("POST /v1/products/import", a.limitStateless(light, a.importProduct))
 		if d.ERPImport {
 			mux.HandleFunc("POST /v1/products/erp-import", a.limit(bulk, a.erpImport))
 		}
-		mux.HandleFunc("POST /v1/products/extract", a.limit(light, a.extractProduct))
+		mux.HandleFunc("POST /v1/products/extract", a.limitStateless(light, a.extractProduct))
 		if d.MediaExtractor != nil {
-			mux.HandleFunc("POST /v1/products/extract-media", a.limit(light, a.extractMedia))
+			mux.HandleFunc("POST /v1/products/extract-media", a.limitStateless(light, a.extractMedia))
 		}
-		mux.HandleFunc("POST /v1/products/money-prefill", a.limit(light, a.moneyPrefill))
+		mux.HandleFunc("POST /v1/products/money-prefill", a.limitStateless(light, a.moneyPrefill))
 		if d.HTS != nil {
-			mux.HandleFunc("POST /v1/products/hts-suggest", a.limit(light, a.htsSuggest))
+			mux.HandleFunc("POST /v1/products/hts-suggest", a.limitStateless(light, a.htsSuggest))
 		}
 		if d.PartsHTS != nil {
-			mux.HandleFunc("POST /v1/products/parts-hts-suggest", a.limit(light, a.partsHTSSuggest))
+			mux.HandleFunc("POST /v1/products/parts-hts-suggest", a.limitStateless(light, a.partsHTSSuggest))
 		}
 		if d.CostEstimator != nil {
-			mux.HandleFunc("POST /v1/products/cost-estimate", a.limit(light, a.costEstimate))
+			mux.HandleFunc("POST /v1/products/cost-estimate", a.limitStateless(light, a.costEstimate))
 		}
 		if d.Family != nil {
-			mux.HandleFunc("POST /v1/products/family-check", a.limit(light, a.familyCheck))
+			mux.HandleFunc("POST /v1/products/family-check", a.limitStateless(light, a.familyCheck))
 		}
 		if d.BOMVersions {
 			mux.HandleFunc("POST /v1/cases/{id}/bom-version", a.limit(light, a.bomVersion))
@@ -143,7 +143,7 @@ func NewHandler(logger *slog.Logger, info Info, deps ...Deps) http.Handler {
 		mux.HandleFunc("POST /v1/usmca/check", a.cheap(a.usmcaCheck)) // USMCA selected origin rule, no model
 		if d.ADCVD != nil {
 			if d.ADCVDReader != nil || d.ADCVDScopeFirst != nil {
-				mux.HandleFunc("POST /v1/adcvd/check", a.limit(light, a.adcvdCheck)) // with the scope reader: model questions per part, metered (D942, D959)
+				mux.HandleFunc("POST /v1/adcvd/check", a.limitStateless(light, a.adcvdCheck)) // with the scope reader: model questions per part, metered (D942, D959)
 			} else {
 				mux.HandleFunc("POST /v1/adcvd/check", a.cheap(a.adcvdCheck)) // parts that may be under an AD/CVD order, no model (D939)
 			}
