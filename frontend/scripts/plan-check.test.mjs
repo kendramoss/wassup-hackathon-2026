@@ -97,10 +97,11 @@ test("scenarios: the heat-gun cards agree with Plan", async () => {
   const text = all(await screen(ScenariosView, caseJson));
   assert.doesNotMatch(text, /Auto-accepted/);
   assert.doesNotMatch(text, /highest net/);
-  assert.match(text, /Below the bar\s*0\.90 < 0\.92/);
-  assert.match(text, /The plan search recommends:/);
-  assert.match(text, /Move the motor-fan assembly, the PCBA \(SMT\) and the switch, cord and minor parts to Thailand/);
-  assert.match(text, /Engine: Thailand, 0\.99/);
+  // 1 Dec (canvas 06): one chip per card; the plan-search banner is gone
+  // (the backed card says it), and a below-bar move reads "Almost backed".
+  assert.match(text, /Almost backed/);
+  assert.match(text, /A broker should check before you rely on it/);
+  assert.doesNotMatch(text, /0\.90 < 0\.92/);
   assert.match(text, /Two inputs, two answers/);
 });
 
@@ -108,7 +109,7 @@ test("origin: the pinned demo explains its watch and the second reading", async 
   const c = { ...caseJson, watch: { ...caseJson.watch, basis: undefined } };
   const text = all(await screen(OriginStep, c));
   assert.match(text, /Two inputs, two answers/);
-  assert.match(text, /not available on this demo/);
+  assert.match(text, /not available on this (demo|example)/);
   assert.doesNotMatch(text, /older version of UndeLabs that did not record/);
 });
 

@@ -11,11 +11,11 @@ import { copy } from "@/lib/copy";
 import { conf, formatDate, originConf, originConfCaption, stepIndex, stepNames } from "@/lib/format";
 import { currentOrigin } from "../case-shell";
 import { netText } from "../ops-view";
-import { backtestMatch, movePhrase, type ActualChangeExtras } from "../plan-bits";
+import { backtestMatch, backtestView, movePhrase, type ActualChangeExtras } from "../plan-bits";
 import { ErrorBox, Main } from "../chrome";
 import { Button, Chip, Country, ScrollX, StatusChip, cx } from "../ui";
 import { WorkspacePanel } from "../workspace-panel";
-import { CasesSkeleton } from "../skeletons";
+import { CardSkeleton, CasesSkeleton } from "../skeletons";
 
 const caseHref = (c: Pick<CaseSummary, "id" | "step">) =>
   `/cases/${encodeURIComponent(c.id)}/${["product", "product", "origin", "plan", "draft"][stepIndex[c.step] ?? 2]}`;
@@ -102,8 +102,8 @@ export function CasesHome() {
             <h2 id="demos-h" className="sr-only">{copy.cases.demos}</h2>
             <p className="cs-fine">{copy.cases.examplesNote(total)}</p>
             <div className="cs-grid">
-              {pinned.map((c) => (
-                <DemoCard key={c.id} c={c} demo={demoOf(c)} />
+              {pinned.map((c, i) => (
+                <DemoCard key={c.id} c={c} demo={demoOf(c)} story={i === 0} />
               ))}
             </div>
             {/* Examples with no pinned case yet (a newer product family, judge
@@ -294,27 +294,45 @@ const heldOf = (s?: string | null) => {
   return h ? { country: cut < 0 ? h : h.slice(0, cut), ruling: cut < 0 ? undefined : h.slice(cut + 2).replace(/\)$/, "") } : undefined;
 };
 
-export function DemoCard({ c, demo }: { c: CaseSummary; demo?: NonNullable<DemoList["demos"]>[number] }) {
+export function DemoCard({ c, demo, story = false }: { c: CaseSummary; demo?: NonNullable<DemoList["demos"]>[number]; story?: boolean }) {
   const [full, setFull] = useState<CaseResponse | null>(null);
+  // Done when the case answered or failed: the card waits for it (1 Dec).
+  const [fullDone, setFullDone] = useState(false);
   useEffect(() => {
-    api.exampleCase(c.id).then(setFull, () => {});
+    api.exampleCase(c.id).then(
+      (f) => {
+        setFull(f);
+        setFullDone(true);
+      },
+      () => setFullDone(true),
+    );
   }, [c.id]);
   // The demo's record of CBP's real change, so the card's "matches" reads
   // the kept-in-place parts the same way the plan step does (#519).
   const [change, setChange] = useState<ActualChangeExtras | null>(null);
+  const [changeDone, setChangeDone] = useState(false);
   useEffect(() => {
     if (!demo?.id || !demo.has_plan) return;
     let live = true;
     api.demo(demo.id).then(
       (d) => {
-        if (live) setChange((d?.plan?.actual_change as ActualChangeExtras | undefined) ?? null);
+        if (!live) return;
+        setChange((d?.plan?.actual_change as ActualChangeExtras | undefined) ?? null);
+        setChangeDone(true);
       },
-      () => {},
+      () => live && setChangeDone(true),
     );
     return () => {
       live = false;
     };
   }, [demo?.id, demo?.has_plan]);
+  const ready = fullDone && (changeDone || !demo?.id || !demo.has_plan);
+  if (!ready) return <CardSkeleton wide={story} />;
+  return <DemoCardBody c={c} demo={demo} story={story} full={full} change={change} />;
+}
+
+// The finished card, drawn once its case (and plan record) are in.
+export function DemoCardBody({ c, demo, story = false, full, change }: { c: CaseSummary; demo?: NonNullable<DemoList["demos"]>[number]; story?: boolean; full: CaseResponse | null; change: ActualChangeExtras | null }) {
   const own = full ? currentOrigin(full) : undefined;
   const cur = own?.country ? own : heldOf(demo?.cbp_held);
   const best = full?.plan?.plans?.[0];
@@ -323,6 +341,54 @@ export function DemoCard({ c, demo }: { c: CaseSummary; demo?: NonNullable<DemoL
   const differs = Boolean(cur?.country && c.predicted_origin && cur.country.toLowerCase() !== c.predicted_origin.toLowerCase());
   const title = splitTitle(c.display_name);
   const net = best ? netText(best) : "";
+  // The one example with a later decision on record (CBP changed its answer
+  // after the maker moved parts) is the full story: a wide card (canvas 01).
+  const later = laterDecision(change);
+  const v = later && full?.plan?.backtest ? backtestView(full.plan.backtest, { change, product: full.product, move: best?.move }) : undefined;
+  if (story && later && cur?.country && later.country !== cur.country) {
+    const year = (r?: string) => full?.precedents_detail?.find((x) => x.id === r)?.date?.slice(0, 4) || /(?:19|20)\d{2}/.exec(`${c.display_name ?? ""} ${title.what ?? ""} ${demo?.title ?? ""}`)?.[0];
+    return (
+      <Link href={caseHref(c)} className="cs-card cs-feature" title={originConfCaption(originConf(c))}>
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <h3>{title.name}</h3>
+            {title.what && <p className="cs-what">{title.what}</p>}
+          </div>
+          <span className="cs-chip ok">The full story</span>
+        </div>
+        <div className="cs-story" aria-label={`Customs said ${cur.country}, then ${later.country}`}>
+          <span className="cs-fine">Customs:</span>
+          <span className="cs-then">
+            <Country name={cur.country} size={22} /> <span className="cs-fine">{year(cur.ruling) ?? ""}</span>
+          </span>
+          <span aria-hidden="true" className="text-ok">→</span>
+          <span className="cs-then">
+            <Country name={later.country} size={22} /> <span className="cs-fine">{later.year}</span>
+          </span>
+        </div>
+        <p className="cs-fine" style={{ color: "var(--ink)" }}>
+          {later.year}: Customs said {later.country} ({later.ruling}).
+          {v && v.changed.length ? ` Our plan, run on the earlier setup, picks ${v.moved.length} of the ${v.changed.length} parts the maker moved.` : ""}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          {c.triage_route === "needs_review" ? <span className="cs-chip warn">{year(cur.ruling) ?? "Earlier"} answer: a broker should check</span> : <RouteChip route={c.triage_route} />}
+          <span className="cs-chip ok">
+            {later.year}: Customs said {later.country}
+          </span>
+        </div>
+        <div className="cs-foot flex flex-wrap items-center justify-between gap-3">
+          <span>
+            {best ? (
+              <>
+                <b>Plan</b> · Move {movePhrase(best)} to {full?.plan?.target} · {/^[−$]/.test(net) ? `about ${net} a year` : net} <span className="d">(example figures)</span>
+              </>
+            ) : null}
+          </span>
+          <span className="cs-btn ink">Open the full story →</span>
+        </div>
+      </Link>
+    );
+  }
   return (
     <Link href={caseHref(c)} className="cs-card" title={originConfCaption(originConf(c))}>
       <div>
@@ -674,4 +740,13 @@ function AlertBadge({ n }: { n?: { final: number; proposed: number } | null }) {
 // The list row's watch reading; the same rule as the case page (watch-state).
 function watchOf(c: { watch_status: string | null; watch_basis?: string | null; watch_route?: string | null }) {
   return watchView(c.watch_status, c.watch_basis, c.watch_route as "auto" | "needs_review" | "needs_info" | null);
+}
+
+// "CBP ruling N357771 (29 Jan 2026): CBP held Thailand" from the example's
+// record of the real change, as a later decision to show beside the first.
+function laterDecision(change: ActualChangeExtras | null): { ruling: string; year: string; country: string } | null {
+  const src = (change as Record<string, unknown> | null)?._source;
+  if (typeof src !== "string") return null;
+  const m = /\b([NH]\d{6})\b.*?(\d{4})\).*?held ([A-Z][A-Za-z ]+?)\s*$/.exec(src);
+  return m ? { ruling: m[1], year: m[2], country: m[3] } : null;
 }

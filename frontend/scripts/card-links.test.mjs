@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { html } from "./render-support.mjs";
 
-const { LoadDemoCard, DemoCard } = await import("../src/components/op/screens/cases-home.tsx");
+const { LoadDemoCard, DemoCardBody } = await import("../src/components/op/screens/cases-home.tsx");
 
 const INTERACTIVE = new Set(["a", "button"]);
 const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
@@ -62,7 +62,7 @@ test("a demo card without a recorded run has no nested interactive elements", ()
 
 test("a pinned demo card has no nested interactive elements", () => {
   const c = { id: "case_1", display_name: "Heat gun", step: "origin", predicted_origin: "China", confidence: 0.9, triage_route: "auto_accept", pinned: true };
-  assert.deepEqual(nested(html(DemoCard, { c })), []);
+  assert.deepEqual(nested(html(DemoCardBody, { c, full: null, change: null })), []);
 });
 
 // Judge panel round 3 (D270): a card that starts a live run never says a plan
@@ -79,8 +79,8 @@ test("a live-run card says it will search plans, not that a plan is included", (
 
 test("a pinned example card gives the past official decision from its demo entry", () => {
   const c = { id: "case_2", display_name: "Dryer door latch", step: "origin", predicted_origin: "China", confidence: 0.99, triage_route: "auto", pinned: true, demo_id: "dryer" };
-  assert.match(html(DemoCard, { c, demo: { id: "dryer", title: "Dryer door latch", cbp_held: "China" } }), /Past official decision/);
-  assert.doesNotMatch(html(DemoCard, { c }), /Past official decision/);
+  assert.match(html(DemoCardBody, { c, demo: { id: "dryer", title: "Dryer door latch", cbp_held: "China" }, full: null, change: null }), /Past official decision/);
+  assert.doesNotMatch(html(DemoCardBody, { c, full: null, change: null }), /Past official decision/);
 });
 
 test("the per-family disagreement chart draws 29 tiles, 8 of them differing", async () => {
@@ -98,7 +98,7 @@ test("the per-family disagreement chart draws 29 tiles, 8 of them differing", as
 // chip; each card shows the country with its flag and the status in plain words.
 test("example cards show the country with its flag and a plain status", () => {
   const c = { id: "case_1", display_name: "Heat gun, 2022 setup", step: "origin", predicted_origin: "China", triage_route: "needs_review", pinned: true };
-  const m = html(DemoCard, { c });
+  const m = html(DemoCardBody, { c, full: null, change: null });
   assert.match(m, /src="\/flags\/cn\.svg"/);
   assert.match(m, /Needs a broker&#x27;s review/);
   assert.match(m, /<h3>Heat gun<\/h3>/);

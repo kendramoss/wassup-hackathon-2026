@@ -4,7 +4,7 @@ import { watchView } from "@/lib/watch-state";
 import { conflictLean } from "@/lib/conflict";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { api, type CaseResponse, type Scenario } from "@/lib/api/client";
 import { asToday, readsDiffer } from "@/lib/plan-check";
 import { VIEWER_REASON, caseReadOnly, writeGate } from "@/lib/roles";
@@ -12,9 +12,9 @@ import { copy } from "@/lib/copy";
 import { formatDate, formatMonth, isProxy, originConf, originConfCaption, shortSubject } from "@/lib/format";
 import { HistoryDrawer } from "../history-drawer";
 import { CaseShell, currentOrigin, type CaseCtx } from "../case-shell";
-import { DemoNote, ErrorBox, Footer, Main, Next, NextSteps, StepEyebrow } from "../chrome";
+import { DemoNote, ErrorBox, Footer, Main, Next, StepEyebrow } from "../chrome";
 import { Audit, RulingsList } from "../evidence";
-import { Button, ButtonLink, Chip, Country, Dimension, Flag, Fold, Panel, RulingLink, Ruler, StatusChip, cx } from "../ui";
+import { Button, ButtonLink, Chip, Country, Flag, Fold, Panel, RulingLink, StatusChip, cx } from "../ui";
 import { planTarget } from "../plan-target";
 import { ReviewNote } from "../review-note";
 import { RuleCheckPanel } from "../rule-check";
@@ -25,7 +25,6 @@ import { OriginRulesCheck } from "../origin-rules-check";
 import { FamilyIntakePanel } from "../family-intake";
 import { UsmcaCheck } from "../usmca-check";
 import { JapanPreference } from "../japan-preference";
-import { Term } from "../term";
 import { regimeOf } from "@/lib/regime";
 import { hasFollowUps, marketOf } from "@/lib/market";
 import { MarketTag } from "../market-picker";
@@ -156,16 +155,14 @@ function UnsupportedMarket({ c }: { c: CaseResponse }) {
   );
 }
 
-function Answer({ id, c, setCase }: CaseCtx) {
+function Answer({ c, setCase }: CaseCtx) {
   const [history, setHistory] = useState(false);
   const p = c.prediction ?? {};
-  const target = planTarget(c);
   const route = c.triage?.route;
   const wv = watchView(c.watch?.status, c.watch?.basis, c.watch?.triage?.route);
   const wk = wv.kind;
   // The exception box, not the folded line. A legacy re-check ("recheck")
-  // makes no claim either way, so it folds under the evidence instead of
-  // sitting above the answer's reasons (judge journey: the pinned heat gun).
+  // makes no claim either way, so it folds under the evidence instead.
   const watchBoxed = wv.attention && wk !== "recheck";
   // A pinned demo can't re-run its watch, and a legacy watch makes no claim,
   // so the demo explains why instead (D220).
@@ -177,142 +174,133 @@ function Answer({ id, c, setCase }: CaseCtx) {
   const regime = regimeOf(c);
   const qs = c.clarify?.questions?.length ?? 0;
   const cited = p.cited_rulings?.length ?? 0;
-  const enc = encodeURIComponent(id);
+  const o = originConf(p);
 
+  // Canvas "Every page, proposed" 03 (1 Dec): the answer and a "how sure"
+  // card with the one next step, the reasons, then everything else folded.
   return (
     <>
-      <VerdictBand c={c} />
-      {/* Top to bottom: the verdict, then why (left) beside what to do next
-          (right); details people may want fold into accordions (17 Oct). */}
-      <Main className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_320px]">
-        {/* Reading order: the answer's reasons, then what would sharpen it
-            (optional), then the evidence behind it, folded. */}
-        <div className="flex min-w-0 flex-col gap-6">
-          {watchBoxed ? <WatchLine c={c} setCase={setCase} /> : null}
-          {p.reasoning || p.key_factors?.length ? (
-            <section aria-label="Why" className="border-l-2 border-ink pl-4">
-              <h2 className="eyebrow mb-1.5">{route === "auto" ? copy.result.whyAuto(originConf(p)) : "Why"}</h2>
-              {p.reasoning ? <Reasoning text={p.reasoning} /> : null}
-              {p.key_factors?.length ? (
-                <p className="duo mt-3 max-w-[75ch] text-sm">
-                  <span className="eyebrow mr-2">{copy.result.keyFactors}</span>
-                  {p.key_factors.join("; ")}
-                </p>
-              ) : null}
-            </section>
-          ) : null}
-          {/* Locked frames: the disagreement first (p-res-conflict.html),
-              then the questions; below the bar with no questions, the
-              review panel (p-res-review.html). */}
-          {differs ? (
-            <p role="note" className="duo max-w-[75ch] border border-line bg-sheet px-3 py-2 text-[13px] text-body">
-              {differs}
-            </p>
-          ) : null}
-          <RuleCheckPanel c={c} />
-          <CanadaCheck c={c} />
-          <FamilyIntakePanel c={c} setCase={setCase} />
-          {c.clarify?.conflict ? <Conflict c={c} /> : null}
-          {qs ? <Questions c={c} setCase={setCase} /> : null}
-          {route === "needs_review" && !qs && !regime ? <ReviewPanel c={c} /> : null}
-          <div>
-            <h2 className="eyebrow mb-1.5">Evidence and details</h2>
-            {c.precedents_detail?.length ? (
-              <Fold title={copy.result.rulings} meta={`${c.precedents_detail.length} read${cited ? `, ${cited} cited` : ""}`}>
-                <RulingsSummary c={c} />
-              </Fold>
+      {/* The how-sure card spans both rows on the right, so the reasons
+          start right under the chips (1 Dec). */}
+      <Main className="grid items-start gap-x-10 gap-y-8 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <VerdictBand c={c} />
+        <div className="flex min-w-0 flex-col gap-6 lg:col-start-1 lg:row-start-2">
+        {watchBoxed ? <WatchLine c={c} setCase={setCase} /> : null}
+        {p.reasoning || p.key_factors?.length ? (
+          <section aria-labelledby="why" className="biz-card p-7">
+            <h2 id="why" className="text-base font-semibold">
+              {route === "auto" ? copy.result.whyAuto(o) : `Why ${p.origin_country || "this country"}`}
+            </h2>
+            {p.reasoning ? <p className="read mt-3 text-base leading-relaxed text-body">{p.reasoning}</p> : null}
+            {p.key_factors?.length ? (
+              <p className="duo mt-3 text-sm text-dim">
+                <span className="mr-2 font-medium text-ink">{copy.result.keyFactors}</span>
+                {p.key_factors.join("; ")}
+              </p>
             ) : null}
-            {c.answers?.length ? (
-              <Fold title="Your answers" meta={c.answers.length}>
-                <ul className="duo flex flex-col gap-2 text-[13px]">
-                  {c.answers.map((a, i) => (
-                    <li key={i}>
-                      <span className="text-dim">{a.question}</span>
-                      <br />
-                      {a.answer}
-                    </li>
-                  ))}
-                </ul>
-              </Fold>
-            ) : null}
+          </section>
+        ) : null}
+        <RuleCheckPanel c={c} />
+        <CanadaCheck c={c} />
+        <FamilyIntakePanel c={c} setCase={setCase} />
+        {route === "needs_review" && !qs && !regime ? <ReviewPanel c={c} /> : null}
+        <div className="max-w-[880px]">
+          {c.clarify?.conflict ? (
+            <Fold title="Past decisions disagree" meta="read both">
+              <Conflict c={c} />
+            </Fold>
+          ) : null}
+          {qs ? (
+            <Fold id="questions" title={`${qs} ${qs === 1 ? "question" : "questions"} U.S. Customs would likely ask`} meta={copy.result.questionsNote} open={!c.pinned}>
+              <Questions c={c} setCase={setCase} />
+            </Fold>
+          ) : null}
+          {c.answers?.length ? (
+            <Fold title="Your answers" meta={c.answers.length}>
+              <ul className="duo flex flex-col gap-2 text-[13px]">
+                {c.answers.map((a, i) => (
+                  <li key={i}>
+                    <span className="text-dim">{a.question}</span>
+                    <br />
+                    {a.answer}
+                  </li>
+                ))}
+              </ul>
+            </Fold>
+          ) : null}
+          {c.precedents_detail?.length ? (
+            <Fold title={<Tech>Past decisions it read</Tech>} meta={`${c.precedents_detail.length} read${cited ? `, ${cited} used` : ""}`}>
+              <RulingsSummary c={c} />
+            </Fold>
+          ) : null}
+          <Fold title={<Tech>Other trade rules</Tech>} meta={(c.jurisdiction ?? "us") === "us" ? "RCEP, USMCA" : "RCEP"}>
             <RcepCheck c={c} />
             {(c.jurisdiction ?? "us") === "us" ? <UsmcaCheck key={c.product?.hts ?? ""} c={c} /> : null}
-            {!watchBoxed ? (
-              <Fold title="Ruling watch" meta={demoWatch ? "not available on this demo" : c.watch ? (wk === "recheck" ? wv.label.toLowerCase() : `${wk === "unchanged" ? "unchanged" : "checked"}, ${formatDate(c.watch.checked_at)}`) : "not re-checked"}>
-                {demoWatch ? <DemoWatchNote c={c} /> : <WatchLine c={c} setCase={setCase} />}
-              </Fold>
-            ) : null}
-            {/* Plain words first; model and prompt ids sit here (#93). */}
-            <Fold title="Run details" meta={c.history?.length ? `history ${c.history.length}` : undefined}>
-              <Audit>
-                Read {p.precedents?.length ?? 0} CBP rulings dated before {formatDate(c.date)}
-                {isProxy(c.llm_provider) ? ` · ${copy.proxy}` : ""}
-                {c.history?.length ? (
-                  <>
-                    {" · "}
-                    <button type="button" className="inline-flex min-h-6 items-center text-ok underline underline-offset-2" onClick={() => setHistory(true)}>
-                      History ({c.history.length})
-                    </button>
-                  </>
-                ) : null}
-              </Audit>
-              <p className="duo mt-1 text-xs text-dim">
-                Model {c.model_ids?.engine} · prompt {c.prompt_versions?.engine}
-                {c.prompt_versions?.clarify && c.clarify ? ` · questions ${c.prompt_versions.clarify}` : ""}
-                {c.triage?.route ? ` · route ${c.triage.route}` : ""}
-              </p>
+          </Fold>
+          <Fold title={<Tech>How sure is calculated</Tech>} meta={originConfCaption(o)}>
+            <p className="duo text-[13px] text-body">{o.calibrated ? copy.terms.calibrated.text : copy.terms.stated.text}</p>
+            <p className="duo mt-2 text-[13px] text-dim">It answers on its own from {o.bar.toFixed(2)}; below that, a person checks it.</p>
+            {differs ? <p className="duo mt-2 text-[13px] text-body">{differs}</p> : null}
+          </Fold>
+          {!watchBoxed ? (
+            <Fold title={<Tech>Ruling watch</Tech>} meta={demoWatch ? "not available on this example" : c.watch ? (wk === "recheck" ? wv.label.toLowerCase() : `${wk === "unchanged" ? "unchanged" : "checked"}, ${formatDate(c.watch.checked_at)}`) : "not re-checked"}>
+              {demoWatch ? <DemoWatchNote c={c} /> : <WatchLine c={c} setCase={setCase} />}
             </Fold>
+          ) : null}
+          {/* Plain words first; model and prompt ids sit here (#93). */}
+          <Fold title={<Tech>Run details and history</Tech>} meta={c.history?.length ? `${c.history.length} runs` : undefined}>
+            <Audit>
+              Read {p.precedents?.length ?? 0} CBP rulings dated before {formatDate(c.date)}
+              {isProxy(c.llm_provider) ? ` · ${copy.proxy}` : ""}
+              {c.history?.length ? (
+                <>
+                  {" · "}
+                  <button type="button" className="inline-flex min-h-6 items-center text-ok underline underline-offset-2" onClick={() => setHistory(true)}>
+                    History ({c.history.length})
+                  </button>
+                </>
+              ) : null}
+            </Audit>
+            <p className="duo mt-1 text-xs text-dim">
+              Model {c.model_ids?.engine} · prompt {c.prompt_versions?.engine}
+              {c.prompt_versions?.clarify && c.clarify ? ` · questions ${c.prompt_versions.clarify}` : ""}
+              {c.triage?.route ? ` · route ${c.triage.route}` : ""}
+            </p>
+          </Fold>
+        </div>
+        {/* The one main button also sits in the steps row (canvas 03). */}
+        <Footer>
+          <Next>{regime ? "Have a broker review this origin." : `Plan a move to ${planTarget(c) ?? "another country"}, or have a broker review this origin.`}</Next>
+          <div className="ml-auto flex flex-wrap items-center gap-2.5">
+            {regime ? (
+              <ButtonLink href={`/cases/${encodeURIComponent(c.id ?? "")}/draft`}>Draft for a broker →</ButtonLink>
+            ) : c.product?.plants?.length ? (
+              <ButtonLink href={`/cases/${encodeURIComponent(c.id ?? "")}/plan${planTarget(c) ? `?target=${encodeURIComponent(planTarget(c)!)}` : ""}`}>
+                Plan a move{planTarget(c) ? <> to <Flag country={planTarget(c)} size={12} /> {planTarget(c)}</> : null} →
+              </ButtonLink>
+            ) : (
+              <ButtonLink href={`/cases/new?from=${encodeURIComponent(c.id ?? "")}`}>Add parts and plants →</ButtonLink>
+            )}
           </div>
+        </Footer>
+        {/* The disclaimer box becomes one footnote at the end. */}
+        <div className="max-w-[880px] border-t border-line pt-3.5">
+          <ReviewNote place="origin" c={c} />
         </div>
-        <NextSteps
-          steps={[{ label: route === "auto" ? "Draft a ruling request" : "Have a broker review: draft a ruling request", href: `/cases/${enc}/draft` }]}
-          suggestions={[
-            ...(qs ? [{ label: copy.result.suggestAnswer(qs), onClick: () => document.getElementById("q0")?.focus() }] : []),
-            { label: copy.report.link, href: `/cases/${enc}/checks` },
-          ]}
-        />
+        </div>
       </Main>
-      <Footer>
-        <Next>
-          {regime
-            ? `Decided under ${regime.label}. Moves aren't modelled under these rules, so there's no plan search; have a broker review this origin.`
-            : !c.product?.plants?.length
-            ? "To plan a move, turn the description into parts and plants."
-            : c.clarify?.questions?.length
-              ? copy.result.nextQuestions(target ?? "another country")
-              : route === "auto"
-                ? `Plan a move to ${target ?? "another country"}, or try a what-if.`
-                : `Plan a move to ${target ?? "another country"}, or have a broker review this origin.`}
-        </Next>
-        <div className="ml-auto flex flex-wrap items-center gap-2.5">
-          {regime ? (
-            <ButtonLink href={`/cases/${encodeURIComponent(id)}/draft`}>Draft for a broker →</ButtonLink>
-          ) : c.product?.plants?.length ? (
-            <ButtonLink href={`/cases/${encodeURIComponent(id)}/plan${target ? `?target=${encodeURIComponent(target)}` : ""}`}>
-              Plan a move{target ? <> to <Flag country={target} size={12} /> {target}</> : null} →
-            </ButtonLink>
-          ) : (
-            <ButtonLink href={`/cases/new?from=${encodeURIComponent(id)}`}>Add parts and plants →</ButtonLink>
-          )}
-        </div>
-      </Footer>
       {history && <HistoryDrawer c={c} onClose={() => setHistory(false)} />}
     </>
   );
 }
 
-// The model's reasoning: the first two sentences, the rest on request.
-function Reasoning({ text }: { text: string }) {
-  const cuts = [...text.matchAll(/[.!?]\s+(?=[A-Z])/g)];
-  const cut = cuts.length > 2 ? (cuts[1].index ?? 0) + 1 : -1;
-  if (cut < 0) return <p className="read max-w-[75ch] text-[15px] leading-relaxed">{text}</p>;
+// A fold's "Technical" tag: detail most readers can skip.
+function Tech({ children }: { children: ReactNode }) {
   return (
-    <details className="group read max-w-[75ch] text-[15px] leading-relaxed">
-      <summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden">
-        {text.slice(0, cut)} <span className="text-[13px] text-ok group-open:hidden">Read more</span>
-      </summary>
-      {text.slice(cut).trim()}
-    </details>
+    <>
+      {children}
+      <span className="ml-2 rounded-md bg-wash px-2 py-0.5 text-xs font-normal text-dim">Technical</span>
+    </>
   );
 }
 
@@ -321,70 +309,74 @@ export function VerdictBand({ c }: { c: CaseResponse }) {
   const regime = regimeOf(c);
   const cur = currentOrigin(c);
   const route = c.triage?.route;
+  const o = originConf(p);
+  const enc = encodeURIComponent(c.id ?? "");
+  const target = planTarget(c);
+  const pct = (v: number | null | undefined) => (typeof v === "number" ? `${Math.round(v * 100)}%` : "—");
+  const qs = c.clarify?.questions?.length ?? 0;
+  const market = marketOf(c.jurisdiction);
   return (
-    <section aria-label="Likely origin" className="relative border-b border-dashed border-guide">
-      {/* The country is the headline; under it, two labelled rows in reading
-          order; status and confidence on the right (#147). */}
-      <div className="column relative mx-auto grid max-w-[1240px] items-end gap-8 px-4 pb-8 pt-10 sm:px-10 lg:grid-cols-[minmax(0,1fr)_260px] lg:gap-11">
-        <div className="min-w-0">
-          <StepEyebrow tab="origin">{copy.result.eyebrow}</StepEyebrow>
-          <h1 className="mt-1 flex items-center gap-4 text-[56px] font-normal leading-none tracking-[-0.06em] sm:text-[84px]">
-            <Flag country={p.origin_country} size={58} />
-            {p.origin_country || "—"}
-          </h1>
-          {(p.decisive_step || cur?.country) && (
-            <dl className="mt-5 grid max-w-[80ch] gap-x-4 gap-y-1.5 text-[13.5px] sm:grid-cols-[150px_minmax(0,1fr)]">
-              {p.decisive_step && (
+    <>
+      {/* The country is the headline; one sentence and the chips (#147, canvas 03). */}
+      <section aria-label="Likely origin" className="flex min-w-0 flex-col gap-4 lg:col-start-1 lg:row-start-1">
+        <StepEyebrow tab="origin">{`${copy.result.eyebrow} for ${(c.jurisdiction ?? "us") === "us" ? "U.S. Customs" : market.name}`}</StepEyebrow>
+        <h1 className="flex items-center gap-4 text-[52px] font-medium leading-none tracking-[-0.04em] sm:text-[64px]">
+          <Flag country={p.origin_country} size={44} />
+          {p.origin_country || "—"}
+        </h1>
+        {p.decisive_step ? <p className="read max-w-[760px] text-lg leading-7 text-body">{p.decisive_step}</p> : null}
+        <div className="flex flex-wrap gap-2.5">
+          {cur?.country ? (
+            <span className={cx("biz-chip block", cur.country === p.origin_country ? "ok" : "ask")}>
+              Customs said <Country name={cur.country} /> for this setup
+              {cur.ruling ? (
                 <>
-                  <dt className="eyebrow pt-0.5">Decisive step</dt>
-                  <dd className="duo leading-snug">{p.decisive_step}</dd>
+                  {" "}
+                  (<RulingLink id={cur.ruling} />)
                 </>
-              )}
-              {cur?.country && (
-                <>
-                  <dt className="eyebrow pt-0.5">CBP held this setup</dt>
-                  <dd className={cx("duo", cur.country === p.origin_country ? "text-ok" : "text-ask")}>
-                    <Country name={cur.country} />
-                    {cur.ruling && (
-                      <>
-                        , <RulingLink id={cur.ruling} />
-                      </>
-                    )}{" "}
-                    · {cur.country === p.origin_country ? "✓ same" : "△ differs"}
-                  </dd>
-                </>
-              )}
-            </dl>
-          )}
-          <ReviewNote place="origin" c={c} />
+              ) : null}
+              {cur.country === p.origin_country ? "" : " · differs"}
+            </span>
+          ) : null}
+          {regime ? <Chip className="biz-chip">{regime.label}</Chip> : null}
+          <Chip className="biz-chip">
+            <MarketTag code={c.jurisdiction} />
+          </Chip>
         </div>
-        <div className="flex flex-col items-start gap-1 pb-3.5">
-          <span className="flex flex-wrap items-center gap-1.5">
-            <StatusChip route={route} explain />
-            {regime && <Chip>{regime.label}</Chip>}
-            <Chip>
-              <MarketTag code={c.jurisdiction} />
-            </Chip>
-          </span>
-          <OriginRuler p={p} />
-        </div>
-      </div>
-    </section>
+      </section>
+      <aside aria-label="How sure" className="biz-card flex flex-col gap-3 p-6 lg:col-start-2 lg:row-span-2 lg:row-start-1">
+        <span className="self-start">
+          <StatusChip route={route} explain />
+        </span>
+        <p className="text-[15px] leading-[22px]">
+          {pct(o.value)} sure. {route === "auto" ? `It answers on its own from ${pct(o.bar)}.` : `It answers on its own from ${pct(o.bar)}, so a person checks this one.`}
+        </p>
+        <OriginMeter value={o.value} bar={o.bar} />
+        {regime ? (
+          <ButtonLink href={`/cases/${enc}/draft`}>Draft for a broker →</ButtonLink>
+        ) : qs && !c.pinned ? (
+          <ButtonLink href="#questions">Answer {qs === 1 ? "the question" : `${qs} questions`} →</ButtonLink>
+        ) : c.product?.plants?.length ? (
+          <ButtonLink href={`/cases/${enc}/plan${target ? `?target=${encodeURIComponent(target)}` : ""}`}>Plan a move{target ? ` to ${target}` : ""} →</ButtonLink>
+        ) : (
+          <ButtonLink href={`/cases/new?from=${enc}`}>Add parts and plants →</ButtonLink>
+        )}
+        <Link href={`/cases/${enc}/draft`} className="inline-flex min-h-11 items-center justify-center text-sm text-ok underline-offset-2 hover:underline">
+          {route === "auto" ? "Draft a ruling request" : "Draft a ruling request for your broker"}
+        </Link>
+      </aside>
+    </>
   );
 }
 
-// The origin ruler: calibrated probability against the calibrated bar when
-// the API returned one (D160), else the stated confidence against 0.92.
-function OriginRuler({ p, width }: { p: Parameters<typeof originConf>[0]; width?: number }) {
-  const o = originConf(p);
+// One plain meter: the fill is how sure; the line is where it answers on its own.
+function OriginMeter({ value, bar }: { value: number | null | undefined; bar: number }) {
+  const v = typeof value === "number" ? Math.max(0, Math.min(1, value)) : 0;
   return (
-    <Ruler
-      value={o.value}
-      bar={o.bar}
-      label={`${o.bar.toFixed(2)} auto-accept`}
-      width={width}
-      caption={<Term explain={o.calibrated ? copy.terms.calibrated.text : copy.terms.stated.text}>{originConfCaption(o)}</Term>}
-    />
+    <div className="relative h-2 rounded bg-wash" role="img" aria-label={`${Math.round(v * 100)}% sure; answers on its own from ${Math.round(bar * 100)}%`}>
+      <span className="absolute inset-y-0 left-0 rounded bg-ok" style={{ width: `${v * 100}%` }} />
+      <span className="absolute -inset-y-1.5 w-0.5 bg-ink" style={{ left: `${bar * 100}%` }} />
+    </div>
   );
 }
 

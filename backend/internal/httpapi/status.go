@@ -13,8 +13,10 @@ import (
 // path: it returns the last snapshot of the deep health checks and, when
 // that is older than Every, starts one refresh in the background. So a
 // monitor polling every few seconds costs at most one model call per Every.
-// Error texts are not returned; each component is "operational",
-// "degraded" or "unknown" (no snapshot yet).
+// A request that arrives before the first snapshot (a cold instance) waits up
+// to FirstWait for it, so the first answer is a real status. Error texts are
+// not returned; each component is "operational", "degraded" or "unknown" (no
+// snapshot within the wait).
 type StatusPage struct {
 	Checks []HealthCheck
 	// Every is how often the checks may run; 5 minutes when zero.
@@ -22,8 +24,12 @@ type StatusPage struct {
 	// SLOs are published with the status (docs/design/sla-and-status.md).
 	SLOs []SLO
 	Now  func() time.Time
+	// FirstWait bounds how long a request with no snapshot waits for the
+	// first one (#1112); 2 seconds when zero, negative to not wait.
+	FirstWait time.Duration
 
 	mu       sync.Mutex
+	first    chan struct{}
 	snapshot *statusSnapshot
 	running  bool
 }
@@ -60,6 +66,23 @@ func (s *StatusPage) now() time.Time {
 	return time.Now()
 }
 
+func (s *StatusPage) firstWait() time.Duration {
+	if s.FirstWait != 0 {
+		return max(s.FirstWait, 0)
+	}
+	return 2 * time.Second
+}
+
+// firstCh returns the channel closed once the first snapshot is stored.
+func (s *StatusPage) firstCh() chan struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.first == nil {
+		s.first = make(chan struct{})
+	}
+	return s.first
+}
+
 func (s *StatusPage) every() time.Duration {
 	if s.Every > 0 {
 		return s.Every
@@ -88,6 +111,14 @@ func (s *StatusPage) refresh(ctx context.Context) {
 	s.mu.Lock()
 	s.snapshot = &statusSnapshot{at: s.now(), components: res}
 	s.running = false
+	if s.first == nil {
+		s.first = make(chan struct{})
+	}
+	select {
+	case <-s.first:
+	default:
+		close(s.first)
+	}
 	s.mu.Unlock()
 }
 
@@ -105,11 +136,23 @@ func (s *StatusPage) kick() {
 }
 
 // ServeHTTP implements http.Handler.
-func (s *StatusPage) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
+func (s *StatusPage) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.kick()
 	s.mu.Lock()
 	snap := s.snapshot
 	s.mu.Unlock()
+	if snap == nil {
+		t := time.NewTimer(s.firstWait())
+		select {
+		case <-s.firstCh():
+		case <-t.C:
+		case <-r.Context().Done():
+		}
+		t.Stop()
+		s.mu.Lock()
+		snap = s.snapshot
+		s.mu.Unlock()
+	}
 	overall := "unknown"
 	comps := []statusComponent{}
 	body := map[string]any{"slos": s.SLOs}

@@ -1,0 +1,6 @@
+# Builds the retention purge job image (#875); deploy.yml runs it after each
+# backend deploy and points the op-retention Cloud Run job at it.
+steps:
+- name: gcr.io/cloud-builders/docker
+  args: ["build", "-f", "Dockerfile.retention", "-t", "us-central1-docker.pkg.dev/wassup-hackathon-2026/cloud-run-source-deploy/retention:latest", "."]
+images: ["us-central1-docker.pkg.dev/wassup-hackathon-2026/cloud-run-source-deploy/retention:latest"]

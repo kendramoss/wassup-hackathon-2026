@@ -121,11 +121,11 @@ for (const [name, extra, gated] of STATES) {
     const app = await screen(compare, { case: extra });
     if (extra.pinned) {
       // Existing demo behaviour: the recorded comparison, no run button. The gate adds nothing.
-      assert.equal(app.btn("Compare these countries"), undefined);
+      assert.equal(app.btn("Compare 2 countries"), undefined);
       assert.equal(app.find((e) => REASON.test(e.props?.title ?? "")).length, 0);
       return;
     }
-    check(app, "Compare these countries", gated, name);
+    check(app, "Compare 2 countries", gated, name);
   });
 
   test(`plan search [${name}]`, async () => {
@@ -138,7 +138,7 @@ test("scenarios with saved scenarios: Edit scenarios is gated for a read-only ca
   const sc = [{ label: "s", origin_country: "China" }];
   for (const [name, extra, gated] of STATES) {
     const app = await screen(scenarios, { case: { ...extra, scenarios: sc } });
-    const b = app.btn("Edit scenarios");
+    const b = app.btn("Edit setups");
     assert.ok(b, name);
     assert.equal(Boolean(b.props.disabled), gated, name);
   }
@@ -150,11 +150,11 @@ test("compare 403 on an enabled control: honest message, one attempt, case re-re
   const gets = () => app.calls.filter((x) => x.m === "GET" && x.u.endsWith("/cases/c1")).length;
   const before = gets();
   app.c.current = caseJson({ can_write: false });
-  await app.btn("Compare these countries").props.onClick();
+  await app.btn("Compare 2 countries").props.onClick();
   await app.flush();
   assert.equal(app.calls.filter((x) => x.u.endsWith("/compare-targets")).length, 1, "no retry loop");
   assert.ok(gets() > before, "the case was re-read");
-  assert.equal(app.btn("Compare these countries").props.disabled, true);
+  assert.equal(app.btn("Compare 2 countries").props.disabled, true);
   assert.match(app.all().map((e) => textOf(e.props?.children)).join(" "), /You can read this check but not change it/);
 });
 
@@ -242,7 +242,7 @@ for (const [role, gated] of [["viewer", true], ["editor", false], ["admin", fals
     const input = app.find((e) => e.type === "input" && e.props.type === "file")[0];
     await input.props.onChange({ target: { files: [new File(["name,facts\nA,a very long fact about a widget\n"], "p.csv", { type: "text/csv" })] } });
     await app.flush();
-    const b = app.btn("Triage");
+    const b = app.btn("Check ");
     assert.ok(b);
     assert.equal(Boolean(b.props.disabled), gated);
     assert.equal(REASON.test(b.props.title ?? ""), gated);

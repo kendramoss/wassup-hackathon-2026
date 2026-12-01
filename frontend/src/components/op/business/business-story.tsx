@@ -270,12 +270,17 @@ export function BusinessStory() {
               <p className="biz-fine">Made for these roles. No customers yet.</p>
             </Text>
             <Actions next="Next: try it" />
+            {/* Chapter 6 (canvas 6Q, 1 Dec): the path as one line, the request large under it. */}
             <div className="biz-visual biz-handoff">
-              <div className="biz-hand-node">
-                <b>One check</b>
-                <span>Heat gun, 12.5 A</span>
-              </div>
-              <svg className="biz-hand-arrow" width="14" height="28" viewBox="0 0 14 28" aria-hidden="true" fill="none" stroke="var(--ok)" strokeWidth="1.5"><path d="M7 0v22M2 17l5 6 5-6" /></svg>
+              <ol className="biz-hand-path" aria-label="From one check to an official decision">
+                <li className="biz-hand-node"><b>One check</b></li>
+                <li aria-hidden="true"><svg className="biz-hand-arrow" width="40" height="20" viewBox="0 0 40 20" aria-hidden="true" fill="none" stroke="var(--ok)" strokeWidth="1.6"><path d="M0 10h34M28 4l7 6-7 6" /></svg></li>
+                <li className="biz-hand-node req"><b>Ready request</b></li>
+                <li aria-hidden="true"><svg className="biz-hand-arrow" width="40" height="20" viewBox="0 0 40 20" aria-hidden="true" fill="none" stroke="var(--ok)" strokeWidth="1.6"><path d="M0 10h34M28 4l7 6-7 6" /></svg></li>
+                <li className="biz-hand-node strong"><b>Your broker</b></li>
+                <li aria-hidden="true"><svg className="biz-hand-arrow" width="40" height="20" viewBox="0 0 40 20" aria-hidden="true" fill="none" stroke="var(--ok)" strokeWidth="1.6"><path d="M0 10h34M28 4l7 6-7 6" /></svg></li>
+                <li className="biz-hand-node strong"><b>Official decision</b></li>
+              </ol>
               <article className="biz-request" aria-label="Draft request for a ruling">
                 <span className="biz-request-kicker mono">Draft · 19 CFR Part 177</span>
                 <h3>Request for a ruling on country of origin</h3>
@@ -286,16 +291,11 @@ export function BusinessStory() {
                   <dt>Supported by</dt><dd className="mono">N345938</dd>
                 </dl>
                 <p className="biz-request-sign">Importer name and signature: <span>[your client]</span></p>
-                <span className="biz-stamp-th">MADE IN THAILAND</span>
-              </article>
-              <svg className="biz-hand-arrow" width="14" height="28" viewBox="0 0 14 28" aria-hidden="true" fill="none" stroke="var(--ok)" strokeWidth="1.5"><path d="M7 0v22M2 17l5 6 5-6" /></svg>
-              <div className="biz-hand-row">
-                <div className="biz-hand-node strong">
-                  <b>Your broker</b>
-                  <span>Checks it, signs, sends it to U.S. Customs</span>
+                <div className="biz-request-foot">
+                  <span className="biz-stamp-th">MADE IN THAILAND</span>
+                  <span className="biz-hand-then">Your broker checks it, signs, sends it to U.S. Customs</span>
                 </div>
-                <span className="biz-hand-then">Then: an official decision</span>
-              </div>
+              </article>
             </div>
           </Chapter>
 

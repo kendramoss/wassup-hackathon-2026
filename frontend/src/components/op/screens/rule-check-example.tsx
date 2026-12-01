@@ -27,98 +27,111 @@ function asCase(result: RuleCheck["result"], robustness?: RuleCheck["robustness"
   return { id: "", rule_check: rc } as CaseResponse;
 }
 
-const sheet = "border border-edge bg-sheet px-5 py-4 shadow-[4px_4px_0_var(--shadow)]";
 
 export function RuleCheckExample() {
   const before = ex.before as RuleCheck["result"];
   const after = ex.after as RuleCheck["result"];
   const beforeRc = asCase(before).rule_check!;
   const open = (before.materials ?? []).filter((m) => m.status === "missing_hts").map((m) => m.name);
+  const afterOrigin = after.status === "decided" ? after.origin : undefined;
+  // Canvas 18 (1 Dec): the answer first, as three result cards; the product
+  // as a table; the rest folds, mostly Technical.
   return (
-    <Main className="flex max-w-[860px] flex-col gap-6">
-      <div>
-        <p className="eyebrow">{E.eyebrow}</p>
-        <h1 className="mt-1 text-[28px] tracking-[-0.05em]">{E.title}</h1>
-        <p className="duo mt-2 max-w-[72ch] text-[13.5px]">{E.lede}</p>
+    <Main className="flex max-w-[1100px] flex-col gap-7">
+      <div className="flex flex-col gap-2.5">
+        <p className="eyebrow">Recorded example · no model call</p>
+        <h1 className="text-[34px] font-medium leading-tight tracking-[-0.03em] sm:text-[40px]">{E.title}</h1>
+        <p className="read max-w-[760px] text-lg text-body">{E.lede}</p>
         <ExampleTour at="/technical/examples/rule-check" />
       </div>
 
-      <section aria-labelledby="ex-product" className={sheet}>
-        <h2 id="ex-product" className="eyebrow mb-2">
-          {E.product}
-        </h2>
-        <p className="read text-[17px]">{ex.product}</p>
-        <dl className="duo mt-2 grid grid-cols-1 gap-x-4 gap-y-1 text-[13px] sm:grid-cols-[max-content_minmax(0,1fr)]">
-          <dt className="text-dim">{E.madeIn}</dt>
-          <dd>
-            <Country name={ex.country} />
-          </dd>
-          <dt className="text-dim">{E.goodCode}</dt>
-          <dd>
-            <span className="tabular-nums [overflow-wrap:anywhere]">{ex.good_hts}</span>{" "}
-            <span className="text-dim">
-              ({E.fromRuling} <RulingLink id={ex.ruling} />, {ex.date})
-            </span>
-          </dd>
-        </dl>
-      </section>
+      <div className="grid gap-4 md:grid-cols-3">
+        <section aria-labelledby="ex-before" className="biz-card flex flex-col gap-2 p-6">
+          <h2 id="ex-before" className="text-sm text-dim">
+            Only the codes the ruling states
+          </h2>
+          <p className="text-[22px] font-medium tracking-[-0.02em]">{open.length ? "Can’t run yet" : headline(beforeRc).text}</p>
+          <p className="text-sm text-body">{open.length ? `No code in the ruling for: ${open.join(", ")}` : null}</p>
+        </section>
+        <section aria-labelledby="ex-after" className="biz-card flex flex-col gap-2 p-6">
+          <h2 id="ex-after" className="text-sm text-dim">
+            With suggested part codes
+          </h2>
+          <p className="text-[22px] font-medium tracking-[-0.02em]">{afterOrigin ? <Country name={afterOrigin} /> : headline(asCase(after).rule_check!).text}</p>
+          <p className="text-sm text-body">{ex.robustness ? "The same with every code suggested for each part" : null}</p>
+        </section>
+        <section aria-labelledby="ex-cbp" className="biz-card flex flex-col gap-2 p-6 shadow-[0_8px_24px_rgba(19,33,58,0.05),inset_0_0_0_2px_var(--ok)]">
+          <h2 id="ex-cbp" className="text-sm text-dim">
+            What Customs held · <RulingLink id={ex.ruling} />
+          </h2>
+          <p className="text-[22px] font-medium tracking-[-0.02em]">
+            <Country name={ex.cbp_origin} />
+          </p>
+          <p className="text-sm text-body">{ex.agrees ? E.agrees : E.differs}</p>
+        </section>
+      </div>
 
-      <section aria-labelledby="ex-parts" className={sheet}>
-        <h2 id="ex-parts" className="eyebrow mb-1">
-          {E.parts}
+      <section aria-labelledby="ex-product" className="biz-card p-6 sm:p-8">
+        <h2 id="ex-product" className="text-[22px] font-medium tracking-[-0.02em]">
+          The product <span className="text-base font-normal text-dim">· {ex.product}, made in {ex.country}</span>
         </h2>
-        <p className="duo text-[13px] text-body">{E.partsNote}</p>
-        <p className="mt-1 text-xs text-ask">{P.unverified}</p>
-        <ul className="mt-3 flex flex-col gap-4">
-          {ex.parts.map((p) => (
-            <li key={p.name} className="border-l-2 border-line pl-3">
-              <p className="text-[14px] text-ink">
-                {p.name} <span className="text-dim">·</span> <Country name={p.origin} className="text-[13px] text-body" />
-              </p>
-              <p className="duo text-[12.5px] text-dim">{"stated_hts" in p && p.stated_hts ? E.stated(p.stated_hts) : E.noneStated}</p>
-              <Suggestions cands={p.suggestions as PartHtsCandidate[]} />
-              {"note" in p && p.note ? (
-                <details data-example-note className="group mt-2 max-w-[72ch] border-l-2 border-ask-line pl-2.5 text-[12.5px] text-body">
-                  <summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden">
-                    <span className="text-ask">△ {E.ourNoteShort}</span> <span className="text-ok group-open:hidden">More</span>
-                  </summary>
-                  <span className="text-ask">{E.ourNote}:</span> {p.note.replace(/^Our note, added after the run: /, "")}
-                </details>
-              ) : null}
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      <section aria-labelledby="ex-before" className={sheet}>
-        <h2 id="ex-before" className="eyebrow mb-1.5">
-          {E.before}
-        </h2>
-        <p className="duo text-[13.5px] text-body">
-          {copy.ruleCheck.title}: {open.length ? copy.ruleCheck.addCodes(open.length, false) : headline(beforeRc).text}
-          {open.length ? <span className="text-dim"> ({open.join(", ")})</span> : null}
+        <table className="mt-3 w-full border-collapse text-[15px]">
+          <thead>
+            <tr className="text-left text-[12.5px] text-dim">
+              <th scope="col" className="border-b border-line py-2 pr-4 font-normal">Part</th>
+              <th scope="col" className="border-b border-line py-2 pr-4 font-normal">Made in</th>
+              <th scope="col" className="border-b border-line py-2 font-normal">Code</th>
+            </tr>
+          </thead>
+          <tbody>
+            {ex.parts.map((p) => (
+              <tr key={p.name} className="border-b border-line/60 last:border-0">
+                <td className="py-3 pr-4 first-letter:uppercase">{p.name}</td>
+                <td className="py-3 pr-4">
+                  <Country name={p.origin} />
+                </td>
+                <td className="py-3 font-mono tabular-nums">{"stated_hts" in p && p.stated_hts ? p.stated_hts : (p.suggestions as PartHtsCandidate[]).map((c) => c.hts).join(" or ") || "—"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="mt-4 text-[13px] text-dim">
+          Product code {ex.good_hts}, from ruling <RulingLink id={ex.ruling} /> ({ex.date}). {P.unverified}
         </p>
-      </section>
-
-      <section aria-labelledby="ex-after" className="flex flex-col gap-2">
-        <h2 id="ex-after" className="eyebrow">
-          {E.after}
-        </h2>
-        <RuleCheckPanel c={asCase(after, ex.robustness as RuleCheck["robustness"])} />
-      </section>
-
-      <section aria-labelledby="ex-cbp" className={sheet}>
-        <h2 id="ex-cbp" className="eyebrow mb-1.5">
-          {E.cbp}
-        </h2>
-        <p className="read text-[15px]">
-          <Country name={ex.cbp_origin} /> <span className="text-dim">·</span> <RulingLink id={ex.ruling} />
-        </p>
-        <p className="duo mt-1.5 text-[13px] text-body">{ex.agrees ? E.agrees : E.differs}</p>
       </section>
 
       <div>
-        <Fold title={E.details}>
+        <Fold title="Why these codes" meta="earlier ruling vs the model’s reading">
+          <p className="duo text-[13px] text-body">{E.partsNote}</p>
+          <ul className="mt-3 flex flex-col gap-4">
+            {ex.parts.map((p) => (
+              <li key={p.name} className="border-l-2 border-line pl-3">
+                <p className="text-[14px] text-ink">
+                  {p.name} <span className="text-dim">·</span> <Country name={p.origin} className="text-[13px] text-body" />
+                </p>
+                <p className="duo text-[12.5px] text-dim">{"stated_hts" in p && p.stated_hts ? E.stated(p.stated_hts) : E.noneStated}</p>
+                <Suggestions cands={p.suggestions as PartHtsCandidate[]} />
+                {"note" in p && p.note ? (
+                  <details data-example-note className="group mt-2 max-w-[72ch] border-l-2 border-ask-line pl-2.5 text-[12.5px] text-body">
+                    <summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+                      <span className="text-ask">△ {E.ourNoteShort}</span> <span className="text-ok group-open:hidden">More</span>
+                    </summary>
+                    <span className="text-ask">{E.ourNote}:</span> {p.note.replace(/^Our note, added after the run: /, "")}
+                  </details>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </Fold>
+        <Fold title={<>The rule check, part by part<Tech /></>} meta={after.status === "decided" ? after.basis : copy.ruleCheck.title}>
+          <h3 className="text-sm font-semibold">{E.before}</h3>
+          <p className="duo mb-3 text-[13.5px] text-body">
+            {copy.ruleCheck.title}: {open.length ? copy.ruleCheck.addCodes(open.length, false) : headline(beforeRc).text}
+            {open.length ? <span className="text-dim"> ({open.join(", ")})</span> : null}
+          </p>
+          <RuleCheckPanel c={asCase(after, ex.robustness as RuleCheck["robustness"])} />
+        </Fold>
+        <Fold title={<>{E.details}<Tech /></>} meta={after.status === "decided" ? after.rule?.id : undefined}>
           <p className="duo max-w-[72ch] text-[13px] text-dim">{E.detailsBody}</p>
           <p className="duo mt-1.5 max-w-[72ch] text-[13px] text-dim">{E.honest}</p>
           <p className="duo mt-1.5 text-[12.5px] text-dim">
@@ -132,6 +145,10 @@ export function RuleCheckExample() {
       </div>
     </Main>
   );
+}
+
+function Tech() {
+  return <span className="ml-2 rounded-md bg-wash px-2 py-0.5 text-xs font-normal text-dim">Technical</span>;
 }
 
 // The recorded suggestions, read only: the same labels as the parts table,

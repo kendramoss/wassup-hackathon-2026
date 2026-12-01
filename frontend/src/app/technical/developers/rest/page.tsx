@@ -6,11 +6,9 @@ export const metadata: Metadata = { title: "Developers: REST API" };
 export default function Page() {
   return (
     <>
-      <div className="dev-head">
-        <h1>Look at each endpoint closely</h1>
-        <p className="dev-sub">
-          Send JSON to <code>https://undelabs.dev/api</code> with your key in <code>X-API-Key</code>. Click an endpoint to see its fields, status codes and an example.
-        </p>
+      <div className="dev-head wide">
+        <h1>What each endpoint does</h1>
+        <p className="dev-sub">Every UndeLabs endpoint in one place. Pick one on the left to see what to send, what comes back, what each status code means, and an example you can copy.</p>
       </div>
       <RestPicker />
     </>

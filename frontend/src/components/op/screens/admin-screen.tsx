@@ -47,7 +47,7 @@ import { formatDate } from "@/lib/format";
 import { ROLES, memberMessage, roleLabel } from "@/lib/roles";
 import { SignIn } from "../sign-in";
 import { ScimPart, SsoPart } from "./admin-signin";
-import { Button, Chip, Panel, PanelHead, Spinner } from "../ui";
+import { Button, Chip, Fold, Panel, PanelHead, Spinner } from "../ui";
 
 const field = "h-10 min-w-0 rounded-[2px] border border-edge bg-white px-3 text-[13.5px] focus:border-ok";
 const select = "h-10 rounded-[2px] border border-edge bg-white px-2 text-[13px]";
@@ -916,15 +916,45 @@ export function AdminScreen() {
   const ws = ov.workspace.id;
   const f = ov.features;
   return (
+    // Canvas 15 (1 Dec): the members first; everything else folds, the
+    // activity log and webhooks tagged Technical.
     <div className="flex flex-col gap-6" data-testid="admin-screen">
-      <NameSection id={ws} name={name} onRenamed={setName} />
       <MembersSection ws={ws} members={ov.members} invited={ov.invited} />
-      <SignInSection ws={ws} sso={ov.sso} scim={ov.scim} />
-      {f.api_keys && <KeysSection ws={ws} />}
-      {f.retention && ov.retention && <RetentionSection ws={ws} initial={ov.retention} />}
-      {f.metering && <UsageSection ws={ws} />}
-      {f.audit && <AuditSection ws={ws} />}
-      <WebhooksSection ws={ws} />
+      <div>
+        <Fold title="Workspace name" meta={name}>
+          <NameSection id={ws} name={name} onRenamed={setName} />
+        </Fold>
+        <Fold title="Sign-in for members" meta="Google, SSO">
+          <SignInSection ws={ws} sso={ov.sso} scim={ov.scim} />
+        </Fold>
+        {f.api_keys && (
+          <Fold title="Workspace API keys">
+            <KeysSection ws={ws} />
+          </Fold>
+        )}
+        {f.retention && ov.retention && (
+          <Fold title="Delete checks after">
+            <RetentionSection ws={ws} initial={ov.retention} />
+          </Fold>
+        )}
+        {f.metering && (
+          <Fold title="Usage">
+            <UsageSection ws={ws} />
+          </Fold>
+        )}
+        {f.audit && (
+          <Fold title={<>Activity log<Tech /></>} meta="who did what">
+            <AuditSection ws={ws} />
+          </Fold>
+        )}
+        <Fold title={<>Webhooks<Tech /></>}>
+          <WebhooksSection ws={ws} />
+        </Fold>
+      </div>
     </div>
   );
+}
+
+function Tech() {
+  return <span className="ml-2 rounded-md bg-wash px-2 py-0.5 text-xs font-normal text-dim">Technical</span>;
 }

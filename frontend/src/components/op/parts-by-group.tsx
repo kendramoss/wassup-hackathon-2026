@@ -18,28 +18,33 @@ export function PartsByGroup({ product, origin }: { product: Product; origin?: s
 
   return (
     <section aria-label="Parts and plants">
-      <h2 className="eyebrow">Parts and plants</h2>
-      <p className="mt-1 text-[13px] text-dim">
-        {parts.length} {parts.length === 1 ? "part" : "parts"} · {groups.size} {groups.size === 1 ? "group" : "groups"} · {plants} {plants === 1 ? "plant" : "plants"}
-      </p>
-      <div className="mt-2.5 flex h-1.5 max-w-md gap-px overflow-hidden bg-wash" aria-hidden="true">
+      {/* Canvas 02 (1 Dec): a plain heading, then the share bar in flag colours. */}
+      <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+        <h2 className="text-[22px] font-medium tracking-[-0.02em]">
+          {parts.length} {parts.length === 1 ? "part" : "parts"} in {groups.size} {groups.size === 1 ? "group" : "groups"}
+        </h2>
+        <p className="text-[13px] text-dim">
+          Parts in a group are made together, so they move together.{plants ? ` ${plants} ${plants === 1 ? "plant" : "plants"}.` : ""}
+        </p>
+      </div>
+      <div className="mt-4 flex h-2.5 max-w-[640px] overflow-hidden rounded-full bg-wash" aria-hidden="true">
         {[...share].map(([country, n]) => (
-          <span key={country} className={country === origin ? "bg-ink" : "bg-ok"} style={{ width: `${(n / parts.length) * 100}%` }} />
+          <span key={country} style={{ width: `${(n / parts.length) * 100}%`, background: barColour(country, origin) }} />
         ))}
       </div>
-      <p className="mt-1.5 flex flex-wrap gap-x-4 text-xs text-dim">
+      <p className="mt-2.5 flex flex-wrap gap-x-6 gap-y-1 text-sm">
         {[...share].map(([country, n]) => (
           <span key={country}>
-            <Country name={country} /> {n} {n === 1 ? "part" : "parts"}
+            <Country name={country} /> <span className="text-dim">{n} {n === 1 ? "part" : "parts"}</span>
           </span>
         ))}
       </p>
 
       <table className="mt-4 w-full border-collapse text-[13px]">
         <thead>
-          <tr className="text-left text-[11px] uppercase tracking-[0.08em] text-dim">
+          <tr className="text-left text-[12.5px] text-dim">
             <th scope="col" className="py-2 pr-4 font-medium">
-              Group · moves together
+              Group
             </th>
             <th scope="col" className="py-2 pr-4 font-medium">
               Made in
@@ -74,4 +79,11 @@ export function PartsByGroup({ product, origin }: { product: Product; origin?: s
       </table>
     </section>
   );
+}
+
+// The share bar in the countries' own flag colours (canvas 02): Thailand navy,
+// China red; any other country the site blue, the answer's country ink.
+const FLAG_BAR: Record<string, string> = { Thailand: "#2D2A4A", China: "#a3201f", Vietnam: "#c8102e", "South Korea": "#0047a0", Japan: "#bc002d", Indonesia: "#ce1126", Mexico: "#006847", Canada: "#d52b1e" };
+function barColour(country: string, origin?: string): string {
+  return FLAG_BAR[country] ?? (country === origin ? "var(--ink)" : "var(--ok)");
 }

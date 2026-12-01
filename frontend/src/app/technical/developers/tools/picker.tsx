@@ -3,7 +3,7 @@
 import { useState, useSyncExternalStore, type ReactNode } from "react";
 import { copy } from "@/lib/copy";
 import { filterTools, rates, toolGroups, tools, type Tool, type ToolGroup, type ToolName } from "../catalog";
-import { CodeBlock, Legend, json, marksFor } from "../dev-ui";
+import { CodeBlock, Legend, json, marksFor, useHoldAtEnd } from "../dev-ui";
 import { fieldInfo, toolExamples } from "../examples";
 
 const repo = copy.landing.repo;
@@ -43,6 +43,7 @@ export function ToolPicker() {
   const shown = filterTools(query);
   const tool = tools.find((t) => t.name === active) ?? tools[0];
 
+  useHoldAtEnd();
   return (
     <div className="dev-pick">
       <div className="dev-card dev-list">

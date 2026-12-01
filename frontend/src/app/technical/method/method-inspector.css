@@ -4,8 +4,8 @@
   --mi-model-wash: #eef0fa;
   --mi-review: #6b4312;
   --mi-review-wash: #f8eddb;
-  --mi-evidence: #075d53;
-  --mi-evidence-wash: #e6f4f0;
+  --mi-evidence: var(--ok); /* blue for success (canvas 01, 1 Dec); was teal-green */
+  --mi-evidence-wash: var(--ok-wash);
   --mi-tone: var(--ink);
   --mi-tone-wash: var(--wash);
 }

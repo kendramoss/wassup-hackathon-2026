@@ -97,7 +97,7 @@ test("plan: an operations plan that is net_priced true but has a missing opcost 
 test("plan, new rejection rows: the reason is the server's, the legal rejection stays primary, the server's order is kept", async () => {
   const rejected = [infeasibleRow(), costlierRow(), belowBar(), legalRejectedNegative()];
   const app = await mount(PlanStep, caseJson({ plan: planResult({ rejected }) }));
-  await app.btn("more")?.props.onClick();
+  await app.btn("Show the other")?.props.onClick();
   await app.flush();
   const t = flatText(app);
   assert.match(t, /Not feasible/);
@@ -125,16 +125,16 @@ test("plan: cost demotion of every shown plan says so and does not claim the bar
 
 test("plan stale: all old money is hidden (band, rows, rejected reason numbers); legal facts and the draft stay; the inputs stay editable", async () => {
   const app = await mount(PlanStep, caseJson({ plan: planResult({ rejected: [costlierRow(), belowBar()] }), plan_economics_stale: true }));
-  await app.btn("more")?.props.onClick();
+  await app.btn("Show the other")?.props.onClick();
   await app.flush();
   const t = flatText(app);
   for (const gone of [/\$135k/, /\$99k/, /\$115,000\.00/, /\$500,000\.00/, /−\$115k/, /\$1\.24M/, /\$250k/, /Modelled terms only/, /Not modelled:/]) assert.doesNotMatch(t, gone, String(gone));
   assert.match(t, /Inputs changed, run the plan again/);
   assert.match(t, /Hidden: inputs changed/);
   assert.match(t, /Left out on operating inputs that have since changed/);
-  // legal: the supporting ruling, the check, the origin it reaches, the draft button
+  // legal: the supporting ruling and the draft button (the reaches-origin
+  // chip left the band on 1 Dec, canvas 04)
   assert.match(t, /N325810/);
-  assert.match(t, /Reaches/);
   assert.ok(app.btn("Draft"), "the draft is still offered");
   // money inputs are not disabled by staleness (Edit opens the drawer)
   const edit = app.btn("Edit");

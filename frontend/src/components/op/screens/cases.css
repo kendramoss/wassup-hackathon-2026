@@ -46,7 +46,7 @@ a.cs-card:hover, .cs-card:has(> .cs-cover:hover) { box-shadow: 0 12px 28px rgba(
 .cs-foot .d { color: var(--dim); }
 
 .cs-chip { align-self: flex-start; display: inline-flex; align-items: center; min-height: 26px; padding: 0 10px; border-radius: 999px; font-size: 13px; font-weight: 500; white-space: nowrap; }
-.cs-chip.ok { background: #e2f2ea; color: #16683f; }
+.cs-chip.ok { background: var(--ok-wash); color: var(--ok); }
 .cs-chip.warn { background: #fdf1dc; color: #8a5a00; }
 .cs-chip.grey { background: var(--wash); color: var(--body); }
 
@@ -63,3 +63,20 @@ a.cs-card:hover, .cs-card:has(> .cs-cover:hover) { box-shadow: 0 12px 28px rgba(
 @media (prefers-reduced-motion: reduce) {
   .cases *, .cases *::after { transition: none !important; }
 }
+
+/* Examples load a few at a time, so each card fades up as it arrives instead
+   of popping in (1 Dec). */
+@keyframes cs-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.cs-grid > .cs-card { animation: cs-in 420ms var(--ease) both; }
+@media (prefers-reduced-motion: reduce) { .cs-grid > .cs-card { animation: none; } }
+
+/* The full story (canvas 01): two columns wide, a blue ring, the two
+   decisions side by side. */
+@media (min-width: 900px) { .cs-grid > .cs-feature { grid-column: span 2; } }
+.cs-feature { box-shadow: 0 8px 24px rgba(19, 33, 58, 0.05), inset 0 0 0 2px var(--ok); }
+.cs-story { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
+.cs-then { display: inline-flex; align-items: baseline; gap: 8px; font-size: 26px; font-weight: 500; letter-spacing: -0.02em; }
+.cs-feature .cs-foot { margin-top: auto; }
+
+/* A card's skeleton does not fade: only the finished card does (1 Dec). */
+.cs-grid > .cs-card.cs-skel { animation: none; }

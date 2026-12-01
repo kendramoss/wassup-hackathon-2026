@@ -90,7 +90,7 @@ test("the real new-scenario editor still opens on the defaults; a saved case sho
   assert.match(text(fresh), /Reset to examples/);
   assert.doesNotMatch(text(fresh), /Cancel/);
   const back = text(html(Scenarios, { id: "c1", c: caseOf(saved()), setCase() {} }));
-  assert.match(back, /Edit scenarios/);
+  assert.match(back, /Edit setups/);
   assert.match(back, /Housing to Hanoi/);
 });
 

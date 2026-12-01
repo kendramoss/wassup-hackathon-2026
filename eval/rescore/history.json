@@ -19,6 +19,13 @@
     "correct": 77,
     "cases": 83,
     "source": "D154 (second held-out split)"
+   },
+   {
+    "id": "2026-12",
+    "kind": "monthly",
+    "correct": 12,
+    "cases": 13,
+    "run": "monthly-gemini-4-argon-prec-engine-v1-litellm-router-rescore-2026-12"
    }
   ],
   "japan": [

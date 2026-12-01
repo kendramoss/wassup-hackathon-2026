@@ -364,3 +364,36 @@
     animation: none !important;
   }
 }
+
+/* The page scrollbar: the blue pill of the dot indicator on a hairline track,
+   its length the share of the page on screen (components/op/page-scroll.tsx, 1 Dec):
+   the browser's own bar is hidden on the page; boxes that scroll inside a page
+   keep a thin bar in the site's colours. */
+html { scrollbar-width: none; }
+html::-webkit-scrollbar { display: none; }
+* { scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
+.page-scroll { user-select: none; position: fixed; right: 20px; top: 50%; transform: translateY(-50%); z-index: 45; width: 20px; cursor: pointer; touch-action: none; }
+.page-scroll-track { position: absolute; left: 9.5px; top: 0; bottom: 0; width: 1px; background: var(--line); }
+.page-scroll-pill { position: absolute; left: 8px; width: 4px; border-radius: 2px; background: var(--ok); cursor: grab; }
+/* The inchworm: the leading end goes first and holds, then the trailing end
+   catches up, so the bar stretches and settles back to its length. */
+.page-scroll-pill[data-dir="down"] { transition: bottom 140ms cubic-bezier(.22, 1, .36, 1), top 360ms cubic-bezier(.65, 0, .35, 1) 180ms; }
+.page-scroll-pill[data-dir="up"] { transition: top 140ms cubic-bezier(.22, 1, .36, 1), bottom 360ms cubic-bezier(.65, 0, .35, 1) 180ms; }
+.page-scroll:active .page-scroll-pill { cursor: grabbing; }
+@media (prefers-reduced-motion: reduce) { .page-scroll-pill { transition: none !important; } }
+@media (pointer: coarse) { .page-scroll { display: none; } }
+@media print { .page-scroll { display: none; } }
+
+/* Direction-aware slide-in for tab panels and pages (components/op/motion.ts,
+   1 Dec, canvas "Tab switching" C): forward comes in from the right, back
+   from the left, anything else rises in place. */
+@keyframes slide-in-fwd { from { opacity: 0; transform: translateX(32px); } }
+@keyframes slide-in-back { from { opacity: 0; transform: translateX(-32px); } }
+@keyframes slide-in-none { from { opacity: 0; transform: translateY(8px); } }
+.slide-in-fwd { animation: slide-in-fwd 320ms cubic-bezier(.22, 1, .36, 1); }
+.slide-in-back { animation: slide-in-back 320ms cubic-bezier(.22, 1, .36, 1); }
+.slide-in-none { animation: slide-in-none 260ms cubic-bezier(.22, 1, .36, 1); }
+@media (prefers-reduced-motion: reduce) {
+  .slide-in-fwd, .slide-in-back, .slide-in-none { animation: none; }
+  .tab-pill { transition: none !important; }
+}
