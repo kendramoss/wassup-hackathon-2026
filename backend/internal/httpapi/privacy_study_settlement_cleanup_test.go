@@ -222,7 +222,12 @@ func TestStudyHelperFailureClassesAreClosedAndSecretFree(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			p.execBudget = 300 * time.Millisecond
+			// Only the hang case needs a short budget; the others must not trip it
+			// on a slow runner.
+			p.execBudget = 5 * time.Second
+			if tc.mode == "hang" {
+				p.execBudget = 300 * time.Millisecond
+			}
 			r := reservedSent(t, p, "attempt_f")
 			w.mode(t, "settle", tc.mode)
 			err = p.Settle(context.Background(), r, 7_000_000)
