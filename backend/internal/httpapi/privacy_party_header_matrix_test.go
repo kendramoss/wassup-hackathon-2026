@@ -27,7 +27,7 @@ var matrixHeaderVariants = []string{
 }
 
 // tabularRefusalMessage is the fixed user-facing text of the untyped-table refusal.
-const tabularRefusalMessage = "Supplier or contact details were found in pasted table text. Upload the file instead, or remove those columns."
+const tabularRefusalMessage = "Supplier or contact details were found in a table. Remove those columns and try again."
 
 // requireTabularRefusal asserts AMENDMENT 3: refused whole with the typed
 // message and not one provider call.

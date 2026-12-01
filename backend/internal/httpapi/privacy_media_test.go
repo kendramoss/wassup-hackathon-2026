@@ -66,7 +66,7 @@ func assertTabularRefusal(t *testing.T, code int, out map[string]any, raw *llm.F
 	if e, ok := out["error"].(map[string]any); ok {
 		msg, _ = e["message"].(string)
 	}
-	if code != 422 || mediaErrCode(out) != "privacy_blocked" || msg != "Supplier or contact details were found in pasted table text. Upload the file instead, or remove those columns." {
+	if code != 422 || mediaErrCode(out) != "privacy_blocked" || msg != "Supplier or contact details were found in a table. Remove those columns and try again." {
 		t.Fatalf("status %d %v: want the typed table refusal", code, out)
 	}
 	if n := len(raw.Calls()); n != 0 {

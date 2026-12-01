@@ -17,7 +17,7 @@ import (
 var ErrTabularParty = fmt.Errorf("%w: party details in pasted table text", ErrAmbiguousEntity)
 
 // TabularPartyMessage is the fixed, value-free text the user sees.
-const TabularPartyMessage = "Supplier or contact details were found in pasted table text. Upload the file instead, or remove those columns."
+const TabularPartyMessage = "Supplier or contact details were found in a table. Remove those columns and try again."
 
 // tabularPolicy is what the untyped-tabular refusal needs beyond the text: the
 // scope that typed regions were registered under and the check for a value the
