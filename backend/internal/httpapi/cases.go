@@ -413,6 +413,9 @@ func (a *api) fail(w http.ResponseWriter, r *http.Request, err error) {
 // errorFor maps an error to status, code and a client-safe message, logging
 // server-side causes.
 func (a *api) errorFor(r *http.Request, err error) (int, string, string) {
+	if errors.Is(err, confidential.ErrTabularParty) {
+		return http.StatusUnprocessableEntity, "privacy_blocked", confidential.TabularPartyMessage
+	}
 	for _, blocked := range []error{confidential.ErrDenied, confidential.ErrStale, confidential.ErrNotFound, confidential.ErrDeleted, confidential.ErrLeaseExpired, confidential.ErrUnknownToken, confidential.ErrInvalidScope, confidential.ErrUntrustedPolicy, confidential.ErrInputTooLarge, confidential.ErrAmbiguousEntity, confidential.ErrDanglingRef, store.ErrPrivacySourceChanged} {
 		if errors.Is(err, blocked) {
 			return http.StatusUnprocessableEntity, "privacy_blocked", "privacy protection could not safely prepare this request"

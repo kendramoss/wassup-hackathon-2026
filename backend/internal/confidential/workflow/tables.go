@@ -65,7 +65,7 @@ func projectTables(p *confidential.Projector, v any) (any, error) {
 // factsFromTables regenerates the model-facing document text from the
 // PROJECTED tables and the projected missing-text notes, so the text and the
 // tables cannot diverge and a later pass never re-reads the flattened text.
-func factsFromTables(projected any, notes any) (string, error) {
+func factsFromTables(p *confidential.Projector, projected any, notes any) (string, error) {
 	ts, err := decodeTables(projected)
 	if err != nil {
 		return "", err
@@ -80,10 +80,10 @@ func factsFromTables(projected any, notes any) (string, error) {
 			continue
 		}
 		one := extract.RenderTable(u)
-		confidential.RegisterTypedText(one)
+		p.RegisterTypedText(one)
 		typed.WriteString(one)
 	}
-	confidential.RegisterTypedText(typed.String())
+	p.RegisterTypedText(typed.String())
 	list, _ := notes.([]any)
 	for _, n := range list {
 		m, ok := n.(map[string]any)

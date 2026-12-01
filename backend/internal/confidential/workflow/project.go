@@ -26,6 +26,7 @@ func CompileValue(ctx context.Context, rt *enforce.Runtime, p confidential.Princ
 	var out any
 	c, err := rt.Service().Compile(ctx, p, scope, purpose, func(pr *confidential.Projector) error {
 		pr.AllowFunctionalIDs(groups...)
+		registerSealed(ctx, pr)
 		if err := rt.Service().RebaseCase(ctx, p, scope, pr); err != nil {
 			return err
 		}
@@ -56,6 +57,7 @@ func PrepareValue(ctx context.Context, rt *enforce.Runtime, groups []string, inp
 	var out any
 	_, err := rt.Service().Prepare(ctx, op.Principal(), op.Scope(), op.Purpose(), func(pr *confidential.Projector) error {
 		pr.AllowFunctionalIDs(groups...)
+		registerSealed(ctx, pr)
 		if err := rt.Service().RebaseCase(ctx, op.Principal(), op.Scope(), pr); err != nil {
 			return err
 		}
@@ -217,7 +219,7 @@ func projectValue(p *confidential.Projector, key string, v any) (any, error) {
 			}
 			out[k] = q
 		}
-		if err := regenerateFacts(x, out); err != nil {
+		if err := regenerateFacts(p, x, out); err != nil {
 			return nil, err
 		}
 		return out, nil
@@ -240,7 +242,7 @@ func hasTables(x map[string]any) bool {
 	return ok && len(tables) > 0
 }
 
-func regenerateFacts(x, out map[string]any) error {
+func regenerateFacts(p *confidential.Projector, x, out map[string]any) error {
 	if !hasTables(x) {
 		return nil
 	}
@@ -249,7 +251,7 @@ func regenerateFacts(x, out map[string]any) error {
 	if notes == nil {
 		notes = out["source_unreadable"]
 	}
-	facts, err := factsFromTables(sf["tables"], notes)
+	facts, err := factsFromTables(p, sf["tables"], notes)
 	if err != nil {
 		return err
 	}

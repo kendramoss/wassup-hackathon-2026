@@ -106,7 +106,11 @@ func (a *api) flushPrivacyResponse(w http.ResponseWriter, r *http.Request, b *pr
 		if code == "" {
 			code = "privacy_blocked"
 		}
-		writeError(w, b.status, code, "the request could not be completed safely", nil)
+		msg := "the request could not be completed safely"
+		if m, _ := v["message"].(string); m == confidential.TabularPartyMessage {
+			msg = m
+		}
+		writeError(w, b.status, code, msg, nil)
 		return
 	}
 	if b.status == http.StatusNoContent {

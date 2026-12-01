@@ -2,6 +2,7 @@ package confidential_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -318,8 +319,8 @@ func TestLegacyOCRTextWithAPartyWordHeaderProtectsItsColumnOnTheFoldedForm(t *te
 
 func TestLegacyOCRTextWithProtectedOrPlainHeadersStaysAvailable(t *testing.T) {
 	out, err := projectLegacy(t, "ok1", "=== FILE 1 PAGE 1 ===\nL1: Part | Supplier | Country\nL2: Housing | Bellweather Ostrander | Norway\n")
-	if err != nil || strings.Contains(out, "Ostrander") || !strings.Contains(out, "Norway") {
-		t.Fatalf("%v %q", err, out)
+	if !errors.Is(err, confidential.ErrTabularParty) || out != "" {
+		t.Fatalf("untyped table text with a party header must be refused: %v %q", err, out)
 	}
 	out, err = projectLegacy(t, "ok2", "=== FILE 1 PAGE 1 ===\nL1: Part | Process | Country\nL2: Housing | Casting | Norway\n")
 	if err != nil || !strings.Contains(out, "Casting") || !strings.Contains(out, "Norway") {
@@ -383,10 +384,9 @@ func assertDataCellWordsKept(t *testing.T, side, out string) {
 // tokenizes the part and supplier cells; the raw fallback refuses the region.
 func TestDataCellsWithPartyWordsDoNotProtectTheirColumnLegacyText(t *testing.T) {
 	out, err := projectLegacy(t, "dc1", dataCellWordsText)
-	if err != nil {
-		t.Fatal(err)
+	if !errors.Is(err, confidential.ErrTabularParty) || out != "" {
+		t.Fatalf("untyped table text with a party word must be refused (AMENDMENT 3): %v %q", err, out)
 	}
-	assertDataCellWordsKept(t, "legacy text", out)
 }
 
 func TestDataCellsWithPartyWordsDoNotProtectTheirColumnRawFallback(t *testing.T) {

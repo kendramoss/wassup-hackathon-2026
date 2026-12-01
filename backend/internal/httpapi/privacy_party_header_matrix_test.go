@@ -26,6 +26,22 @@ var matrixHeaderVariants = []string{
 	"Suρρlier Details", "Σupplier Details", "Manufacturеr Info", "Customеr Details", "Companу Info",
 }
 
+// tabularRefusalMessage is the fixed user-facing text of the untyped-table refusal.
+const tabularRefusalMessage = "Supplier or contact details were found in pasted table text. Upload the file instead, or remove those columns."
+
+// requireTabularRefusal asserts AMENDMENT 3: refused whole with the typed
+// message and not one provider call.
+func requireTabularRefusal(t *testing.T, label string, run typedRun, code int, out map[string]any) {
+	t.Helper()
+	if code != 422 || !strings.Contains(stringMustJSON(out), tabularRefusalMessage) {
+		t.Errorf("%s: want the untyped-table refusal, got %d %v", label, code, out)
+		return
+	}
+	if n := providerCalls(run); n != 0 {
+		t.Errorf("%s: %d provider calls followed the refusal", label, n)
+	}
+}
+
 func mxLine(n int, cells ...string) string {
 	return "L" + strconv.Itoa(n) + ": " + strings.Join(cells, " | ") + "\n"
 }
@@ -141,30 +157,10 @@ func TestPartyHeaderMatrixPreserveHalfOnTheThreeRoutes(t *testing.T) {
 		"after quotation no": "=== FILE 1 PAGE 1 ===\n" + mxLine(1, "Quotation", "No. 4471") + hdr + rows,
 		"second table":       "=== FILE 1 PAGE 1 ===\n" + mxLine(1, "Part", "Qty") + "\n" + hdr + rows,
 	}
-	// AMENDMENT 2: the table region is tainted; countries (Greece and Serbia
-	// included) reach the provider, part names and suppliers do not.
-	keep := []string{"Norway", "Greece", "Egypt", "Serbia", "Vietnam"}
-	gone := []string{"Bellweather", "Ostrander", "Tarquin", "Oddleigh", "Quillfeather", "Wren",
-		"Contact Spring", "Owner's Manual Holder", "Authority Plating", "Customer Specific Coating", "Designer Hook"}
 	for _, rt := range matrixRoutes() {
 		for pos, text := range texts {
 			run, code, out := rt.run(t, text)
-			if code != 200 && code != 201 {
-				t.Errorf("%s / %s: refused: %d", rt.name, pos, code)
-				continue
-			}
-			sent := run.userTexts(0)
-			for _, k := range keep {
-				if !strings.Contains(sent, k) {
-					t.Errorf("%s / %s: %q did not reach the provider", rt.name, pos, k)
-				}
-			}
-			all := run.allRequests() + stringMustJSON(out)
-			for _, g := range gone {
-				if strings.Contains(all, g) {
-					t.Errorf("%s / %s: %q reached the provider", rt.name, pos, g)
-				}
-			}
+			requireTabularRefusal(t, rt.name+" / "+pos, run, code, out)
 		}
 	}
 }
@@ -201,31 +197,10 @@ func TestPartyHeaderMatrixDataRowsWithAValueCellStayDataOnTheThreeRoutes(t *test
 		"country value": "=== FILE 1 PAGE 1 ===\n" + mxLine(1, "Part", "Process", "Country") + mxLine(2, "Contact Spring", "Casting", "Vietnam") + mxLine(3, "Gasket", "Welding", "Norway"),
 		"number value":  "=== FILE 1 PAGE 1 ===\n" + mxLine(1, "Part", "Qty", "Process") + mxLine(2, "Owner's Manual Holder", "4", "Machining") + mxLine(3, "Gasket", "5", "Stamping"),
 	}
-	// AMENDMENT 2: a party word in a data cell taints the region too; the closed
-	// values stay, the part names do not.
-	keep := map[string][]string{
-		"country value": {"Vietnam", "Norway"},
-		"number value":  {"| 4 |", "| 5 |"},
-	}
-	gone := []string{"Contact Spring", "Owner's Manual Holder", "Gasket"}
 	for _, rt := range matrixRoutes() {
 		for name, text := range texts {
-			run, code, _ := rt.run(t, text)
-			if code != 200 && code != 201 {
-				t.Errorf("%s / %s: refused with %d", rt.name, name, code)
-				continue
-			}
-			sent := run.userTexts(0)
-			for _, k := range keep[name] {
-				if !strings.Contains(sent, k) {
-					t.Errorf("%s / %s: %q did not reach the provider", rt.name, name, k)
-				}
-			}
-			for _, g := range gone {
-				if strings.Contains(sent, g) {
-					t.Errorf("%s / %s: %q reached the provider", rt.name, name, g)
-				}
-			}
+			run, code, out := rt.run(t, text)
+			requireTabularRefusal(t, rt.name+" / "+name, run, code, out)
 		}
 	}
 }

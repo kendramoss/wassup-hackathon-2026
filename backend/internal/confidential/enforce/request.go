@@ -49,6 +49,9 @@ type textFn func(string) (string, error)
 type rewriter struct {
 	text      textFn
 	memo      map[string]string
+	trusted   textFn // server-authored text (instructions, tool and schema text): no untyped-tabular refusal
+	trustMemo map[string]string
+	server    bool
 	prov      *provenance
 	ns        string
 	bytes     int
@@ -57,25 +60,29 @@ type rewriter struct {
 }
 
 func newRewriter(text textFn, prov *provenance, ns string) *rewriter {
-	return &rewriter{text: text, memo: map[string]string{}, prov: prov, ns: ns}
+	return &rewriter{text: text, memo: map[string]string{}, trustMemo: map[string]string{}, prov: prov, ns: ns}
 }
 
 func (w *rewriter) str(s string) (string, error) {
 	if s == "" {
 		return "", nil
 	}
-	if out, ok := w.memo[s]; ok {
+	text, memo := w.text, w.memo
+	if w.server && w.trusted != nil {
+		text, memo = w.trusted, w.trustMemo
+	}
+	if out, ok := memo[s]; ok {
 		return out, nil
 	}
 	w.bytes += len(s)
 	if w.bytes > maxRequestBytes {
 		return "", errTooLarge
 	}
-	out, err := w.text(s)
+	out, err := text(s)
 	if err != nil {
 		return "", fromCore(err)
 	}
-	w.memo[s] = out
+	memo[s] = out
 	return out, nil
 }
 
@@ -94,6 +101,10 @@ func (w *rewriter) unchanged(s string) error {
 func (w *rewriter) literalString(location int, s string) (string, error) {
 	spans := w.literals[location]
 	if len(spans) == 0 {
+		if location == -1 {
+			w.server = true
+			defer func() { w.server = false }()
+		}
 		return w.str(s)
 	}
 	for _, span := range spans {
@@ -129,6 +140,8 @@ func (w *rewriter) request(req llm.Request) (llm.Request, error) {
 			}
 		}
 	}
+	w.server = true
+	defer func() { w.server = false }()
 	if len(req.Tools) > 0 {
 		out.Tools = make([]llm.Tool, len(req.Tools))
 		for i, t := range req.Tools {

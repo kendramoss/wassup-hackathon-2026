@@ -179,6 +179,7 @@ func (rt *Runtime) prepareCustomer(ctx context.Context, op *Operation, req llm.R
 			pr.SeedKnown()
 			known := pr.Known()
 			w := newRewriter(func(s string) (string, error) { return pr.Text(confidential.FieldFree, s) }, rt.prov, ns)
+			w.trusted = func(s string) (string, error) { return pr.ServerText(confidential.FieldFree, s) }
 			w.literals = literals
 			var err error
 			if out, err = w.request(req); err != nil {

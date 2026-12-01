@@ -200,8 +200,8 @@ func (d *Detector) Detect(ctx context.Context, text string, inv *Inventory) (Det
 	return d.detect(ctx, text, inv, nil)
 }
 
-// detect is Detect with the optional table-region taint (see ocrRoles).
-func (d *Detector) detect(ctx context.Context, text string, inv *Inventory, taint *tableTaint) (Detection, error) {
+// detect is Detect with the optional untyped-tabular refusal (see tabular.go).
+func (d *Detector) detect(ctx context.Context, text string, inv *Inventory, pol *tabularPolicy) (Detection, error) {
 	if err := ctx.Err(); err != nil {
 		return Detection{}, err
 	}
@@ -210,6 +210,9 @@ func (d *Detector) detect(ctx context.Context, text string, inv *Inventory, tain
 	}
 	n := normalizeSource(text)
 	t := n.text
+	if pol != nil && pol.refusesText(text, n) {
+		return Detection{}, ErrTabularParty
+	}
 
 	var tokens, atoms, rulingLabels []atomSpan
 	for _, m := range reToken.FindAllStringIndex(t, -1) {
@@ -291,12 +294,12 @@ func (d *Detector) detect(ctx context.Context, text string, inv *Inventory, tain
 	found = append(found, labelledRoles(t)...)
 	found = append(found, csvRoles(t)...)
 	found = append(found, htmlRoles(t)...)
-	ocr, ocrErr := ocrRoles(maskSheets(t, n.sheetArea), inv, taint)
+	ocr, ocrErr := ocrRoles(maskSheets(t, n.sheetArea))
 	if ocrErr != nil {
 		return Detection{}, ocrErr
 	}
 	found = append(found, ocr...)
-	found = append(found, sheetRoles(n, inv, taint)...)
+	found = append(found, sheetRoles(n)...)
 	for _, m := range reTitled.FindAllStringIndex(t, -1) {
 		add(m[0], m[1], ClassPerson)
 	}

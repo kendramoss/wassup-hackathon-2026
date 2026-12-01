@@ -1,8 +1,6 @@
 package httpapi
 
 import (
-	"bytes"
-	"encoding/json"
 	"os/exec"
 	"strings"
 	"testing"
@@ -34,32 +32,9 @@ func privacyMediaHarness(t *testing.T, prep extract.Preparer) (harness, *llm.Fak
 func TestPrivacyMediaImportSendsSanitizedTextNotPixels(t *testing.T) {
 	prep := &simulatedOCR{text: "=== FILE 1 PAGE 1 ===\nL1: Contact: Tarquin Oddleigh at contact@example.test\nL2: Part | Country\nL3: Cotton shirt | Vietnam"}
 	hs, raw := privacyMediaHarness(t, prep)
-	pic := testPNG(t, 64, 48)
-	body, ct := mediaBody(t, []upload{{"private-name.png", "image/png", pic}}, nil)
+	body, ct := mediaBody(t, []upload{{"private-name.png", "image/png", testPNG(t, 64, 48)}}, nil)
 	code, out := postMedia(t, hs, body, ct)
-	if code != 200 {
-		t.Fatalf("status %d %v", code, out)
-	}
-	calls := raw.Calls()
-	if len(calls) != 1 {
-		t.Fatalf("%d raw model calls", len(calls))
-	}
-	payload, _ := json.Marshal(calls[0])
-	for _, leak := range []string{"Oddleigh", "contact@example.test", secret, "private-name"} {
-		if strings.Contains(string(payload), leak) {
-			t.Errorf("%q reached the raw model boundary", leak)
-		}
-	}
-	for _, m := range calls[0].Messages {
-		if len(m.Parts) != 0 {
-			t.Fatal("original media bytes were sent as model parts")
-		}
-	}
-	// AMENDMENT 2: "Contact" before the table taints its region; the part name
-	// is tokenized (documented utility loss), the country stays.
-	if !strings.Contains(string(payload), "| Vietnam") || strings.Contains(string(payload), "Cotton shirt") {
-		t.Errorf("legal value lost or part name sent from a tainted region: %s", payload)
-	}
+	assertTabularRefusal(t, code, out, raw)
 }
 
 func TestPrivacyMediaImportRefusesWithoutLocalPreparation(t *testing.T) {
@@ -80,6 +55,22 @@ func TestPrivacyMediaImportRefusesUnreadableMediaBeforeAnyModelCall(t *testing.T
 	}
 	if strings.Contains(mustJSON(out), "tesseract") {
 		t.Fatal("tool name in the public answer")
+	}
+}
+
+// AMENDMENT 3: untyped table text that names a supplier or contact is refused
+// whole, before any provider call, with the fixed user-facing message.
+func assertTabularRefusal(t *testing.T, code int, out map[string]any, raw *llm.Fake) {
+	t.Helper()
+	msg, _ := out["message"].(string)
+	if e, ok := out["error"].(map[string]any); ok {
+		msg, _ = e["message"].(string)
+	}
+	if code != 422 || mediaErrCode(out) != "privacy_blocked" || msg != "Supplier or contact details were found in pasted table text. Upload the file instead, or remove those columns." {
+		t.Fatalf("status %d %v: want the typed table refusal", code, out)
+	}
+	if n := len(raw.Calls()); n != 0 {
+		t.Fatalf("%d raw model calls followed the refusal", n)
 	}
 }
 
@@ -108,69 +99,17 @@ func TestPrivacyMediaImportWithRealOCR(t *testing.T) {
 	pdf := mediatest.BOMPDF(mediatest.Options{Party: "Wendell Quillfeather Industries", Hidden: true})
 	body, ct := mediaBody(t, []upload{{"sourcing.pdf", "application/pdf", pdf}}, nil)
 	code, out := postMedia(t, hs, body, ct)
-	if code != 200 {
-		t.Fatalf("status %d %v", code, out)
-	}
-	calls := raw.Calls()
-	if len(calls) != 1 {
-		t.Fatalf("%d raw calls", len(calls))
-	}
-	payload, _ := json.Marshal(calls[0])
-	for _, leak := range []string{"Quillfeather", mediatest.HiddenText, mediatest.WhiteText, mediatest.OffLayerText, mediatest.MetaMarker, mediatest.AttachMarker, "sourcing.pdf", "%PDF"} {
-		if bytes.Contains(payload, []byte(leak)) {
-			t.Errorf("%q reached the raw model boundary", leak)
-		}
-	}
-	// AMENDMENT 2: the printed party column taints the table region, so cells
-	// that are not closed-domain values (a part name, a code) are tokenized.
-	if bytes.Contains(payload, []byte("Battery pack")) {
-		t.Error("a part name was sent from a tainted region")
-	}
-	for _, keep := range []string{"HTS 8467.21.0030", "12,500", "Malaysia"} {
-		if !bytes.Contains(payload, []byte(keep)) {
-			t.Errorf("fact %q lost before the model", keep)
-		}
-	}
-	for _, m := range calls[0].Messages {
-		if len(m.Parts) != 0 {
-			t.Fatal("original PDF sent as a model part")
-		}
-	}
+	assertTabularRefusal(t, code, out, raw)
 }
 
 // A labelled simulated OCR output in the exact layout dialect media.OCR emits.
 // It tests the representation/enforcement seam only, not recognition accuracy.
 func TestPrivacyMediaOCRPartyColumnNeverReachesTheRawRequest(t *testing.T) {
-	text := "=== FILE 1 PAGE 1 ===\nL1: Cordless drill parts list\nL2: Part | Supplier | Material | Country\nL3: Motor | Jordan Steel | Vietnam Cotton | China\nL4: Fan | (blank) | Thailand Wool | [unclear]\n=== FILE 1 PAGE 2 ===\nL1: Part | Material\nL2: Cord | Jordan Steel"
+	text := "=== FILE 1 PAGE 1 ===\nL1: Cordless drill parts list\nL2: Part | Supplier | Material | Country\nL3: Motor | Jordan Steel | Vietnam Cotton | China\nL4: Fan | (blank) | Thailand Wool | [unclear]"
 	hs, raw := privacyMediaHarness(t, &simulatedOCR{text: text})
 	body, ct := mediaBody(t, []upload{{"a.png", "image/png", testPNG(t, 64, 48)}}, nil)
-	if code, out := postMedia(t, hs, body, ct); code != 200 {
-		t.Fatalf("status %d %v", code, out)
-	}
-	calls := raw.Calls()
-	if len(calls) != 1 {
-		t.Fatalf("%d raw calls", len(calls))
-	}
-	var content string
-	for _, m := range calls[0].Messages {
-		if len(m.Parts) != 0 {
-			t.Fatal("original media parts were sent")
-		}
-		content += m.Content
-	}
-	// AMENDMENT 2: the Supplier header taints the page-1 region, so every
-	// non-closed cell is tokenized (parts, materials); countries and the
-	// missing-cell markers stay.
-	for _, keep := range []string{"| China", "[unclear]", "(blank)"} {
-		if !strings.Contains(content, keep) {
-			t.Errorf("fact %q lost before the model: %q", keep, content)
-		}
-	}
-	for _, gone := range []string{"Jordan Steel", "Vietnam Cotton", "Thailand Wool", "Motor"} {
-		if strings.Contains(content, gone) {
-			t.Errorf("%q reached the raw request: %q", gone, content)
-		}
-	}
+	code, out := postMedia(t, hs, body, ct)
+	assertTabularRefusal(t, code, out, raw)
 }
 
 // Fix round 2 (N1): a table of label words never releases the earlier party
@@ -182,52 +121,14 @@ func TestPrivacyMediaAdjacentTablesKeepTheEarlierPartyColumnProtectedAtTheRawReq
 	text := "=== FILE 1 PAGE 1 ===\nL1: Part | Supplier\nL2: Motor | Jordan Steel\nL3: Cord | Thailand Wool\nL4: Part | Material\nL5: Cord | Vietnam Cotton\nL6: Part | Supplier\nL7: Fan | Jordan Steel"
 	hs, raw := privacyMediaHarness(t, &simulatedOCR{text: text})
 	body, ct := mediaBody(t, []upload{{"a.png", "image/png", testPNG(t, 64, 48)}}, nil)
-	if code, out := postMedia(t, hs, body, ct); code != 200 {
-		t.Fatalf("status %d %v", code, out)
-	}
-	calls := raw.Calls()
-	if len(calls) != 1 {
-		t.Fatalf("%d raw calls", len(calls))
-	}
-	var content string
-	for _, m := range calls[0].Messages {
-		if len(m.Parts) != 0 {
-			t.Fatal("original media parts were sent")
-		}
-		content += m.Content
-	}
-	if strings.Contains(content, "Jordan Steel") {
-		t.Fatalf("a supplier value reached the raw request: %q", content)
-	}
-	// AMENDMENT 2: the whole run of table lines is one tainted region, so no
-	// free-text cell of it is sent.
-	for _, gone := range []string{"Vietnam Cotton", "Thailand Wool", "Motor", "Cord", "Fan"} {
-		if strings.Contains(content, gone) {
-			t.Fatalf("%q reached the raw request: %q", gone, content)
-		}
-	}
+	code, out := postMedia(t, hs, body, ct)
+	assertTabularRefusal(t, code, out, raw)
 }
 
 func TestPrivacyMediaNumberedSupplierDataDoesNotEndTheSupplierColumn(t *testing.T) {
 	text := "=== FILE 1 PAGE 1 ===\nL1: Part | Supplier\nL2: Motor | Quartz Ridge\nL3: Item 7 | Source 19\nL4: Cord | Jordan Steel"
 	hs, raw := privacyMediaHarness(t, &simulatedOCR{text: text})
 	body, ct := mediaBody(t, []upload{{"a.png", "image/png", testPNG(t, 64, 48)}}, nil)
-	if code, out := postMedia(t, hs, body, ct); code != 200 {
-		t.Fatalf("status %d %v", code, out)
-	}
-	calls := raw.Calls()
-	if len(calls) != 1 {
-		t.Fatalf("%d raw calls", len(calls))
-	}
-	payload, _ := json.Marshal(calls[0])
-	for _, m := range calls[0].Messages {
-		if len(m.Parts) != 0 {
-			t.Fatal("original media parts were sent")
-		}
-	}
-	for _, leak := range []string{"Jordan Steel", "Quartz Ridge"} {
-		if strings.Contains(string(payload), leak) {
-			t.Fatalf("%q escaped the raw-model boundary: %s", leak, payload)
-		}
-	}
+	code, out := postMedia(t, hs, body, ct)
+	assertTabularRefusal(t, code, out, raw)
 }

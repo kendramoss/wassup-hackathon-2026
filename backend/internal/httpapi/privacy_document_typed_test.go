@@ -958,11 +958,11 @@ func TestLegacyRoutesNeverSendThePartyNameUnderAnUnreadablePartyHeader(t *testin
 			run1(t, "source extract", run, c, out)
 		})
 	}
-	t.Run("a header the legacy rules read still answers with the name protected", func(t *testing.T) {
+	t.Run("a header the legacy rules read is refused as untyped table text", func(t *testing.T) {
 		run := typedHarness(t, &simulatedOCR{text: legacyOCRText("Supplier")})
 		code, out := postMediaKeyed(t, run)
-		if code != 200 || providerCalls(run) == 0 {
-			t.Fatalf("extract-media with a protected header: %d calls %d %v", code, providerCalls(run), out)
+		if code != 422 || providerCalls(run) != 0 || !strings.Contains(stringMustJSON(out), "Supplier or contact details were found in pasted table text") {
+			t.Fatalf("extract-media with a protected header must be refused whole: %d calls %d %v", code, providerCalls(run), out)
 		}
 		assertNoFragments(t, "extract-media", run.allRequests()+stringMustJSON(out), frags)
 	})

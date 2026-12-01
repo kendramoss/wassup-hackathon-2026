@@ -201,6 +201,20 @@ func (p *Projector) Token(class Class, value string) (string, error) {
 // Text projects one string. A valid typed value passes unchanged; anything
 // else is detected and its confidential spans replaced by tokens.
 func (p *Projector) Text(f Field, s string) (string, error) {
+	return p.text(f, s, true)
+}
+
+// ServerText projects text the server wrote (instructions, tool and schema
+// text) with the ordinary detector but without the untyped-tabular refusal,
+// which is for text a client or a model supplied. Never call it with client,
+// file or model text.
+func (p *Projector) ServerText(f Field, s string) (string, error) {
+	return p.text(f, s, false)
+}
+
+// text is Text; refuse applies the untyped-tabular refusal. The typed table
+// path passes false for the cells it projects itself.
+func (p *Projector) text(f Field, s string, refuse bool) (string, error) {
 	s = TokenPattern.ReplaceAllStringFunc(s, func(tok string) string {
 		if next, ok := p.rebase[tok]; ok {
 			return next
@@ -238,13 +252,21 @@ func (p *Projector) Text(f Field, s string) (string, error) {
 			return "", ErrUnknownToken // a token this context did not mint is forged or from another context
 		}
 	}
-	res, err := p.det.detect(p.ctx, s, p.inv, &tableTaint{groups: p.groups})
+	var pol *tabularPolicy
+	if refuse {
+		pol = p.tabularPolicy()
+	}
+	res, err := p.det.detect(p.ctx, s, p.inv, pol)
 	if err != nil {
 		return "", err
 	}
 	p.rep.AmbiguousPreserved += res.Stats.AmbiguousPreserved
 	p.rep.NERSuppressed += res.Stats.NERSuppressed
-	return Apply(s, res.Spans, func(c Class, raw string) (string, error) { return p.Token(c, raw) })
+	out, err := Apply(s, res.Spans, func(c Class, raw string) (string, error) { return p.Token(c, raw) })
+	if err == nil && pol != nil && pol.matched {
+		p.registerOutput(out)
+	}
+	return out, err
 }
 
 // mapper abstracts the field walk shared by projection and restoration.

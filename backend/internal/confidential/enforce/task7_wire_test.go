@@ -11,7 +11,7 @@ func TestTask7ProviderWireKeepsTechnicalPhraseAndRedactsParties(t *testing.T) {
 	f := newFixture(t)
 	ctx, _ := f.bind(t, "tenant-a", "task7-wire")
 	content := "Primary Supplier: Hartwell Filtration\nAlternate Supplier: Kestrel Voss\n" +
-		"The unit combines Carbon Filtration with UV-C LED Technology and a Water Treatment System, made in Vietnam, HTS 8421.21, qty 40.\n" +
+		"The unit combines Carbon Filtration with UV-C LED Technology and a Water Treatment System made in Vietnam. HTS 8421.21. qty 40.\n" +
 		"The Explanatory Notes apply. Contact " + secretName + " at " + secretEmail + "."
 	req := llm.Request{Model: "fixture", Messages: []llm.Message{{Role: llm.RoleUser, Content: content}}, MaxOutputTokens: 50}
 	if _, err := f.model.Generate(ctx, req); err != nil {

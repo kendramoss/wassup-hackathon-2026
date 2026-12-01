@@ -205,10 +205,11 @@ func (a *api) beginPrivacy(r *http.Request, body any) (*http.Request, func(), an
 	}
 	cp := privacyPrincipal(tenant, subject)
 	ctx := auth.WithAccess(r.Context(), cp, a.privacyAccess(r, p))
-	resolvedBody, sourceCase, sourceErr := a.sourceBody(r, body, ctx, cp)
+	resolvedBody, sourceCase, sealedTyped, sourceErr := a.sourceBody(r, body, ctx, cp)
 	if sourceErr != nil {
 		return r, nil, nil, sourceErr
 	}
+	ctx = workflow.WithSealedTypedText(ctx, sealedTyped...)
 	body = resolvedBody
 	if caseID == "" {
 		caseID = newCaseID()

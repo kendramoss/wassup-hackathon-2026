@@ -115,22 +115,7 @@ func TestTaintedLegacyRegionKeepsCountriesAndDropsPartNamesOnTheThreeRoutes(t *t
 		mxLine(2, "Housing Assembly", "Bellweather Ostrander", "Greece") + mxLine(3, "Gearbox Casing", "Tarquin Oddleigh", "Serbia")
 	for _, rt := range matrixRoutes() {
 		run, code, out := rt.run(t, text)
-		if code != 200 && code != 201 {
-			t.Errorf("%s: %d", rt.name, code)
-			continue
-		}
-		sent := run.userTexts(0)
-		for _, k := range []string{"Greece", "Serbia"} {
-			if !strings.Contains(sent, k) {
-				t.Errorf("%s: %q did not reach the provider: %q", rt.name, k, sent)
-			}
-		}
-		all := run.allRequests() + stringMustJSON(out)
-		for _, g := range []string{"Bellweather", "Tarquin", "Housing Assembly", "Gearbox Casing"} {
-			if strings.Contains(all, g) {
-				t.Errorf("%s: %q reached the provider", rt.name, g)
-			}
-		}
+		requireTabularRefusal(t, rt.name, run, code, out)
 	}
 }
 

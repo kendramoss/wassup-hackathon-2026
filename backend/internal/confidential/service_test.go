@@ -164,7 +164,7 @@ func TestLeaseViewIsFrozenWhileContextGrows(t *testing.T) {
 	grantAll(e, "t1", "c1")
 	res, _ := compileNote(t, e, alice("t1"), scope("t1", "c1", 1))
 	_, err := e.svc.Compile(context.Background(), alice("t1"), scope("t1", "c1", 1), confidential.PurposeCustomerWorkflow, func(pr *confidential.Projector) error {
-		_, err := pr.Text(confidential.FieldFree, "also Wilhelmina Strangeways, ws.person@relay.example.org")
+		_, err := pr.Text(confidential.FieldFree, "also Wilhelmina Strangeways at ws.person@relay.example.org")
 		return err
 	})
 	if err != nil {
@@ -475,7 +475,7 @@ func TestCompileRetriesAfterLosingARaceAndAdoptsTheWinnersTokens(t *testing.T) {
 	svc, _ := confidential.NewService(cfg)
 	cs.before = func() {
 		_, err := e.svc.Compile(context.Background(), alice("t1"), scope("t1", "c1", 1), confidential.PurposeCustomerWorkflow, func(p *confidential.Projector) error {
-			_, err := p.Text(confidential.FieldFree, "Tarquin Oddleigh and Wilhelmina Strangeways, ws.person@relay.example.org")
+			_, err := p.Text(confidential.FieldFree, "Tarquin Oddleigh and Wilhelmina Strangeways at ws.person@relay.example.org")
 			return err
 		})
 		if err != nil {

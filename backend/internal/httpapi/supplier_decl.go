@@ -327,7 +327,7 @@ func (a *api) createSupplierRequest(w http.ResponseWriter, r *http.Request) {
 			return errDeclFull
 		}
 		latest.SupplierRequests = append(rqs, rq)
-		record(r.Context(), latest, store.Event{Kind: "supplier_request_created", Summary: fmt.Sprintf("supplier declaration requested for %d part(s), expires %s", len(parts), rq.ExpiresAt.Format(time.DateOnly))})
+		record(r.Context(), latest, store.Event{Kind: "supplier_request_created", Summary: fmt.Sprintf("supplier declaration requested for %d part(s) until %s", len(parts), rq.ExpiresAt.Format(time.DateOnly))})
 		return nil
 	})
 	switch {

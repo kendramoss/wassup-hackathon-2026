@@ -386,17 +386,15 @@ func partyHeaderRow(cells []string) (cols []int, header bool) {
 }
 
 // rawUnsafe reports whether legacy text (a file whose columns could not be
-// separated) must be refused. AMENDMENT 2: a table region (a run of table
-// lines plus the one-cell lines before it) with a party word anywhere in it is
-// tainted and refuses the document; no header is read. Outside table regions
-// the earlier rules stand: on any line a party header row the legacy column
-// rules do not read themselves, or an ambiguous row (a party-word cell, no
-// value cell, no header reading), refuses.
+// separated) must be refused. AMENDMENT 3: a tabular line with a party word, or
+// a one-cell line within three lines before one, refuses the document; no
+// header or region is read. The earlier line rules stand as well: on any line a
+// party header row the legacy column rules do not read themselves, or an
+// ambiguous row (a party-word cell, no value cell, no header reading),
+// refuses.
 func rawUnsafe(text string) bool {
-	for _, tainted := range taintedLines(strings.SplitAfter(text, "\n"), true, false) {
-		if tainted {
-			return true
-		}
+	if rawTabularParty(text) {
+		return true
 	}
 	for _, line := range strings.Split(text, "\n") {
 		content := strings.TrimRight(line, "\r")
@@ -455,10 +453,13 @@ func (p *Projector) DocRows(rows []DocRow) ([]DocRow, []string, error) {
 		o := DocRow{Row: r.Row, Kind: r.Kind}
 		switch r.Kind {
 		case DocRaw, DocText, DocTitle:
+			if r.Kind == DocRaw && rawTabularParty(r.Text) {
+				return nil, nil, ErrTabularParty
+			}
 			if r.Kind == DocRaw && rawUnsafe(r.Text) {
 				return nil, nil, ErrAmbiguousEntity
 			}
-			s, err := p.Text(FieldFree, r.Text)
+			s, err := p.text(FieldFree, r.Text, r.Kind == DocRaw)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -632,7 +633,7 @@ func (p *Projector) detectInRow(cells []string, deferred []bool) error {
 		}
 		// The recognizer reads a name at the very end of a string less surely
 		// than inside a row, so the row always ends in a filler cell.
-		res, err := p.Text(FieldFree, strings.Join(ctx, " | ")+" | (blank)")
+		res, err := p.text(FieldFree, strings.Join(ctx, " | ")+" | (blank)", false)
 		if err != nil {
 			return err
 		}
@@ -647,7 +648,7 @@ func (p *Projector) detectInRow(cells []string, deferred []bool) error {
 	}
 	for i := range cells {
 		if deferred[i] {
-			s, err := p.Text(FieldFree, cells[i])
+			s, err := p.text(FieldFree, cells[i], false)
 			if err != nil {
 				return err
 			}

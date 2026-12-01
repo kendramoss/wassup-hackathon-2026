@@ -375,15 +375,12 @@ func mergeRole(protected map[int]Class, col int, c Class) {
 // a private value that merely equals a label word in a row with no party word,
 // is. A header cell left blank by a merge inherits the party role of the
 // merged range it sits in. Strong spans from other detectors always apply.
-func sheetRoles(n normText, inv *Inventory, taint *tableTaint) []nspan {
+func sheetRoles(n normText) []nspan {
 	if len(n.sheet) == 0 {
 		return nil
 	}
 	t := n.text
 	var out []nspan
-	if taint != nil {
-		out = append(out, sheetTaintSpans(n, inv, taint)...)
-	}
 	protected := map[int]Class{}
 	var cols []int
 	var merges []mergeBox
@@ -503,22 +500,6 @@ func sheetBlocks(n normText) [][]sheetLine {
 	return out
 }
 
-// sheetSig reads one sheet block by structure and cells (the registry form;
-// see typedSig).
-func sheetSig(t string, block []sheetLine) *typedSig {
-	var heads []string
-	var cells [][]string
-	for _, ln := range block {
-		var row []string
-		for _, c := range ln.cells {
-			row = append(row, keyForm(t[c.s:c.e]))
-		}
-		heads = append(heads, strconv.Itoa(int(ln.kind))+"#"+strconv.Itoa(ln.row))
-		cells = append(cells, row)
-	}
-	return newSig(heads, cells)
-}
-
 func sheetBlockHasStem(t string, block []sheetLine) bool {
 	for _, ln := range block {
 		if ln.kind != sheetRowKind && ln.kind != sheetTitle {
@@ -531,22 +512,4 @@ func sheetBlockHasStem(t string, block []sheetLine) bool {
 		}
 	}
 	return false
-}
-
-// sheetTaintSpans is the table-region taint for spreadsheet blocks: a block
-// (all its rows and its title) with a party word anywhere in it is tainted
-// unless this process rendered it from typed tables.
-func sheetTaintSpans(n normText, inv *Inventory, taint *tableTaint) []nspan {
-	var out []nspan
-	for _, block := range sheetBlocks(n) {
-		if !sheetBlockHasStem(n.text, block) || typedRegions.has(sheetSig(n.text, block)) {
-			continue
-		}
-		for _, ln := range block {
-			if ln.kind == sheetRowKind || ln.kind == sheetTitle {
-				out = append(out, taintSpans(n.text, ln.cells, 0, inv, taint)...)
-			}
-		}
-	}
-	return out
 }

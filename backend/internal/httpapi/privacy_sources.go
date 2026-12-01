@@ -228,10 +228,10 @@ func (a *api) extractSource(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, draft)
 }
-func (a *api) sourceBody(r *http.Request, body any, ctx context.Context, p confidential.Principal) (any, *workflow.UploadRef, error) {
+func (a *api) sourceBody(r *http.Request, body any, ctx context.Context, p confidential.Principal) (any, *workflow.UploadRef, []string, error) {
 	m, ok := body.(map[string]any)
 	if !ok {
-		return body, nil, nil
+		return body, nil, nil, nil
 	}
 	// The document's facts and their status are decided here from the stored
 	// source; whatever a client sends under these names is discarded.
@@ -241,26 +241,26 @@ func (a *api) sourceBody(r *http.Request, body any, ctx context.Context, p confi
 		sourceID = r.PathValue("source")
 	}
 	if sourceID == "" {
-		return body, nil, nil
+		return body, nil, nil, nil
 	}
 	actual := a.principalOf(r)
 	if !actual.Verified() && actual.Owner == "" {
-		return nil, nil, confidential.ErrDenied
+		return nil, nil, nil, confidential.ErrDenied
 	}
 	ref, sealed, err := a.d.PrivacyAuthority.ResolveUpload(ctx, p, sourceID)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	sourcePrincipal := p
 	sourcePrincipal.Tenant = ref.Scope.Tenant
 	sourceContext := a.d.PrivacyAuthority.WithAccess(ctx, sourcePrincipal, a.privacyAccess(r, actual))
 	raw, err := a.d.Privacy.Service().OpenArtifact(sourceContext, sourcePrincipal, ref.Scope, confidential.PurposeCustomerWorkflow, "source", sealed)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	var stored map[string]any
 	if json.Unmarshal([]byte(raw), &stored) != nil {
-		return nil, nil, confidential.ErrStale
+		return nil, nil, nil, confidential.ErrStale
 	}
 	out := map[string]any{}
 	// A supplied product or narrative is a replacement, not a request to revive
@@ -318,7 +318,13 @@ func (a *api) sourceBody(r *http.Request, body any, ctx context.Context, p confi
 			}
 		}
 	}
-	return out, &ref, nil
+	var sealedTyped []string
+	for _, k := range []string{"facts", "source_facts"} {
+		if s, ok := out[k].(string); ok && s != "" && m[k] == nil {
+			sealedTyped = append(sealedTyped, s)
+		}
+	}
+	return out, &ref, sealedTyped, nil
 }
 func (a *api) addDraftReference(r *http.Request, b *privacyBuffer) error {
 	if b.status >= 400 {

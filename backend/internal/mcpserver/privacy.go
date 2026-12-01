@@ -5,9 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"sync"
 	"sync/atomic"
 
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -105,6 +107,22 @@ func (p *protectedCall) derived(v any) (any, bool) {
 	}
 	return stable, walk(stable)
 }
+
+// tabularRefusal is the one refusal that names its cause: the fixed, value-free
+// text for pasted table text that names a supplier or contact.
+func tabularRefusal() *mcp.CallToolResult {
+	return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: confidential.TabularPartyMessage}}, StructuredContent: map[string]any{"error": map[string]any{"code": "privacy_blocked", "message": confidential.TabularPartyMessage}}}
+}
+
+func isTabularRefusal(result mcp.Result) bool {
+	tool, ok := result.(*mcp.CallToolResult)
+	if !ok || tool == nil || !tool.IsError || len(tool.Content) != 1 {
+		return false
+	}
+	tc, ok := tool.Content[0].(*mcp.TextContent)
+	return ok && strings.TrimSpace(tc.Text) == "Unde API error 422 privacy_blocked: "+confidential.TabularPartyMessage
+}
+
 func privateRefusal() *mcp.CallToolResult {
 	return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: "Privacy protection could not safely prepare this result."}}, StructuredContent: map[string]any{"error": map[string]any{"code": "privacy_blocked", "message": "Privacy protection could not safely prepare this result."}}}
 }
@@ -121,6 +139,9 @@ func protectMethods(next mcp.MethodHandler) mcp.MethodHandler {
 			ctx = context.WithValue(ctx, protectedCallKey{}, &proof)
 		}
 		result, err := next(ctx, method, req)
+		if err == nil && method == "tools/call" && isTabularRefusal(result) {
+			return tabularRefusal(), nil
+		}
 		if err != nil {
 			if method == "tools/call" {
 				return refuse()
