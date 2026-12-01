@@ -48,7 +48,7 @@ type Stage = {
 export const methodStages = [
   {
     id: "router",
-    title: "Rule picker",
+    title: "Pick the country's rulings",
     label: "Gemini 3.8 Flash",
     tone: "model",
     input: [["Product facts", "text", "facts: string"]],
@@ -60,7 +60,7 @@ export const methodStages = [
   },
   {
     id: "origin",
-    title: "Origin engine",
+    title: "Compare with past decisions",
     label: "Gemini 4 Argon + ruling search",
     tone: "model",
     input: [["Check date", "date", "date: ISO date"], ["Product facts", "text", "facts: string"], ["Rulings to leave out", "optional list", "exclude_rulings?: ID[]"]],
@@ -84,7 +84,7 @@ export const methodStages = [
   },
   {
     id: "planner",
-    title: "Move planner",
+    title: "Find parts to move",
     label: "Rule-based search",
     tone: "evidence",
     input: [["Product", "parts and plants", "product: Product"], ["Target country", "country", "target: country"]],
@@ -96,7 +96,7 @@ export const methodStages = [
   },
   {
     id: "verifier",
-    title: "For-and-against check",
+    title: "For and against check",
     label: "Gemini 4 Argon",
     tone: "evidence",
     input: [["Facts before and after", "text", "FactsA / FactsB"], ["Target country", "country", "Target"], ["Cutoff date", "date", "Before"]],
@@ -108,7 +108,7 @@ export const methodStages = [
   },
   {
     id: "ask",
-    title: "Ask agent",
+    title: "Answer what-if questions",
     label: "What-if questions",
     tone: "model",
     input: [["Question", "text", "question: string"], ["Saved check", "case", "case: saved check"]],
