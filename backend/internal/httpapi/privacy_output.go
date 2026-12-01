@@ -39,16 +39,21 @@ func modelView(r *http.Request, p principal) bool {
 	return confidential.ModelAudience(r.Context()) || p.HasKey || !p.signedIn()
 }
 func sensitiveResponsePath(path string) bool {
-	for _, prefix := range []string{"/v1/cases", "/v1/products", "/v1/sources", "/v1/rulings", "/v1/rules", "/v1/rcep/", "/v1/usmca/", "/v1/atiga/", "/v1/akfta/", "/v1/acfta/", "/v1/adcvd/", "/v1/demos"} {
+	for _, prefix := range []string{"/v1/cases", "/v1/products", "/v1/sources", "/v1/rulings", "/v1/rules", "/v1/rcep/", "/v1/usmca/", "/v1/atiga/", "/v1/akfta/", "/v1/acfta/", "/v1/adcvd/"} {
 		if strings.HasPrefix(path, prefix) {
 			return true
 		}
 	}
 	return false
 }
+
+// publicResponsePath is fixed public data built from published rulings (#1146).
+func publicResponsePath(r *http.Request) bool {
+	return r.Method == http.MethodGet && (r.URL.Path == "/v1/demos" || strings.HasPrefix(r.URL.Path, "/v1/demos/"))
+}
 func (a *api) privacyCheapResponses(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if a.d.Privacy == nil || (!sensitiveResponsePath(r.URL.Path) && !confidential.ModelAudience(r.Context())) {
+		if a.d.Privacy == nil || publicResponsePath(r) || (!sensitiveResponsePath(r.URL.Path) && !confidential.ModelAudience(r.Context())) {
 			h.ServeHTTP(w, r)
 			return
 		}

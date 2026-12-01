@@ -171,7 +171,7 @@ func NewHandler(logger *slog.Logger, info Info, deps ...Deps) http.Handler {
 		mux.HandleFunc("PUT /v1/cases/{id}/family-facts", a.cheap(a.putFamilyFacts))          // answers to the family questions, no model (D810)
 		mux.HandleFunc("GET /v1/demos", a.cheap(a.listDemos))
 		mux.HandleFunc("GET /v1/jurisdictions", a.cheap(a.listJurisdictions))
-		mux.HandleFunc("GET /v1/demos/{id}", a.cheap(a.privacyWorkflow(a.getDemo)))
+		mux.HandleFunc("GET /v1/demos/{id}", a.cheap(a.getDemo))
 		if d.Teams {
 			mux.HandleFunc("POST /v1/workspaces", a.cheap(a.createWorkspace))
 			mux.HandleFunc("GET /v1/workspaces/mine", a.cheap(a.myWorkspace))
