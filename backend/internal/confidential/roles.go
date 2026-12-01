@@ -28,12 +28,15 @@ func roleKey(label string) string {
 // tablePartyRole is partyRole plus the two ordinary business labels that mean
 // a party only as a whole table column: exactly "Partner" (a company) and
 // exactly "Liaison" (a person contact), with the same qualifier, quote and
-// "name" handling. They are not part of partyRole: a narrative "partner:" cue,
+// "name" handling, and a bare "Name" column (a person). They are not part of partyRole: a narrative "partner:" cue,
 // a compound label ("Partner Material", "Partner Country", "Trading Partner")
 // and the descriptor disambiguator never read them as a party.
 func tablePartyRole(label string) (Class, bool) {
 	if c, ok := partyRole(label); ok {
 		return c, true
+	}
+	if roleKey(label) == "name" {
+		return ClassPerson, true
 	}
 	switch strings.TrimSuffix(roleKey(label), "name") {
 	case "partner":
@@ -89,7 +92,8 @@ func partyRole(label string) (Class, bool) {
 	switch key {
 	case "contact", "contactname", "person", "personname", "fullname", "suppliercontact",
 		"representative", "requester", "applicant", "submitter", "signatory", "signer",
-		"recipient", "sender", "attention", "attn", "author", "owner", "manager", "preparedby", "signedby":
+		"recipient", "sender", "attention", "attn", "author", "owner", "manager", "preparedby", "signedby",
+		"approvedby", "checkedby", "reviewedby", "issuedby", "engineer", "inspector":
 		return ClassPerson, true
 	}
 	switch strings.TrimSuffix(key, "name") {
