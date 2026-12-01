@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { pageDir, slideIn } from "./motion";
 
 // Between pages (1 Dec): the new page's content slides in from the side you
@@ -10,13 +10,13 @@ import { pageDir, slideIn } from "./motion";
 export function PageMotion() {
   const path = usePathname();
   const prev = useRef<string | null>(null);
-  useEffect(() => {
+  // Before paint (1 Dec): waiting a frame let the new page show once at full
+  // strength, then drop and fade back in, which read as a flash on .dev.
+  useLayoutEffect(() => {
     const from = prev.current;
     prev.current = path;
     if (from === null || from === path) return;
-    // The new page renders in this same commit; wait a frame for #main.
-    const f = requestAnimationFrame(() => slideIn(document.getElementById("main"), pageDir(from, path)));
-    return () => cancelAnimationFrame(f);
+    slideIn(document.getElementById("main"), pageDir(from, path));
   }, [path]);
   return null;
 }
