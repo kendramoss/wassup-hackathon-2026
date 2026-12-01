@@ -38,21 +38,7 @@ export function CasesSkeleton() {
       <span className={cx(bar, "h-3 w-72")} />
       <div className="cs-grid" aria-hidden="true">
         {widths.map((w, i) => (
-          <div key={i} className="cs-card" style={{ minHeight: 280 }}>
-            <span className="flex flex-col gap-2">
-              <span className={cx(bar, "h-4")} style={{ width: w }} />
-              <span className={cx(bar, "h-3 w-3/4")} />
-            </span>
-            <span className="flex items-center gap-2.5">
-              <span className={cx(bar, "h-5 w-7")} />
-              <span className={cx(bar, "h-7 w-28")} />
-            </span>
-            <span className={cx(block, "h-[26px] w-36 rounded-full")} />
-            <span className={cx(bar, "h-3 w-4/5")} />
-            <span className="mt-auto border-t border-[rgba(19,33,58,0.08)] pt-3">
-              <span className={cx(bar, "h-3 w-1/2")} />
-            </span>
-          </div>
+          <CardSkeleton key={i} width={w} />
         ))}
       </div>
       <Status label="Loading examples…" />
@@ -88,6 +74,29 @@ export function CaseSkeleton() {
         ))}
       </div>
       <Status label="Loading the check…" />
+    </div>
+  );
+}
+
+// One example card while its data loads (1 Dec): the card shows only when
+// everything it needs has arrived, then fades in (cases.css).
+export function CardSkeleton({ width = "56%", wide = false }: { width?: string; wide?: boolean }) {
+  const bar = cx(block, "rounded-[6px]");
+  return (
+    <div className={cx("cs-card cs-skel", wide && "cs-feature")} style={{ minHeight: 280 }} aria-hidden="true">
+      <span className="flex flex-col gap-2">
+        <span className={cx(bar, "h-4")} style={{ width }} />
+        <span className={cx(bar, "h-3 w-3/4")} />
+      </span>
+      <span className="flex items-center gap-2.5">
+        <span className={cx(bar, "h-5 w-7")} />
+        <span className={cx(bar, "h-7 w-28")} />
+      </span>
+      <span className={cx(block, "h-[26px] w-36 rounded-full")} />
+      <span className={cx(bar, "h-3 w-4/5")} />
+      <span className="mt-auto border-t border-[rgba(19,33,58,0.08)] pt-3">
+        <span className={cx(bar, "h-3 w-1/2")} />
+      </span>
     </div>
   );
 }
