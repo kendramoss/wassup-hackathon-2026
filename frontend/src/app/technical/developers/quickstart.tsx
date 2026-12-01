@@ -46,13 +46,13 @@ export function QuickRequest() {
       <div id="qs-panel" role="tabpanel" aria-labelledby={`qs-${mode}-tab`} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
         {mode === "rest" ? (
           <>
-            <CodeBlock label="Request · cURL" value={rest} marks={marksFor(rest, [["X-API-Key", 1], ['"facts"', 2]])} />
-            <Legend items={["Your API key.", "Describe the product and where each part is made."]} />
+            <CodeBlock label="Request · cURL" value={rest} letters marks={marksFor(rest, [["X-API-Key", 1], ['"facts"', 2]])} />
+            <Legend letters items={["Your API key.", "Describe the product and where each part is made."]} />
           </>
         ) : (
           <>
-            <CodeBlock label="Terminal · Gemini CLI" value={mcp} marks={marksFor(mcp, [["Bearer", 1], ["unde https", 2]])} />
-            <Legend items={["Your API key.", "The UndeLabs MCP server. Then ask your agent about a product."]} />
+            <CodeBlock label="Terminal · Gemini CLI" value={mcp} letters marks={marksFor(mcp, [["Bearer", 1], ["unde https", 2]])} />
+            <Legend letters items={["Your API key.", "The UndeLabs MCP server. Then ask your agent about a product."]} />
           </>
         )}
       </div>

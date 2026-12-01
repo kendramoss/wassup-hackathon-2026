@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { copy } from "@/lib/copy";
 import { OldHashRedirect, QuickRequest } from "../quickstart";
 import { CodeBlock, Legend } from "../dev-ui";
 
@@ -23,17 +22,17 @@ export default function Page() {
       <div className="dev-quick">
         <section className="dev-card" aria-labelledby="qs-key">
           <h2 id="qs-key">Get an API key</h2>
-          <p className="dev-fine">
-            Sign in with the button at the top right. Then click it again, open <b>Settings</b> and go to <b>API keys</b>. Each key can make 200 requests a day.
-          </p>
+          <ol className="dev-fine dev-key-steps">
+            <li>Sign in with Google at the top right</li>
+            <li>Click on your profile</li>
+            <li>Open <Link href="/settings">Settings</Link></li>
+            <li>Go to <b>API keys</b></li>
+          </ol>
+          <p className="dev-fine">Note: Each key can make 200 requests a day.</p>
           <div className="dev-key">
             <span>Shown once. Copy it now.</span>
             <span className="m" aria-hidden="true">op_7f3c2e…b81a91e</span>
           </div>
-          <p className="dev-fine">
-            {copy.developers.keyLead}{" "}
-            <Link href="/settings">{copy.developers.keyLink}</Link>
-          </p>
         </section>
         <section className="dev-card" aria-labelledby="qs-send">
           <h2 id="qs-send">Send one request</h2>

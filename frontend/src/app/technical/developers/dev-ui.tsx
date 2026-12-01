@@ -5,10 +5,12 @@ import { slideIn } from "@/components/op/motion";
 
 // A dark code block. `marks` puts a numbered label beside a line (0-based
 // line index → number); the same numbers are explained in a <Legend>.
-export function CodeBlock({ label, value, marks = {}, tags = {}, json = false, copy = true }: {
+export function CodeBlock({ label, value, marks = {}, tags = {}, json = false, copy = true, letters = false }: {
   label: string;
   value: string;
   marks?: Record<number, number>;
+  /** Show marks as A, B, C… so they are not mixed up with numbered steps nearby (1 Dec). */
+  letters?: boolean;
   /** Plain words on a highlighted line, in place of a numbered mark (1 Dec). */
   tags?: Record<number, string>;
   json?: boolean;
@@ -49,7 +51,7 @@ export function CodeBlock({ label, value, marks = {}, tags = {}, json = false, c
           const tag = tags[i];
           return (
             <span key={i} className={n || tag ? (tag ? "dev-ln on tagged" : "dev-ln on") : "dev-ln"}>
-              <span className="g">{n ? <><span className="dev-dot" aria-hidden="true">{n}</span><span className="sr-only">Label {n}:</span></> : null}</span>
+              <span className="g">{n ? <><span className="dev-dot" aria-hidden="true">{markText(n, letters)}</span><span className="sr-only">Label {markText(n, letters)}:</span></> : null}</span>
               <span className="t">{json ? <Json line={line} /> : line}{tag ? null : "\n"}</span>
               {tag ? <span className="dev-tag">{tag}{"\n"}</span> : null}
             </span>
@@ -70,12 +72,15 @@ function Json({ line }: { line: string }) {
   });
 }
 
-export function Legend({ items }: { items: ReactNode[] }) {
+// A mark's label: 1, 2, 3… or A, B, C….
+const markText = (n: number, letters: boolean) => (letters ? String.fromCharCode(64 + n) : String(n));
+
+export function Legend({ items, letters = false }: { items: ReactNode[]; letters?: boolean }) {
   return (
     <ol className="dev-legend">
       {items.map((item, i) => (
         <li key={i}>
-          <span className="dev-dot" aria-hidden="true">{i + 1}</span>
+          <span className="dev-dot" aria-hidden="true">{markText(i + 1, letters)}</span>
           <span>{item}</span>
         </li>
       ))}
