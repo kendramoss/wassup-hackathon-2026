@@ -225,7 +225,7 @@ test("the latest failure decides the retry: run failure after a save failure run
 test("Cancel clears the failure; a later run failure retries the run", async () => {
   const { calls, reply } = spy();
   const { h } = setup(caseOf({ scenarios: SAVED }));
-  button(h, "Edit scenarios").props.onClick();
+  button(h, "Edit setups").props.onClick();
   h.render();
   const saving = saveEdited(h);
   reply(calls[0], 500, fail);
@@ -234,7 +234,7 @@ test("Cancel clears the failure; a later run failure retries the run", async () 
   button(h, "Cancel").props.onClick();
   h.render();
   assert.equal(one(h, "ErrorBox"), null);
-  button(h, "Edit scenarios").props.onClick();
+  button(h, "Edit setups").props.onClick();
   h.render();
   const run = button(h, "Run again").props.onClick();
   h.render();

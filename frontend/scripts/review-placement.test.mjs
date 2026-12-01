@@ -188,13 +188,13 @@ test("compare: the note and the U.S.-origin / Section 232 line show under the ta
   assert.ok(app.btn("Compare again"), "compare control intact");
   const empty = await screen(CompareView, caseJson({ step: "plan" }));
   assert.equal(notes(empty).length, 0);
-  assert.ok(empty.btn("Compare these countries"));
+  assert.ok(empty.btn("Compare 2 countries"));
 });
 
 test("compare: a pinned demo's recorded ranking is framed too, and keeps its demo note", async () => {
   const app = await screen(CompareView, caseJson({ pinned: true, targets: { ranked } }));
   assert.equal(notes(app).length, 1);
-  assert.match(all(app), /Pinned demo: its recorded comparison is shown/);
+  assert.match(all(app), /This example's recorded comparison is shown/);
 });
 
 // ---- scenarios --------------------------------------------------------------
@@ -209,8 +209,8 @@ test("scenarios: saved scenarios show the scenario note and the scope line once;
   assert.equal(n.length, 1);
   assert.equal(n[0].props["data-review-note"], "scenarios");
   for (const s of [R.scenarios, R.scenariosBounded, J.compareScope]) assert.ok(noteText(n[0]).includes(s), s);
-  assert.ok(app.btn("Edit scenarios"));
-  assert.match(all(app), /highest net/, "existing chips stay");
+  assert.ok(app.btn("Edit setups"));
+  assert.match(all(app), /Yearly saving/, "the cards stay");
 });
 
 test("scenarios: no saved scenarios, no note", async () => {

@@ -89,7 +89,7 @@ export function TriagePage() {
       <Link href="/examples" className="text-[13px] text-ok hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">
         ← Examples
       </Link>
-      <h1 className="mt-3 text-[28px] tracking-[-0.05em]">Triage a portfolio</h1>
+      <h1 className="mt-3 text-[40px] font-medium leading-tight tracking-[-0.03em]">Check many products at once</h1>
 
       {result ? (
         <Results file={file} result={result} onAgain={reset} />
@@ -97,8 +97,8 @@ export function TriagePage() {
         <Running count={rows?.length} since={since} onCancel={() => abort.current?.abort()} />
       ) : (
         <>
-          <p className="duo mt-1 max-w-[70ch] text-dim">
-            Up to {MAX} products at once. Each becomes a check with its likely origin.
+          <p className="read mt-2 max-w-[70ch] text-lg text-body">
+            Up to {MAX} products. Each one becomes a check with its likely country.
           </p>
 
           {file && (
@@ -129,7 +129,7 @@ export function TriagePage() {
           {file && (
             <div className="mt-5 flex flex-wrap items-center gap-4">
               <Button onClick={run} disabled={tooMany || rows?.length === 0 || noCreate} title={noCreate ? VIEWER_REASON : undefined}>
-                Triage {rows ? `${rows.length} product${rows.length === 1 ? "" : "s"}` : "the file"}
+                Check {rows ? `${rows.length} product${rows.length === 1 ? "" : "s"}` : "the file"}
               </Button>
               <span className="duo text-[13px] text-dim">
                 {tooMany
@@ -162,38 +162,38 @@ export function TriagePage() {
               if (f) pick(f);
             }}
             className={cx(
-              "group mt-8 flex cursor-pointer flex-col items-center gap-3 border-[1.5px] px-6 py-9 text-center transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ink",
-              drag ? "border-solid border-ok bg-ok-wash" : "border-dashed border-guide bg-sheet hover:border-dim",
+              "group mt-8 flex cursor-pointer flex-col items-center gap-3 rounded-2xl border-2 px-6 py-10 text-center transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ink",
+              drag ? "border-solid border-ok bg-ok-wash" : "border-dashed border-edge bg-sheet hover:border-dim",
             )}
           >
-            <span aria-hidden="true" className={cx("grid size-12 place-items-center border bg-paper transition-transform", drag ? "-translate-y-1 border-ok text-ok" : "border-line text-ink group-hover:-translate-y-0.5")}>
+            <span aria-hidden="true" className={cx("grid size-12 place-items-center rounded-xl border bg-paper transition-transform", drag ? "-translate-y-1 border-ok text-ok" : "border-line text-ink group-hover:-translate-y-0.5")}>
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="square">
                 <path d="M12 15V4M7.5 8.5 12 4l4.5 4.5" />
                 <path d="M4 14v6h16v-6" />
               </svg>
             </span>
-            <span className="text-[15px] font-medium text-ink">{drag ? "Release to triage" : file ? "Drop another portfolio" : "Drag and drop your portfolio"}</span>
-            <span className="duo text-xs text-dim">CSV or Excel (.xlsx) · one row per product · up to {MAX}</span>
-            <span className="inline-flex min-h-10 items-center justify-center rounded-[2px] border border-ink bg-ink px-5 py-2 text-sm font-medium text-paper shadow-[3px_3px_0_var(--shadow)] group-hover:bg-body">
+            <span className="text-[15px] font-medium text-ink">{drag ? "Release to check them" : file ? "Drop another product list" : "Drop your product list here"}</span>
+            <span className="text-sm text-dim">CSV or Excel · one row per product</span>
+            <span className="inline-flex min-h-10 items-center justify-center rounded-lg bg-ink px-5 py-2 text-sm font-medium text-paper group-hover:bg-body">
               Browse files
             </span>
             <input id={inputId} type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="sr-only" onChange={(e) => e.target.files?.[0] && pick(e.target.files[0])} />
           </label>
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 text-[13px]">
+          <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
             {!file ? (
               <button type="button" onClick={loadSample} className="inline-flex min-h-6 items-center text-ok hover:underline max-sm:min-h-11">
                 Try the sample (5 products)
               </button>
-            ) : (
-              <span />
-            )}
-            <a className="inline-flex min-h-6 items-center gap-1.5 text-xs text-ok underline underline-offset-2 max-sm:min-h-11" href="/samples/portfolio-template.csv" download>
+            ) : null}
+            {!file ? <span aria-hidden="true" className="text-dim">·</span> : null}
+            <a className="inline-flex min-h-6 items-center gap-1.5 text-ok hover:underline max-sm:min-h-11" href="/samples/portfolio-template.csv" download>
               <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square">
                 <path d="M12 4v11M7.5 10.5 12 15l4.5-4.5" />
                 <path d="M4 14v6h16v-6" />
               </svg>
-              Download CSV template
+              Download the template
             </a>
+            <span className="text-dim">· about 30 s and $0.07 for 5 products</span>
           </div>
 
           <details className="group mt-6">
@@ -201,7 +201,8 @@ export function TriagePage() {
             <span aria-hidden="true" className="inline-block w-3 text-dim transition-transform group-open:rotate-90">
               ▸
             </span>
-            <h2 className="eyebrow">Column format</h2>
+            <h2 className="text-[15px] font-medium">Column format</h2>
+            <span className="text-sm text-dim">· the columns we read</span>
           </summary>
           <table className="w-full max-w-[760px] border-collapse border border-line bg-sheet text-left text-[13px]">
             <thead>
