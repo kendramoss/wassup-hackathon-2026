@@ -38,6 +38,26 @@ func (b *privacyBuffer) Flush() {}
 func modelView(r *http.Request, p principal) bool {
 	return confidential.ModelAudience(r.Context()) || p.HasKey || !p.signedIn()
 }
+// publicReferenceRead is a read of fixed public data that carries nothing a
+// user typed: the pinned examples (built from published CBP rulings) and one
+// published ruling by number. It is served as is, with or without sign-in;
+// product privacy has nothing to protect in it and refused it for visitors,
+// which emptied the Examples page (#1146).
+func publicReferenceRead(r *http.Request) bool {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		return false
+	}
+	p := r.URL.Path
+	if p == "/v1/demos" {
+		return true
+	}
+	for _, prefix := range []string{"/v1/demos/", "/v1/rulings/"} {
+		if rest := strings.TrimPrefix(p, prefix); rest != p && rest != "" && !strings.Contains(rest, "/") {
+			return true
+		}
+	}
+	return false
+}
 func sensitiveResponsePath(path string) bool {
 	for _, prefix := range []string{"/v1/cases", "/v1/products", "/v1/sources", "/v1/rulings", "/v1/rules", "/v1/rcep/", "/v1/usmca/", "/v1/atiga/", "/v1/akfta/", "/v1/acfta/", "/v1/adcvd/", "/v1/demos"} {
 		if strings.HasPrefix(path, prefix) {
@@ -48,7 +68,7 @@ func sensitiveResponsePath(path string) bool {
 }
 func (a *api) privacyCheapResponses(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if a.d.Privacy == nil || (!sensitiveResponsePath(r.URL.Path) && !confidential.ModelAudience(r.Context())) {
+		if a.d.Privacy == nil || publicReferenceRead(r) || (!sensitiveResponsePath(r.URL.Path) && !confidential.ModelAudience(r.Context())) {
 			h.ServeHTTP(w, r)
 			return
 		}

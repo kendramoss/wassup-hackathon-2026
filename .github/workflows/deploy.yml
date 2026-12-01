@@ -183,6 +183,29 @@ jobs:
           code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 60 "$FRONTEND_URL/")
           echo "frontend / -> $code"
           [ "$code" = "200" ] || { echo "::error::frontend returned $code"; exit 1; }
+      # A page can answer 200 and still be empty when an API call behind it
+      # fails (#1146: the Examples list was refused by product privacy). Check
+      # the public reads a visitor needs, signed out, and that they have content.
+      - name: Public pages have their content (signed out)
+        run: |
+          fail=0
+          json=$(curl -sS --max-time 60 "$FRONTEND_URL/api/v1/demos")
+          code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 60 "$FRONTEND_URL/api/v1/demos")
+          n=$(printf '%s' "$json" | jq '.demos | length' 2>/dev/null || echo 0)
+          echo "GET /api/v1/demos -> $code, $n demos"
+          [ "$code" = "200" ] && [ "$n" -gt 0 ] || { echo "::error::examples list is empty or refused ($code)"; fail=1; }
+          id=$(printf '%s' "$json" | jq -r '.demos[0].id // empty' 2>/dev/null)
+          if [ -n "$id" ]; then
+            code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 60 "$FRONTEND_URL/api/v1/demos/$id")
+            echo "GET /api/v1/demos/$id -> $code"
+            [ "$code" = "200" ] || { echo "::error::example $id returned $code"; fail=1; }
+          fi
+          for path in /examples /business; do
+            code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 60 "$FRONTEND_URL$path")
+            echo "$path -> $code"
+            [ "$code" = "200" ] || { echo "::error::$path returned $code"; fail=1; }
+          done
+          exit $fail
 
   # Copies of the shared site that serve one tenant or one region (#872, #873;
   # docs/design/tenant-isolation.md, docs/design/data-residency.md), plus the
