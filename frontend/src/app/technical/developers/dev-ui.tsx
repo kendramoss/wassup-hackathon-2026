@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { slideIn } from "@/components/op/motion";
 
 // A dark code block. `marks` puts a numbered label beside a line (0-based
@@ -153,3 +153,25 @@ export function marksFor(text: string, pairs: [string, number][]) {
   return marks;
 }
 
+
+// At the bottom of a picker page a light scroll up does nothing; a few quicker
+// scrolls up (about 3 wheel notches within half a second) leave (1 Dec).
+export function useHoldAtEnd() {
+  useEffect(() => {
+    let sum = 0;
+    let last = 0;
+    const onWheel = (e: WheelEvent) => {
+      const doc = document.scrollingElement ?? document.documentElement;
+      const atEnd = window.scrollY >= doc.scrollHeight - window.innerHeight - 2;
+      const inPanel = (e.target as HTMLElement | null)?.closest?.(".dev-det, .dev-list .sc");
+      if (!atEnd || e.deltaY >= 0 || inPanel) return;
+      const now = performance.now();
+      if (now - last > 500) sum = 0;
+      last = now;
+      sum += -e.deltaY;
+      if (sum < 300) e.preventDefault();
+    };
+    window.addEventListener("wheel", onWheel, { passive: false });
+    return () => window.removeEventListener("wheel", onWheel);
+  }, []);
+}

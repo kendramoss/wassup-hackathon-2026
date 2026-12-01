@@ -104,7 +104,7 @@
 /* Picker: a list on the left, the picked item in full on the right */
 /* The picker keeps one size while you search or pick (1 Dec): the list and
    the detail card share one fixed height; a long detail scrolls inside. */
-.dev-pick { --pick-h: min(720px, calc(100dvh - 99px)); display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 20px; align-items: start; }
+.dev-pick { --pick-h: calc(100dvh - 67px - 48px); display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 20px; align-items: start; }
 .dev-list { position: sticky; top: 83px; display: flex; flex-direction: column; height: var(--pick-h); overflow: hidden; }
 .dev-list .s { padding: 12px; border-bottom: 1px solid var(--hair); }
 .dev-list input { box-sizing: border-box; width: 100%; min-height: 40px; border-radius: 10px; border: 0; box-shadow: inset 0 0 0 1px var(--hair-2); background: #fff; padding: 0 14px; font: 15px var(--font-instrument), sans-serif; color: var(--ink); }
@@ -155,9 +155,11 @@
    of it does not scroll (1 Dec). */
 .dev-main:has(> .dev-quick) { padding-bottom: 40px; }
 
-/* The REST and tool pickers (1 Dec): scrolling down settles with both panels
-   centred below the top bar, and a panel that reaches its end does not pass
-   the scroll on to the page. */
-html:has(.dev-pick) { scroll-snap-type: y proximity; }
-.dev-pick { scroll-snap-align: center; scroll-margin-top: 67px; }
+/* The REST and tool pickers (1 Dec): both panels fit the screen below the top
+   bar with 24 px above and below, and the page ends there, so scrolling down
+   stops with them fully in view and centred. A panel that reaches its end
+   does not pass the scroll on to the page; leaving needs a firmer scroll up
+   (useHoldAtEnd in dev-ui.tsx). */
+.dev-main:has(> .dev-pick) { padding-bottom: 24px; }
+.dev-pick { scroll-margin-top: 91px; }
 .dev-det, .dev-list .sc { overscroll-behavior: contain; }
