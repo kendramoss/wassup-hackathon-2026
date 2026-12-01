@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { BrokerReviewPage, BrokerReviewShell } from "@/components/op/screens/broker-review-page";
+import "@/components/op/biz-skin.css";
 
 // A broker opens /review#<token> from a link the case owner sent. No account.
 // The token is the URL fragment: the browser never sends it to a server, so no
@@ -15,10 +16,13 @@ export const metadata: Metadata = {
 
 export default function Page() {
   return (
+    // Canvas 16 (1 Dec): the business look, a minimal header for an outside reviewer.
+    <div className="biz-skin">
     <BrokerReviewShell>
       <Suspense fallback={<p className="text-sm text-dim">Loading the review…</p>}>
         <BrokerReviewPage />
       </Suspense>
     </BrokerReviewShell>
+    </div>
   );
 }

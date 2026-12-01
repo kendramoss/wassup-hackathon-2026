@@ -27,7 +27,7 @@ import { ErrorBox } from "../chrome";
 import { LetterMarkdown, ReviewNotes } from "../letter";
 import { LogoMark } from "../logo";
 import { Term } from "../term";
-import { Button, Chip, Country, Panel, PanelHead, RulingLink, Spinner, cx } from "../ui";
+import { Button, Chip, Country, Fold, Panel, PanelHead, RulingLink, Spinner, cx } from "../ui";
 
 // The page frame: the brand and the page's name, nothing that leads into the
 // owner's app. 390px-safe; the content column is the only scroller.
@@ -43,7 +43,7 @@ export function BrokerReviewShell({ children }: { children: ReactNode }) {
         </span>
         <span className="text-[13px] text-dim">Broker review</span>
       </header>
-      <main id="main" className="column mx-auto w-full max-w-[880px] flex-1 px-4 pb-20 pt-8 sm:px-10">
+      <main id="main" className="mx-auto w-full max-w-[1240px] flex-1 px-4 pb-20 pt-8 sm:px-10">
         {children}
       </main>
     </>
@@ -158,165 +158,181 @@ export function Packet({
   const notes = Array.isArray(p.draft?.notes) ? p.draft!.notes!.filter((n) => typeof n === "string") : [];
   const serverDisclaimer = p.disclaimer?.trim() && p.disclaimer.trim() !== DISCLAIMER ? p.disclaimer.trim() : null;
 
+  // Canvas 16 (1 Dec): the whole letter on the left, one decision card on the
+  // right that stays in view; what the check found folds under the letter.
   return (
-    <div className="flex flex-col gap-8">
-      <div>
-        <p className="eyebrow">Broker review{p.shared_at ? ` · shared on ${dateLabel(p.shared_at)}` : ""}</p>
-        <h1 className="mt-1 break-words text-2xl tracking-[-0.04em]">{p.product_name || p.product?.name || "Product"}</h1>
-        <div className="mt-2 flex flex-wrap items-center gap-2 text-[13px] text-dim">
-          <Chip tone={s.tone}>{s.label}</Chip>
-          <span>Draft ruling request for {r.draft_label || (r.subject === "plan" ? "a planned change" : "the current setup")}</span>
-        </div>
-        <p className="duo mt-2 max-w-[70ch] text-[13px] text-dim">
+    <div className="flex flex-col gap-7">
+      <div className="flex flex-col gap-2.5">
+        <p className="eyebrow">
+          Broker review{p.shared_at ? ` · sent ${dateLabel(p.shared_at)}` : ""}
+          {r.expires_at && !preview ? ` · this link ends ${dateLabel(r.expires_at)}` : ""}
+        </p>
+        <h1 className="text-[34px] font-medium leading-tight tracking-[-0.03em] sm:text-[40px]">Review this ruling request</h1>
+        <p className="read max-w-[760px] text-lg text-body">
           {preview
             ? "This is what your broker sees when you send this draft. In this preview no link exists and nothing you choose is recorded."
-            : "This is the draft as it was when the link was made. Read it, then record your decision at the end of the page."}{" "}
-          <a href="#decision" className="text-ok underline underline-offset-2">
-            Go to the decision
-          </a>
+            : "Read the draft, then approve it or ask for changes. The sender sees your answer."}
         </p>
-      </div>
-
-      <div role="note" className="border-2 border-ink bg-sheet px-4 py-3 text-[15px] font-medium shadow-[4px_4px_0_var(--shadow)]">
-        {DISCLAIMER}
-        {serverDisclaimer && <p className="duo mt-1.5 text-[13px] font-normal text-dim">{serverDisclaimer}</p>}
-      </div>
-
-      <section aria-labelledby="pred-h">
-        <h2 id="pred-h" className="eyebrow">
-          UndeLabs answer
-        </h2>
-        <div className="mt-2 flex flex-wrap items-baseline gap-x-4 gap-y-1">
-          <Country name={p.prediction?.origin_country} size={18} className="text-2xl tracking-[-0.04em]" />
-          {o.value !== undefined && o.value !== null && (
-            <span className="text-[13px] text-dim">
-              <Term explain={o.calibrated ? copy.terms.calibrated.text : copy.terms.stated.text}>{originConfCaption(o)}</Term>
-            </span>
-          )}
+        <div className="flex flex-wrap items-center gap-2 text-[13px] text-dim">
+          <Chip tone={s.tone}>{s.label}</Chip>
+          <span className="break-words">
+            {p.product_name || p.product?.name || "Product"} · draft for {r.draft_label || (r.subject === "plan" ? "a planned change" : "the current setup")}
+          </span>
         </div>
-        {o.value !== undefined && o.value !== null && !o.calibrated && (
-          <p className="duo mt-1 text-[13px] text-dim">This is the model&apos;s stated confidence, not calibrated.</p>
-        )}
-        {p.prediction?.decisive_step && <p className="duo mt-3 max-w-[72ch] text-[15px]">{p.prediction.decisive_step}</p>}
-        {factors.length > 0 && (
-          <>
-            <h3 className="eyebrow mt-4">Key factors</h3>
-            <ul className="duo mt-1.5 list-disc pl-5 text-sm text-body">
-              {factors.map((f, i) => (
-                <li key={i}>{f}</li>
-              ))}
-            </ul>
-          </>
-        )}
-      </section>
+      </div>
 
-      <section aria-labelledby="prod-h">
-        <h2 id="prod-h" className="eyebrow">
-          Product and parts
-        </h2>
-        {parts.length ? (
-          <ul className="mt-2 flex flex-col">
-            {parts.map((c, i) => (
-              <li key={i} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-0.5 border-b border-line py-2 text-sm first:border-t">
-                <span className="min-w-0 break-words">{c.name}</span>
-                {c.made_in ? <Country name={c.made_in} className="text-[13px] text-dim" /> : <span className="text-[13px] text-dim">origin not given</span>}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="duo mt-2 text-sm text-dim">The case was described in words, so there is no parts list.</p>
-        )}
-      </section>
-
-      <section aria-labelledby="plan-h">
-        <h2 id="plan-h" className="eyebrow">
-          What the draft asks about
-        </h2>
-        {p.plan ? (
-          <div className="mt-2 flex flex-col gap-1.5 text-sm">
-            <p className="duo text-[15px]">{p.plan.description || "A planned production change"}</p>
-            {p.plan.predicted_origin && (
-              <p>
-                Predicted origin after the change: <Country name={p.plan.predicted_origin} />
-              </p>
+      <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_360px]">
+        <div className="flex min-w-0 flex-col gap-6">
+          <RulingChanges changes={p.ruling_changes} />
+          <section aria-labelledby="draft-h">
+            <h2 id="draft-h" className="sr-only">
+              The draft letter
+            </h2>
+            {p.draft?.content ? (
+              <article
+                className="letter max-w-[760px] rounded-xl bg-white px-5 py-8 text-[15px] leading-[1.7] text-ink shadow-[0_8px_24px_rgba(19,33,58,0.08),inset_0_0_0_1px_rgba(19,33,58,0.08)] sm:px-14 sm:py-14"
+                style={{ fontFamily: "Georgia, 'Times New Roman', Times, serif" }}
+              >
+                <LetterMarkdown body={p.draft.content} />
+              </article>
+            ) : (
+              <p className="duo text-sm text-dim">The draft has no text.</p>
             )}
-            {(p.plan.supporting_ruling || p.plan.counter_ruling || typeof p.plan.check_confidence === "number") && (
-              <p className="text-[13px] text-dim">
-                {typeof p.plan.check_confidence === "number" && <>Precedent check {conf(p.plan.check_confidence)}. </>}
-                {p.plan.supporting_ruling && (
-                  <>
-                    Supported by <RulingLink id={p.plan.supporting_ruling} />.{" "}
-                  </>
-                )}
-                {p.plan.counter_ruling && (
-                  <>
-                    Counter-ruling <RulingLink id={p.plan.counter_ruling} />.
-                  </>
-                )}
-              </p>
-            )}
-            {p.plan.below_bar && (
-              <p role="note" className="duo border border-dashed border-ask-line bg-ask-wash px-3 py-2 text-[13px] text-ask">
-                △ Below the 0.92 precedent-check bar. Treat the cited support as weaker.
-              </p>
-            )}
-          </div>
-        ) : (
-          <p className="duo mt-2 text-sm">Current setup. The draft asks about the product as it is made today.</p>
-        )}
-      </section>
-
-      <section aria-labelledby="rul-h">
-        <h2 id="rul-h" className="eyebrow">
-          Cited rulings
-        </h2>
-        {rulings.length ? (
-          <ul className="mt-2 flex flex-col">
-            {rulings.map((x) => {
-              const url = safeUrl(x.url);
-              return (
-                <li key={x.id} className="border-b border-line py-2 text-sm first:border-t">
-                  {url ? (
-                    <a href={url} target="_blank" rel="noreferrer noopener" className="font-mono text-ok underline decoration-1 underline-offset-2">
-                      {x.id}
-                    </a>
-                  ) : (
-                    <RulingLink id={x.id} />
+          </section>
+          <div>
+            <Fold title="The check behind this draft" meta={`likely ${p.prediction?.origin_country ?? "country"}, ${rulings.length} past ${rulings.length === 1 ? "decision" : "decisions"}`}>
+              <div className="flex flex-col gap-6">
+                <section aria-labelledby="pred-h">
+                  <h2 id="pred-h" className="eyebrow">
+                    UndeLabs answer
+                  </h2>
+                  <div className="mt-2 flex flex-wrap items-baseline gap-x-4 gap-y-1">
+                    <Country name={p.prediction?.origin_country} size={18} className="text-2xl tracking-[-0.04em]" />
+                    {o.value !== undefined && o.value !== null && (
+                      <span className="text-[13px] text-dim">
+                        <Term explain={o.calibrated ? copy.terms.calibrated.text : copy.terms.stated.text}>{originConfCaption(o)}</Term>
+                      </span>
+                    )}
+                  </div>
+                  {o.value !== undefined && o.value !== null && !o.calibrated && (
+                    <p className="duo mt-1 text-[13px] text-dim">This is the model&apos;s stated confidence, not calibrated.</p>
                   )}
-                  <span className="text-dim">
-                    {x.date ? ` · ${dateLabel(x.date)}` : ""}
-                    {x.subject ? ` · ${shortSubject(x.subject)}` : ""}
-                    {x.origin ? ` · held ${x.origin}` : ""}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        ) : (
-          <p className="duo mt-2 text-sm text-dim">No earlier ruling is cited.</p>
-        )}
-      </section>
+                  {p.prediction?.decisive_step && <p className="duo mt-3 max-w-[72ch] text-[15px]">{p.prediction.decisive_step}</p>}
+                  {factors.length > 0 && (
+                    <>
+                      <h3 className="eyebrow mt-4">Key factors</h3>
+                      <ul className="duo mt-1.5 list-disc pl-5 text-sm text-body">
+                        {factors.map((f, i) => (
+                          <li key={i}>{f}</li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                </section>
 
-      <RulingChanges changes={p.ruling_changes} />
+                <section aria-labelledby="prod-h">
+                  <h2 id="prod-h" className="eyebrow">
+                    Product and parts
+                  </h2>
+                  {parts.length ? (
+                    <ul className="mt-2 flex flex-col">
+                      {parts.map((c, i) => (
+                        <li key={i} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-0.5 border-b border-line py-2 text-sm first:border-t">
+                          <span className="min-w-0 break-words">{c.name}</span>
+                          {c.made_in ? <Country name={c.made_in} className="text-[13px] text-dim" /> : <span className="text-[13px] text-dim">origin not given</span>}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="duo mt-2 text-sm text-dim">The case was described in words, so there is no parts list.</p>
+                  )}
+                </section>
 
-      <section aria-labelledby="draft-h">
-        <h2 id="draft-h" className="eyebrow mb-3">
-          The draft letter
-        </h2>
-        <ReviewNotes notes={notes} />
-        {p.draft?.content ? (
-          <article
-            className="letter mx-auto max-w-[760px] border border-line bg-white px-5 py-8 text-[15px] leading-[1.7] text-ink shadow-[0_1px_2px_rgba(19,33,58,0.08),0_14px_36px_rgba(19,33,58,0.12)] sm:px-14 sm:py-14"
-            style={{ fontFamily: "Georgia, 'Times New Roman', Times, serif" }}
-          >
-            <LetterMarkdown body={p.draft.content} />
-          </article>
-        ) : (
-          <p className="duo text-sm text-dim">The draft has no text.</p>
-        )}
-      </section>
+                <section aria-labelledby="plan-h">
+                  <h2 id="plan-h" className="eyebrow">
+                    What the draft asks about
+                  </h2>
+                  {p.plan ? (
+                    <div className="mt-2 flex flex-col gap-1.5 text-sm">
+                      <p className="duo text-[15px]">{p.plan.description || "A planned production change"}</p>
+                      {p.plan.predicted_origin && (
+                        <p>
+                          Predicted origin after the change: <Country name={p.plan.predicted_origin} />
+                        </p>
+                      )}
+                      {(p.plan.supporting_ruling || p.plan.counter_ruling || typeof p.plan.check_confidence === "number") && (
+                        <p className="text-[13px] text-dim">
+                          {typeof p.plan.check_confidence === "number" && <>Precedent check {conf(p.plan.check_confidence)}. </>}
+                          {p.plan.supporting_ruling && (
+                            <>
+                              Supported by <RulingLink id={p.plan.supporting_ruling} />.{" "}
+                            </>
+                          )}
+                          {p.plan.counter_ruling && (
+                            <>
+                              Counter-ruling <RulingLink id={p.plan.counter_ruling} />.
+                            </>
+                          )}
+                        </p>
+                      )}
+                      {p.plan.below_bar && (
+                        <p role="note" className="duo border border-dashed border-ask-line bg-ask-wash px-3 py-2 text-[13px] text-ask">
+                          △ Below the 0.92 precedent-check bar. Treat the cited support as weaker.
+                        </p>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="duo mt-2 text-sm">Current setup. The draft asks about the product as it is made today.</p>
+                  )}
+                </section>
 
-      <Decide p={p} token={token} onPacket={onPacket} onGone={onGone} preview={preview} />
+                <section aria-labelledby="rul-h">
+                  <h2 id="rul-h" className="eyebrow">
+                    Cited rulings
+                  </h2>
+                  {rulings.length ? (
+                    <ul className="mt-2 flex flex-col">
+                      {rulings.map((x) => {
+                        const url = safeUrl(x.url);
+                        return (
+                          <li key={x.id} className="border-b border-line py-2 text-sm first:border-t">
+                            {url ? (
+                              <a href={url} target="_blank" rel="noreferrer noopener" className="font-mono text-ok underline decoration-1 underline-offset-2">
+                                {x.id}
+                              </a>
+                            ) : (
+                              <RulingLink id={x.id} />
+                            )}
+                            <span className="text-dim">
+                              {x.date ? ` · ${dateLabel(x.date)}` : ""}
+                              {x.subject ? ` · ${shortSubject(x.subject)}` : ""}
+                              {x.origin ? ` · held ${x.origin}` : ""}
+                            </span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : (
+                    <p className="duo mt-2 text-sm text-dim">No earlier ruling is cited.</p>
+                  )}
+                </section>
+              </div>
+            </Fold>
+            {notes.length ? (
+              <Fold title="Notes for the reviewer" meta={`${notes.length}`}>
+                <ReviewNotes notes={notes} />
+              </Fold>
+            ) : null}
+          </div>
+        </div>
+        <aside aria-label="Your decision" className="flex flex-col gap-4 lg:sticky lg:top-6">
+          <div role="note" className="biz-card px-5 py-4 text-sm font-medium">
+            {DISCLAIMER}
+            {serverDisclaimer && <p className="duo mt-1.5 text-[13px] font-normal text-dim">{serverDisclaimer}</p>}
+          </div>
+          <Decide p={p} token={token} onPacket={onPacket} onGone={onGone} preview={preview} />
+        </aside>
+      </div>
     </div>
   );
 }
