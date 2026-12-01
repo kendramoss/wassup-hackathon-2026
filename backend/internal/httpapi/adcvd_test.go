@@ -571,7 +571,7 @@ func TestADCVDCaseAnswerSurvivesARestart(t *testing.T) {
 // A stored answer is shown even while the case's own check waits behind
 // another case's.
 func TestADCVDQueuedCaseShowsStoredAnswers(t *testing.T) {
-	t.Skip("cache-only reads use the tenant-scoped memo alone; a persisted scoped memo is #1131")
+	t.Skip("the case harness has no privacy runtime; the scoped store is tested in TestPrivacyQueuedCaseShowsStoredAnswersAfterARestart (#1131)")
 	shortCaseScope(t, time.Second, time.Hour)
 	st := blob.Dir{Dir: t.TempDir()}
 	var calls atomic.Int64

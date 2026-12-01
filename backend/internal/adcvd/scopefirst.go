@@ -86,6 +86,9 @@ type ScopeFirst struct {
 	modelID string
 	prompts scopeFirstPrompts
 	store   blob.Store
+	// storeScoped marks a store that already namespaces its keys by the
+	// operation bound to ctx (tenant, case, source version, policy).
+	storeScoped bool
 
 	mu      sync.Mutex
 	screens map[string][]bool
@@ -175,7 +178,13 @@ func NewScopeFirst(m llm.Model, modelID string) (*ScopeFirst, error) {
 // is a miss: the model is asked and the answer still kept in memory. Call it
 // before the check is used. The store is process-wide, so it is not used
 // once a scope-aware memo is installed (WithMemo).
-func (s *ScopeFirst) SetStore(st blob.Store) { s.store = st }
+func (s *ScopeFirst) SetStore(st blob.Store) { s.store, s.storeScoped = st, false }
+
+// SetScopedStore is SetStore for a store that is scoped by the operation
+// bound to ctx. It is used under a scope-aware memo too, and answers a
+// cache-only check after a memo miss. A store error (no operation, wrong
+// purpose) is a miss.
+func (s *ScopeFirst) SetScopedStore(st blob.Store) { s.store, s.storeScoped = st, true }
 
 // scopeFirstStoreVersion changes when the stored form of an answer changes.
 const scopeFirstStoreVersion = "1"
@@ -193,8 +202,14 @@ func (s *ScopeFirst) readKey(key string) string {
 	return s.storeKey("read", ScopeReaderPromptVersion, key)
 }
 
+// usable reports whether the store may be used: a scoped store always, an
+// unscoped one only without a scope-aware memo.
+func (s *ScopeFirst) usable() bool {
+	return s.store != nil && (s.storeScoped || s.memo == nil)
+}
+
 func (s *ScopeFirst) load(ctx context.Context, key string, v any) bool {
-	if s.store == nil || s.memo != nil {
+	if !s.usable() {
 		return false
 	}
 	b, ok, err := s.store.Get(ctx, key)
@@ -202,7 +217,7 @@ func (s *ScopeFirst) load(ctx context.Context, key string, v any) bool {
 }
 
 func (s *ScopeFirst) save(ctx context.Context, key string, v any) {
-	if s.store == nil || s.memo != nil {
+	if !s.usable() {
 		return
 	}
 	if b, err := json.Marshal(v); err == nil {
@@ -398,22 +413,32 @@ type callBudget struct {
 
 var errNotCached = errors.New("adcvd: not in the scope-aware memo")
 
-// cachedScreen is Screen from the scope-aware memo only: never the model and
-// never the process-wide maps.
+// cachedScreen is Screen from the scope-aware memo, then a scoped store: never
+// the model and never the process-wide maps or an unscoped store.
 func (s *ScopeFirst) cachedScreen(ctx context.Context, desc string, pool []PoolEntry) ([]bool, error) {
 	if s.memo != nil {
 		if v, ok := s.getScreen(ctx, screenKey(desc, pool)); ok {
 			return v, nil
 		}
+		if s.storeScoped {
+			if v, ok := s.screened(ctx, desc, pool); ok {
+				return v, nil
+			}
+		}
 	}
 	return nil, errNotCached
 }
 
-// cachedRead is Read from the scope-aware memo only.
+// cachedRead is Read from the scope-aware memo, then a scoped store.
 func (s *ScopeFirst) cachedRead(ctx context.Context, desc string, c Candidate) (Reading, error) {
 	if s.memo != nil {
 		if v, ok := s.getRead(ctx, PairKey(Order{Product: c.Product, Country: c.Country, ScopeText: c.Scope}, desc)); ok {
 			return v, nil
+		}
+		if s.storeScoped {
+			if v, ok := s.read(ctx, desc, c); ok {
+				return v, nil
+			}
 		}
 	}
 	return Reading{}, errNotCached
