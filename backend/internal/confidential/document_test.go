@@ -431,21 +431,30 @@ func TestDocRowsAPartyNameExtendingIntoACountryColumnIsNotKeptAsACountry(t *test
 	}
 }
 
-// A wide cell between two columns that are not party columns is released to
-// neither of them as a typed value: the ordinary detector reads it as free
-// text, so a country, quantity or process list is never kept from it, and the
-// page is reported.
-func TestDocRowsAWideCellBetweenNonPartyColumnsIsNeverKeptAsATypedValue(t *testing.T) {
+// A wide cell is always tokenized whole, also between columns that are not
+// party columns: the detector can miss an invented name, so neither the name
+// nor the process or country words of the cell are kept, and the cell is
+// reported. Ordinary rows keep their typed cells.
+func TestDocRowsAWideCellBetweenNonPartyColumnsIsTokenizedWhole(t *testing.T) {
 	out, reasons := docProject(t, []confidential.DocRow{
 		row(1, "Part", "Process", "Country"),
-		spanRow(2, []int{0, 1, 0}, "Hub", "Casting Norway", ""),
-		spanRow(3, []int{0, 0, 0}, "Cap", "Casting", "Norway"),
+		spanRow(2, []int{0, 1, 0}, "Hub", "Coating by Bellweather Ostrander Norway", ""),
+		spanRow(3, []int{0, 1, 0}, "Hub", "Casting Norway", ""),
+		spanRow(4, []int{0, 0, 0}, "Cap", "Casting", "Norway"),
 	})
-	if out[1].Cells[2] != "" || out[1].Cells[1] != "Casting Norway" {
-		t.Fatalf("wide cell: %v", out[1].Cells)
+	for _, i := range []int{1, 2} {
+		got := strings.Join(out[i].Cells, "|")
+		for _, w := range []string{"Bellweather", "Ostrander", "Coating", "Casting", "Norway"} {
+			if strings.Contains(got, w) {
+				t.Fatalf("%q survived in a wide cell: %v", w, out[i].Cells)
+			}
+		}
+		if !strings.HasPrefix(out[i].Cells[1], "[COMPANY_") || out[i].Cells[2] != "" || out[i].Cells[0] != "Hub" {
+			t.Fatalf("wide cell: %v", out[i].Cells)
+		}
 	}
-	if out[2].Cells[1] != "Casting" || out[2].Cells[2] != "Norway" {
-		t.Fatalf("ordinary row must keep typed cells: %v", out[2].Cells)
+	if out[3].Cells[1] != "Casting" || out[3].Cells[2] != "Norway" {
+		t.Fatalf("ordinary row must keep typed cells: %v", out[3].Cells)
 	}
 	found := false
 	for _, r := range reasons {
@@ -453,14 +462,6 @@ func TestDocRowsAWideCellBetweenNonPartyColumnsIsNeverKeptAsATypedValue(t *testi
 	}
 	if !found {
 		t.Fatalf("a wide cell must be reported: %v", reasons)
-	}
-
-	out, _ = docProject(t, []confidential.DocRow{
-		row(1, "Part", "Process", "Country"),
-		spanRow(2, []int{0, 1, 0}, "Hub", "Coating by Cordelia Featherstone", ""),
-	})
-	if strings.Contains(strings.Join(out[1].Cells, "|"), "Featherstone") {
-		t.Fatalf("a person in a wide cell survived: %v", out[1].Cells)
 	}
 }
 

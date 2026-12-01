@@ -616,11 +616,10 @@ func (p *Projector) docRow(r DocRow, roles *[]colRole, cols []int, merges []merg
 
 // wideCell validates one data cell whose printed run crosses a column
 // boundary and reaches columns i..i+span. The run cannot be told apart by
-// column, so it takes the most protective role of the columns it reaches: when
-// any of them is a party column the whole run is one party value and is
-// tokenized, whatever else it holds. With no party column among them it is free
-// text for the ordinary detector; no typed role (country, process, quantity)
-// ever keeps it.
+// column and the detector cannot be trusted with an invented name inside it,
+// so the whole run is always tokenized as one value, whichever columns it
+// reaches. The class is that of a party column it reaches (a company one in
+// preference), and a company otherwise; no typed role ever keeps any of it.
 func (p *Projector) wideCell(c string, roles []colRole, i, span int) (string, bool, error) {
 	v := strings.TrimSpace(c)
 	if blankCell(c) || v == "[unclear]" {
@@ -629,6 +628,11 @@ func (p *Projector) wideCell(c string, roles []colRole, i, span int) (string, bo
 	if hasToken(v) {
 		return c, true, nil
 	}
+	val := strings.Trim(v, `"'`)
+	if !hasLetter(val) {
+		return c, true, nil
+	}
+	class := ClassCompany
 	var party *colRole
 	for j := i; j <= i+span && j < len(roles); j++ {
 		if roles[j].kind != colParty {
@@ -638,16 +642,8 @@ func (p *Projector) wideCell(c string, roles []colRole, i, span int) (string, bo
 			party = &roles[j]
 		}
 	}
-	if party == nil {
-		return c, true, nil
-	}
-	val := strings.Trim(v, `"'`)
-	if !hasLetter(val) {
-		return c, true, nil
-	}
-	class := party.class
-	if class != ClassCompany && digitCount(val) != 0 {
-		class = ClassCompany
+	if party != nil && (party.class == ClassCompany || digitCount(val) == 0) {
+		class = party.class
 	}
 	t, err := p.Token(class, val)
 	return t, false, err
