@@ -105,23 +105,19 @@ func (a *api) privacyGroups() []string {
 	return out
 }
 
+// statelessHelpers are the routes that save nothing (#1137). Their unsaved
+// request is sealed and guarded like any other, but needs no verified user or
+// case-creation right: those gated case writes, and these never wrote a case.
+var statelessHelpers = map[string]bool{
+	"POST /v1/products/import": true, "POST /v1/products/extract": true, "POST /v1/products/extract-media": true,
+	"POST /v1/products/money-prefill": true, "POST /v1/products/hts-suggest": true, "POST /v1/products/parts-hts-suggest": true,
+	"POST /v1/products/cost-estimate": true, "POST /v1/products/family-check": true, "POST /v1/adcvd/check": true,
+}
+
 // privacyWorkflow runs after identity and admission middleware, regardless of
 // metering. Body projection happens before any workflow or response-cache read.
 func (a *api) privacyWorkflow(h http.HandlerFunc) http.HandlerFunc {
-	return a.privacyWorkflowFor(h, false)
-}
-
-type statelessHelperKey struct{}
-
-// privacyWorkflowFor is privacyWorkflow; stateless marks a helper that saves
-// nothing (#1137). Its unsaved request is sealed and guarded like any other,
-// but needs no verified user or case-creation right: those gated case writes,
-// and the helper never wrote a case.
-func (a *api) privacyWorkflowFor(h http.HandlerFunc, stateless bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if stateless {
-			r = r.WithContext(context.WithValue(r.Context(), statelessHelperKey{}, true))
-		}
 		if a.d.Privacy == nil {
 			h(w, r)
 			return
@@ -416,8 +412,7 @@ func (a *api) privacyAccess(r *http.Request, initial principal) func(context.Con
 			}
 			h = current
 		}
-		stateless, _ := r.Context().Value(statelessHelperKey{}).(bool)
-		stateless = stateless && h.Pending
+		stateless := h.Pending && statelessHelpers[r.Pattern]
 		if a.d.StrictAuth && !p.Verified() && !h.Pinned && !stateless {
 			return confidential.ErrDenied
 		}
