@@ -80,3 +80,6 @@ a.cs-card:hover, .cs-card:has(> .cs-cover:hover) { box-shadow: 0 12px 28px rgba(
 
 /* A card's skeleton does not fade: only the finished card does (1 Dec). */
 .cs-grid > .cs-card.cs-skel { animation: none; }
+/* The wide card's skeleton keeps its two columns but not the blue ring: the
+   ring only comes with the finished card (1 Dec). */
+.cs-feature.cs-skel { box-shadow: 0 8px 24px rgba(19, 33, 58, 0.05), inset 0 0 0 1px var(--hair); }
