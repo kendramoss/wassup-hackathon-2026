@@ -35,6 +35,12 @@
     "correct": 37,
     "cases": 44,
     "source": "D920"
+   },
+   {
+    "id": "2026-12",
+    "kind": "monthly",
+    "correct": 22,
+    "cases": 25
    }
   ]
  }

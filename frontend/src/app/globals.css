@@ -386,10 +386,11 @@ html::-webkit-scrollbar { display: none; }
 
 /* Direction-aware slide-in for tab panels and pages (components/op/motion.ts,
    1 Dec, canvas "Tab switching" C): forward comes in from the right, back
-   from the left, anything else rises in place. */
-@keyframes slide-in-fwd { from { opacity: 0; transform: translateX(32px); } }
-@keyframes slide-in-back { from { opacity: 0; transform: translateX(-32px); } }
-@keyframes slide-in-none { from { opacity: 0; transform: translateY(8px); } }
+   from the left, anything else rises in place. It starts half visible, not
+   blank, so a switch never blinks the panel out (1 Dec). */
+@keyframes slide-in-fwd { from { opacity: 0.5; transform: translateX(32px); } }
+@keyframes slide-in-back { from { opacity: 0.5; transform: translateX(-32px); } }
+@keyframes slide-in-none { from { opacity: 0.5; transform: translateY(8px); } }
 .slide-in-fwd { animation: slide-in-fwd 320ms cubic-bezier(.22, 1, .36, 1); }
 .slide-in-back { animation: slide-in-back 320ms cubic-bezier(.22, 1, .36, 1); }
 .slide-in-none { animation: slide-in-none 260ms cubic-bezier(.22, 1, .36, 1); }

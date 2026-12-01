@@ -4,7 +4,7 @@ import { watchView } from "@/lib/watch-state";
 import { badgeText } from "@/lib/ruling-alerts";
 import { FOLLOW_UP_HOURS, followUpRows, reviewRowReading } from "@/lib/cases-follow-up";
 import Link from "next/link";
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { api, type CaseResponse, type CaseSummary, type DemoList } from "@/lib/api/client";
 import { VIEWER_REASON, caseReadOnly, isSigninRequired } from "@/lib/roles";
 import { copy } from "@/lib/copy";
@@ -75,6 +75,21 @@ export function CasesHome() {
       : [];
   const total = pinned.length + unseeded.length;
 
+  // Cards appear one after another in reading order (1 Dec): the wide "full
+  // story" card first, then left to right, top to bottom. A card waits for
+  // every card before it, so a fast card never jumps ahead of a slow one.
+  const [ready, setReady] = useState<Record<string, true>>({});
+  const markReady = useCallback((id: string) => setReady((r) => (r[id] ? r : { ...r, [id]: true })), []);
+  let readyRun = 0;
+  while (readyRun < pinned.length && ready[pinned[readyRun].id]) readyRun++;
+  const canShow = readyRun === pinned.length ? total : readyRun;
+  const [shown, setShown] = useState(0);
+  useEffect(() => {
+    if (shown >= canShow) return;
+    const t = setTimeout(() => setShown((n) => n + 1), shown === 0 ? 0 : 180);
+    return () => clearTimeout(t);
+  }, [shown, canShow]);
+
   return (
     <div className="cases">
       <Main>
@@ -103,7 +118,7 @@ export function CasesHome() {
             <p className="cs-fine">{copy.cases.examplesNote(total)}</p>
             <div className="cs-grid">
               {pinned.map((c, i) => (
-                <DemoCard key={c.id} c={c} demo={demoOf(c)} story={i === 0} />
+                <DemoCard key={c.id} c={c} demo={demoOf(c)} story={i === 0} show={i < shown} onReady={markReady} />
               ))}
             </div>
             {/* Examples with no pinned case yet (a newer product family, judge
@@ -121,9 +136,9 @@ export function CasesHome() {
                   <Disagreement />
                 </details>
                 <div className="cs-grid">
-                  {unseeded.map((d) => (
-                    <LoadDemoCard key={d.id} d={d} />
-                  ))}
+                  {unseeded.map((d, j) =>
+                    pinned.length + j < shown ? <LoadDemoCard key={d.id} d={d} /> : <CardSkeleton key={d.id} />,
+                  )}
                 </div>
               </div>
             )}
@@ -294,7 +309,14 @@ const heldOf = (s?: string | null) => {
   return h ? { country: cut < 0 ? h : h.slice(0, cut), ruling: cut < 0 ? undefined : h.slice(cut + 2).replace(/\)$/, "") } : undefined;
 };
 
-export function DemoCard({ c, demo, story = false }: { c: CaseSummary; demo?: NonNullable<DemoList["demos"]>[number]; story?: boolean }) {
+export function DemoCard({ c, demo, story = false, show = true, onReady }: {
+  c: CaseSummary;
+  demo?: NonNullable<DemoList["demos"]>[number];
+  story?: boolean;
+  /** False while an earlier card is still to appear: stay a skeleton. */
+  show?: boolean;
+  onReady?: (id: string) => void;
+}) {
   const [full, setFull] = useState<CaseResponse | null>(null);
   // Done when the case answered or failed: the card waits for it (1 Dec).
   const [fullDone, setFullDone] = useState(false);
@@ -327,7 +349,10 @@ export function DemoCard({ c, demo, story = false }: { c: CaseSummary; demo?: No
     };
   }, [demo?.id, demo?.has_plan]);
   const ready = fullDone && (changeDone || !demo?.id || !demo.has_plan);
-  if (!ready) return <CardSkeleton wide={story} />;
+  useEffect(() => {
+    if (ready) onReady?.(c.id);
+  }, [ready, onReady, c.id]);
+  if (!ready || !show) return <CardSkeleton wide={story} />;
   return <DemoCardBody c={c} demo={demo} story={story} full={full} change={change} />;
 }
 

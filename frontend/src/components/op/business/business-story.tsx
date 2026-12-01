@@ -185,17 +185,8 @@ export function BusinessStory() {
     <div className="biz">
       <BusinessBar />
 
-      {/* No side panel: the chapter numbers on the left are the only chapter list. */}
+      {/* No side panel and no chapter numbers: the dots on the right show the chapter. */}
       <div className="biz-shell side-closed">
-        <nav aria-label="Chapters" className="biz-rail">
-          {chapters.map((t, i) => (
-            <a key={t} href={`#ch${i + 1}`} aria-current={active === i ? "step" : undefined}>
-              <span className="mono">0{i + 1}</span>
-              <span className="biz-rail-tip">{t}</span>
-            </a>
-          ))}
-        </nav>
-
         <main ref={story} className="biz-story" id="main">
           <Chapter i={0}>
             <Text n={1} title="This product pays China’s import tax" sub="It is put together in Thailand. But its main parts come from China, so it counts as made in China">
@@ -250,7 +241,7 @@ export function BusinessStory() {
                 <dt>Right when UndeLabs is sure</dt>
                 <dd className="mono">96%</dd>
               </dl>
-              <Actions next="Next: for brokers" secondary={<Link href="/technical/accuracy" className="biz-link">See the full test</Link>} />
+              <Actions next="Next: for brokers" />
             </Text>
             <Decisions />
           </Chapter>

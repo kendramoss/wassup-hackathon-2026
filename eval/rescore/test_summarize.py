@@ -47,6 +47,42 @@ class Summarize(unittest.TestCase):
         self.assertEqual(jp["note"], "no new Japan Customs rulings; nothing scored")
         self.assertNotIn("new_rulings", jp)
 
+    def _metrics(self, repo, name, k=7, n=25):
+        with open(os.path.join(repo, "eval/jp", name), "w") as f:
+            json.dump({"criterion_match": {"k": k, "n": n}}, f)
+
+    def test_japan_scored_with_jp_tag(self):
+        repo = self._repo([], [])
+        os.makedirs(os.path.join(repo, "eval/jp"))
+        self._metrics(repo, "jp-fresh_1201-m-p-litellm-rescore-2026-12-jp-metrics.json")
+        jp = s.build(repo, "2026-12")["japan"]
+        self.assertEqual((jp["correct"], jp["cases"]), (7, 25))
+        self.assertTrue(jp["metrics"].endswith("rescore-2026-12-jp-metrics.json"))
+
+    def test_japan_scored_with_legacy_tag(self):
+        repo = self._repo([], [])
+        os.makedirs(os.path.join(repo, "eval/jp"))
+        self._metrics(repo, "jp-fresh_1201-m-p-litellm-rescore-2026-12-metrics.json", 3, 4)
+        self.assertEqual(s.build(repo, "2026-12")["japan"]["cases"], 4)
+
+    def test_japan_ambiguous_metrics_rejected(self):
+        repo = self._repo([], [])
+        os.makedirs(os.path.join(repo, "eval/jp"))
+        self._metrics(repo, "jp-fresh_1201-m-p-litellm-rescore-2026-12-jp-metrics.json")
+        self._metrics(repo, "jp-fresh_1201_notwin-m-p-litellm-rescore-2026-12-jp-metrics.json")
+        with self.assertRaises(SystemExit):
+            s.build(repo, "2026-12")
+        self._metrics(repo, "jp-fresh_1201-m-p-litellm-rescore-2026-12-metrics.json")
+        os.remove(os.path.join(repo, "eval/jp/jp-fresh_1201_notwin-m-p-litellm-rescore-2026-12-jp-metrics.json"))
+        with self.assertRaises(SystemExit):
+            s.build(repo, "2026-12")
+
+    def test_japan_other_month_tag_ignored(self):
+        repo = self._repo([], [])
+        os.makedirs(os.path.join(repo, "eval/jp"))
+        self._metrics(repo, "jp-fresh_1201-m-p-litellm-rescore-2027-01-jp-metrics.json")
+        self.assertEqual(s.build(repo, "2026-12")["japan"]["cases"], 0)
+
     def test_scored_month(self):
         run = {"split": "monthly", "run": "monthly-gemini-4-argon-prec-engine-v1-litellm-router-rescore-2026-12", "correct": 9, "cases": 10}
         other = {"split": "monthly", "run": "x-rescore-2026-11", "correct": 1, "cases": 1}

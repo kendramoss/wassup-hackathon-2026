@@ -22,12 +22,14 @@
   "latency_p95_ms": 109015
  },
  "japan": {
-  "correct": 0,
-  "cases": 0,
-  "accuracy": null,
-  "ci95": null,
-  "new_rulings": 25,
-  "note": "25 new Japan Customs rulings found by the refresh; not translated, labelled or scored"
+  "correct": 22,
+  "cases": 25,
+  "accuracy": 0.88,
+  "ci95": [
+   0.7004,
+   0.9583
+  ],
+  "metrics": "eval/jp/jp-fresh_1201-gemini-4-argon-jp-engine-v1-litellm-rescore-2026-12-jp-metrics.json"
  },
  "earlier": {
   "cbp_final": {

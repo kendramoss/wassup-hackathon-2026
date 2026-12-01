@@ -25,6 +25,8 @@
 .cs-btn.sm { min-height: 36px; padding: 0 16px; font-size: 14px; }
 
 .cs-sec { margin-top: 40px; display: flex; flex-direction: column; gap: 16px; }
+/* The examples note reads as part of the intro, so it sits close under it (1 Dec). */
+.cs-head + .cs-sec { margin-top: 12px; }
 .cs-sec-h { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .cs-sec-h h2 { margin: 0; font-size: 24px; font-weight: 500; letter-spacing: -0.02em; }
 .cs-sec-h h3 { margin: 0; font-size: 18px; font-weight: 500; letter-spacing: -0.01em; }
@@ -47,7 +49,8 @@ a.cs-card:hover, .cs-card:has(> .cs-cover:hover) { box-shadow: 0 12px 28px rgba(
 
 .cs-chip { align-self: flex-start; display: inline-flex; align-items: center; min-height: 26px; padding: 0 10px; border-radius: 999px; font-size: 13px; font-weight: 500; white-space: nowrap; }
 .cs-chip.ok { background: var(--ok-wash); color: var(--ok); }
-.cs-chip.warn { background: #fdf1dc; color: #8a5a00; }
+/* Red, not yellow, on the example cards (user, 1 Dec). */
+.cs-chip.warn { background: var(--fail-wash); color: var(--fail); }
 .cs-chip.grey { background: var(--wash); color: var(--body); }
 
 
@@ -64,10 +67,10 @@ a.cs-card:hover, .cs-card:has(> .cs-cover:hover) { box-shadow: 0 12px 28px rgba(
   .cases *, .cases *::after { transition: none !important; }
 }
 
-/* Examples load a few at a time, so each card fades up as it arrives instead
-   of popping in (1 Dec). */
-@keyframes cs-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-.cs-grid > .cs-card { animation: cs-in 420ms var(--ease) both; }
+/* Each card eases in and up as its turn comes (cases-home.tsx shows them in
+   reading order, about 180 ms apart) instead of popping in (1 Dec). */
+@keyframes cs-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+.cs-grid > .cs-card { animation: cs-in 900ms cubic-bezier(.45, 0, .55, 1) both; }
 @media (prefers-reduced-motion: reduce) { .cs-grid > .cs-card { animation: none; } }
 
 /* The full story (canvas 01): two columns wide, a blue ring, the two
@@ -80,3 +83,6 @@ a.cs-card:hover, .cs-card:has(> .cs-cover:hover) { box-shadow: 0 12px 28px rgba(
 
 /* A card's skeleton does not fade: only the finished card does (1 Dec). */
 .cs-grid > .cs-card.cs-skel { animation: none; }
+/* The wide card's skeleton keeps its two columns but not the blue ring: the
+   ring only comes with the finished card (1 Dec). */
+.cs-feature.cs-skel { box-shadow: 0 8px 24px rgba(19, 33, 58, 0.05), inset 0 0 0 1px var(--hair); }
