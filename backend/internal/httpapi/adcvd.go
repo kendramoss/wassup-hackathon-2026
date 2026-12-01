@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/adcvd"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/blob"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential/enforce"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/domain"
@@ -140,7 +141,7 @@ func (a *api) adcvdCaseScopeFirst(c store.Case, contexts ...context.Context) *ad
 		return nil
 	}
 	if ctx := privacyContext(contexts); privacyStateOf(ctx) != nil {
-		return a.adcvdPrivacyScopeFirst(ctx, in)
+		return a.adcvdPrivacyScopeFirst(blob.WithOwner(ctx, c.ID), in) // stored answers are linked to the case (#875)
 	}
 	res := caseScopeCacheOf(a.d.ADCVDScopeFirst).get(a.d.ADCVD, a.d.ADCVDScopeFirst, in)
 	return &res

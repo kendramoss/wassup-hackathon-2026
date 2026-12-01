@@ -100,6 +100,16 @@ func newPrivacyReadEnv(t *testing.T) *privacyReadEnv { return newPrivacyReadEnvI
 // through the runtime's scoped blobs, as the server does.
 func newPrivacyReadEnvIn(t *testing.T, dir string) *privacyReadEnv {
 	t.Helper()
+	if dir == "" {
+		return newPrivacyReadEnvWith(t, nil)
+	}
+	return newPrivacyReadEnvWith(t, func(*enforce.Runtime) blob.Store { return blob.Dir{Dir: dir} })
+}
+
+// newPrivacyReadEnvWith keeps the readings in the store inner makes, wrapped
+// in the runtime's scoped blobs; nil keeps them in memory only.
+func newPrivacyReadEnvWith(t *testing.T, inner func(*enforce.Runtime) blob.Store) *privacyReadEnv {
+	t.Helper()
 	e := &privacyReadEnv{
 		cs:       store.NewMemory(),
 		model:    &barrierModel{entered: make(chan struct{}, 64), gate: make(chan struct{})},
@@ -113,8 +123,8 @@ func newPrivacyReadEnvIn(t *testing.T, dir string) *privacyReadEnv {
 	}
 	e.memo = d.Privacy.NewMemo("scope-reader", 64, time.Hour)
 	sf.WithMemo(e.memo.For(enforce.AudienceModel))
-	if dir != "" {
-		sf.SetScopedStore(d.Privacy.ScopedBlobs(blob.Dir{Dir: dir}, "adcvd"))
+	if inner != nil {
+		sf.SetScopedStore(d.Privacy.ScopedBlobs(inner(d.Privacy), "adcvd"))
 	}
 	d.ADCVD = adcvd.NewTable("test-v1", "2026-11-27", []adcvd.Order{
 		{Case: "A-570-900", Type: "AD", Country: "China", Product: "Diamond Sawblades and Parts Thereof", Status: "active", HTS: []string{"8202.39.00.00"}, ScopeText: sawScope},
@@ -710,4 +720,38 @@ func TestPrivacyQueuedCaseShowsStoredAnswersAfterARestart(t *testing.T) {
 	}
 	release()
 	e2.await(t, e2.finished, "case B's check to end")
+}
+
+// The check links what it stores to the case, so deleting the case through the
+// purger removes the sealed blobs from the store itself.
+func TestPrivacyScopedStoreEntriesArePurgedWithTheCase(t *testing.T) {
+	withCaseTimes(t, 20*time.Millisecond, 120*time.Second)
+	raw := &memBlob{m: map[string][]byte{}}
+	refs := blob.NewMemoryRefs()
+	tracked := blob.Track(raw, blob.StoreEngine, refs)
+	e := newPrivacyReadEnvWith(t, func(*enforce.Runtime) blob.Store { return tracked })
+	c := e.newCase(t, "case_0123456789ab", "o1")
+	e.model.hold()()
+	adcvdCaseWait = 20 * time.Second
+	if st, _ := partOf(t, e.read(t, c, false)); st != adcvd.StatusPossible {
+		t.Fatalf("read = %s", st)
+	}
+	e.await(t, e.finished, "the check to end")
+	raw.mu.Lock()
+	n := len(raw.m)
+	raw.mu.Unlock()
+	if n == 0 {
+		t.Fatal("nothing was stored")
+	}
+
+	p := blob.Purger{Refs: refs, Stores: map[string]blob.Store{blob.StoreEngine: tracked}}
+	rep, err := p.PurgeCase(context.Background(), c.ID, nil)
+	if err != nil || rep.Deleted != n {
+		t.Fatalf("purge = %+v %v, want %d deleted", rep, err, n)
+	}
+	raw.mu.Lock()
+	defer raw.mu.Unlock()
+	if len(raw.m) != 0 {
+		t.Fatalf("%d blobs left in the store after the case was purged", len(raw.m))
+	}
 }

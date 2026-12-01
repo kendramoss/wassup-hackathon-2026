@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/blob"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/llm"
@@ -398,5 +399,37 @@ func TestScopeFirstScopedStoreErrorIsAMiss(t *testing.T) {
 	}
 	if r := tb.CheckScopeFirst(in, sf).Parts[0]; r.Status != StatusPossible {
 		t.Fatalf("check with a failing store = %s", r.Status)
+	}
+}
+
+// A stored answer past the store TTL misses and the model is asked; within it
+// the answer hits.
+func TestScopeFirstStoredAnswerExpires(t *testing.T) {
+	tb := refineTable()
+	in := Input{Parts: []Part{wheelPart()}}
+	st := blob.Dir{Dir: t.TempDir()}
+	now := time.Unix(1_800_000_000, 0)
+	build := func(m llm.Model, at time.Time) *ScopeFirst {
+		sf, _ := NewScopeFirst(m, "gemini-4-argon")
+		sf.SetScopedStore(st)
+		sf.SetStoreTTL(time.Hour)
+		sf.now = func() time.Time { return at }
+		sf.WithMemo(&mapMemo{m: map[string]any{}})
+		return sf
+	}
+	tb.CheckScopeFirst(in, build(newScripted(`{"possible":[1]}`, readIn, nil, nil), now))
+
+	m := newScripted(`{"possible":[1]}`, readIn, nil, nil)
+	if r := tb.CheckScopeFirstCachedCtx(context.Background(), in, build(m, now.Add(30*time.Minute))).Parts[0]; r.Status != StatusPossible || len(m.Calls()) != 0 {
+		t.Fatalf("within the TTL: %s after %d calls", r.Status, len(m.Calls()))
+	}
+
+	m = newScripted(`{"possible":[1]}`, readIn, nil, nil)
+	late := build(m, now.Add(2*time.Hour))
+	if r := tb.CheckScopeFirstCachedCtx(context.Background(), in, late).Parts[0]; r.Status != StatusNotChecked {
+		t.Fatalf("past the TTL a cache-only check = %s", r.Status)
+	}
+	if r := tb.CheckScopeFirst(in, late).Parts[0]; r.Status != StatusPossible || len(m.Calls()) == 0 {
+		t.Fatalf("past the TTL the model was not asked: %s, %d calls", r.Status, len(m.Calls()))
 	}
 }
