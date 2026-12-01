@@ -26,6 +26,27 @@ class Summarize(unittest.TestCase):
         self.assertIsNone(out["cbp"]["accuracy"])
         self.assertEqual(out["japan"]["cases"], 0)
 
+    def _jp_report(self, repo, new, date="2026-12-01"):
+        d = os.path.join(repo, "eval/refresh", date)
+        os.makedirs(d)
+        json.dump({"date": date, "new": new}, open(os.path.join(d, "jp_report.json"), "w"))
+
+    def test_japan_new_rulings_not_scored(self):
+        repo = self._repo([], [])
+        self._jp_report(repo, 25)
+        jp = s.build(repo, "2026-12")["japan"]
+        self.assertEqual(jp["cases"], 0)
+        self.assertIsNone(jp["accuracy"])
+        self.assertEqual(jp["new_rulings"], 25)
+        self.assertEqual(jp["note"], "25 new Japan Customs rulings found by the refresh; not translated, labelled or scored")
+
+    def test_japan_no_new_rulings_keeps_note(self):
+        repo = self._repo([], [])
+        self._jp_report(repo, 0)
+        jp = s.build(repo, "2026-12")["japan"]
+        self.assertEqual(jp["note"], "no new Japan Customs rulings; nothing scored")
+        self.assertNotIn("new_rulings", jp)
+
     def test_scored_month(self):
         run = {"split": "monthly", "run": "monthly-gemini-4-argon-prec-engine-v1-litellm-router-rescore-2026-12", "correct": 9, "cases": 10}
         other = {"split": "monthly", "run": "x-rescore-2026-11", "correct": 1, "cases": 1}

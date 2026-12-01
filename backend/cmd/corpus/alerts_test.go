@@ -27,7 +27,7 @@ func TestCommittedAlertCount(t *testing.T) {
 	if err := json.Unmarshal(b, &d); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]int{"rows_with_rulings": 19159, "final_after_case": 3, "final_before_case": 7, "read_only_final": 99, "rows_undated": 388}
+	want := map[string]int{"rows_with_rulings": 19172, "final_after_case": 3, "final_before_case": 7, "read_only_final": 99, "rows_undated": 388}
 	for k, v := range want {
 		if d.Rows[k] != v {
 			t.Errorf("rows %s = %d, docs/NUMBERS.md says %d", k, d.Rows[k], v)
