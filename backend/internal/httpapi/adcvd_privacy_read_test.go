@@ -128,6 +128,7 @@ func newPrivacyReadEnvWith(t *testing.T, inner func(*enforce.Runtime) blob.Store
 	}
 	e.memo = d.Privacy.NewMemo("scope-reader", 64, time.Hour)
 	sf.WithMemo(e.memo.For(enforce.AudienceModel))
+	sf.SetPublicBinder(enforce.BindPublicText)
 	if inner != nil {
 		sf.SetScopedStore(d.Privacy.ScopedBlobs(inner(d.Privacy), "adcvd"))
 	}

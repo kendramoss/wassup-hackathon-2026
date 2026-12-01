@@ -153,6 +153,11 @@ func (rt *Runtime) prepareCustomer(ctx context.Context, op *Operation, req llm.R
 	if err != nil {
 		return prepared{}, err
 	}
+	if literals == nil {
+		if literals, d, err = boundPublicLiterals(ctx, op, req, d); err != nil {
+			return prepared{}, err
+		}
+	}
 	op.mu.Lock()
 	if fr, ok := op.frozen[d]; ok {
 		ns := scopeNamespace(op.ref.Scope)

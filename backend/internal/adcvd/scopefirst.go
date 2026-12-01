@@ -97,6 +97,52 @@ type ScopeFirst struct {
 	screens map[string][]bool
 	reads   map[string]Reading
 	memo    Memo
+	bind    PublicBinder
+}
+
+// PublicBinder marks the byte ranges of a prompt's one message that the
+// server wrote from its own order table, so privacy sends them as written.
+type PublicBinder func(ctx context.Context, req llm.Request, public [][2]int) (context.Context, error)
+
+// SetPublicBinder installs the privacy runtime's binder (#1161). Without it
+// the whole prompt is minimized as customer text.
+func (s *ScopeFirst) SetPublicBinder(b PublicBinder) { s.bind = b }
+
+// fillPrompt fills tmpl. Every value except the customer's description is
+// public (order table or the template itself); it returns the public ranges.
+func fillPrompt(tmpl, desc string, public map[string]string) (string, [][2]int) {
+	var b strings.Builder
+	var spans [][2]int
+	start := 0
+	for len(tmpl) > 0 {
+		i := strings.IndexByte(tmpl, '{')
+		j := -1
+		if i >= 0 {
+			j = strings.IndexByte(tmpl[i:], '}')
+		}
+		if i < 0 || j < 0 {
+			b.WriteString(tmpl)
+			break
+		}
+		name := tmpl[i : i+j+1]
+		b.WriteString(tmpl[:i])
+		if name == "{description}" {
+			if b.Len() > start {
+				spans = append(spans, [2]int{start, b.Len()})
+			}
+			b.WriteString(desc)
+			start = b.Len()
+		} else if v, ok := public[name]; ok {
+			b.WriteString(v)
+		} else {
+			b.WriteString(name)
+		}
+		tmpl = tmpl[i+j+1:]
+	}
+	if b.Len() > start {
+		spans = append(spans, [2]int{start, b.Len()})
+	}
+	return b.String(), spans
 }
 
 // Memo is a scope-aware cache. The server installs one (WithMemo) so answers
@@ -311,10 +357,17 @@ func (s *ScopeFirst) read(ctx context.Context, desc string, c Candidate) (Readin
 // Model is the model the check asks.
 func (s *ScopeFirst) Model() string { return s.modelID }
 
-func (s *ScopeFirst) ask(ctx context.Context, system, user string) (llm.Response, error) {
+func (s *ScopeFirst) ask(ctx context.Context, system, user string, public [][2]int) (llm.Response, error) {
 	ctx, cancel := context.WithTimeout(ctx, scopeCallTimeout)
 	defer cancel()
-	return s.model.Generate(ctx, llm.Request{Model: s.modelID, System: system, Messages: []llm.Message{{Role: llm.RoleUser, Content: user}}, MaxOutputTokens: 700})
+	req := llm.Request{Model: s.modelID, System: system, Messages: []llm.Message{{Role: llm.RoleUser, Content: user}}, MaxOutputTokens: 700}
+	if s.bind != nil && len(public) > 0 {
+		var err error
+		if ctx, err = s.bind(ctx, req, public); err != nil {
+			return llm.Response{}, err
+		}
+	}
+	return s.model.Generate(ctx, req)
 }
 
 func scopeFirstPart(s string, n int) string {
@@ -356,8 +409,8 @@ func (s *ScopeFirst) Screen(ctx context.Context, desc string, pool []PoolEntry) 
 		return v, nil
 	}
 	key := screenKey(desc, pool)
-	user := strings.NewReplacer("{country}", pool[0].Country, "{description}", desc, "{facts}", "", "{orders}", screenList(pool)).Replace(s.prompts.Screen.User)
-	resp, err := s.ask(ctx, s.prompts.Screen.System, user)
+	user, public := fillPrompt(s.prompts.Screen.User, desc, map[string]string{"{country}": pool[0].Country, "{facts}": "", "{orders}": screenList(pool)})
+	resp, err := s.ask(ctx, s.prompts.Screen.System, user, public)
 	if err != nil {
 		return nil, err
 	}
@@ -396,8 +449,8 @@ func (s *ScopeFirst) Read(ctx context.Context, desc string, c Candidate) (Readin
 		return v, nil
 	}
 	key := PairKey(Order{Product: c.Product, Country: c.Country, ScopeText: c.Scope}, desc)
-	user := strings.NewReplacer("{product}", c.Product, "{country}", c.Country, "{scope}", scopeFirstPart(c.Scope, scopeFirstScopeLen), "{description}", desc).Replace(s.prompts.Reader.User)
-	resp, err := s.ask(ctx, s.prompts.Reader.System, user)
+	user, public := fillPrompt(s.prompts.Reader.User, desc, map[string]string{"{product}": c.Product, "{country}": c.Country, "{scope}": scopeFirstPart(c.Scope, scopeFirstScopeLen)})
+	resp, err := s.ask(ctx, s.prompts.Reader.System, user, public)
 	if err != nil {
 		return Reading{}, err
 	}
