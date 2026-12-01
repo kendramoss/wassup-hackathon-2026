@@ -869,7 +869,8 @@ func TestLegacyRoutesNeverSendThePartyNameUnderAnUnreadablePartyHeader(t *testin
 	headers := []string{"Vendor Details", "Supplier Address", "Manufacturer Info", "Vendor (Tier 1)", "Supplier & Contact Country Code",
 		"\uff33\uff55\uff50\uff50\uff4c\uff49\uff45\uff52 & \uff23\uff4f\uff4e\uff54\uff41\uff43\uff54 \uff23\uff4f\uff55\uff4e\uff54\uff52\uff59",
 		"Supp\u200blier & Contact Country", "Suppliers Details", "Subsupplier Details", "Suppli\u00e9r Details",
-		"Su\u0440\u0440lier Details", "Su\u03c1\u03c1lier Details", "\u03a3upplier Details", "Sup plier Details"}
+		"Su\u0440\u0440lier Details", "Su\u03c1\u03c1lier Details", "\u03a3upplier Details", "Sup plier Details",
+		"Suppl\u0131er Details", "\u054fupplier Details", "S\u057dpplier Details", "Ven\u03b4or Details"}
 	frags := []string{"Bellweather", "Ostrander"}
 	check := func(t *testing.T, route string, run typedRun, code int, out map[string]any) {
 		t.Helper()
@@ -949,4 +950,28 @@ func TestLegacyRoutesNeverSendThePartyNameUnderAnUnreadablePartyHeader(t *testin
 		}
 		assertNoFragments(t, "extract-media", run.allRequests()+stringMustJSON(out), frags)
 	})
+}
+
+// "Designer Hook" is left out of the kept values: the ordinary detector reads it
+// as a name on the typed path at b17dd69a as well (not a regression here).
+// A typed workbook whose data cells hold party words must keep its part and
+// process columns: only the supplier column is tokenized, through the typed
+// projection AND the final send guard (the legacy reading of the rendered text).
+func TestTypedXLSXDataCellsWithPartyWordsKeepPartsAndProcessesThroughDirectPredict(t *testing.T) {
+	run := typedHarness(t, nil)
+	rows := [][]any{{"Part", "Process", "Supplier", "Country"},
+		{"Contact Spring", "Casting", "Bellweather Ostrander", "Norway"},
+		{"Owner's Manual Holder", "Machining", "Oakhurst Lindgren", "Egypt"},
+		{"Designer Hook", "Stamping", "Cordelia Featherstone", "Serbia"},
+		{"Authority Plating", "Welding", "Montague Pennywhistle", "Greece"}}
+	code, up := postSourceFields(t, run.hs, run.key, []upload{{"d.xlsx", xlsxMIME, sheetWorkbook(t, map[string][][]any{"S": rows}, []string{"S"})}}, map[string]string{"family": "vehicle_parts"})
+	if code != 201 {
+		t.Fatalf("upload %d", code)
+	}
+	c, out, sent := directPredict(t, run, up["source_id"].(string))
+	if c != 201 {
+		t.Fatalf("direct predict %d %v", c, out)
+	}
+	assertNoFragments(t, "direct predict", sent+run.allRequests(), []string{"Bellweather", "Ostrander", "Oakhurst", "Lindgren", "Cordelia", "Featherstone", "Montague", "Pennywhistle"})
+	assertHasAll(t, "direct predict facts", sent, []string{"Contact Spring", "Owner's Manual Holder", "Authority Plating", "Casting", "Machining", "Stamping", "Welding", "Norway", "Egypt", "Serbia", "Greece"})
 }

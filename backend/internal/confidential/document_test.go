@@ -242,6 +242,7 @@ var partyHeaderVariants = []string{
 	"Suppliers Details", "Subsupplier Details", "Sub-Supplier Details", "Tier 2 Suppliers", "Vendors", "Supplier_Details",
 	"Suppli\u00e9r Details", "Suppli\u0301er Details", "Sup plier Details", "S u p p l i e r Details", "Vend or Details",
 	"Su\u0440\u0440lier Details", "Suppl\u0456er Details", "\u0405upplier Details", "Vendo\u0433 Details", "\u03bdendor Details",
+	"Suppl\u0131er Details", "\u054fupplier Details", "S\u057dpplier Details", "Ven\u03b4or Details",
 	"Su\u03c1\u03c1lier Details", "\u03a3upplier Details", "Manufactur\u0435r Info", "Custom\u0435r Details", "Compan\u0443 Info",
 }
 
@@ -349,4 +350,50 @@ func TestLegacyOCRPartyWordInsideADataCellOfAProtectedColumnIsStillTokenized(t *
 			t.Errorf("value %q left words in the clear: %q", v, out)
 		}
 	}
+}
+
+const dataCellWordsText = "=== FILE 1 PAGE 1 ===\nL1: Part | Process | Supplier | Country\n" +
+	"L2: Contact Spring | Casting | Bellweather Ostrander | Norway\n" +
+	"L3: Owner's Manual Holder | Machining | Oakhurst Lindgren | Egypt\n" +
+	"L4: Designer Hook | Stamping | Cordelia Featherstone | Serbia\n" +
+	"L5: Authority Plating | Welding | Montague Pennywhistle | Greece\n"
+
+func assertDataCellWordsKept(t *testing.T, side, out string) {
+	t.Helper()
+	for _, keep := range []string{"Contact Spring", "Owner's Manual Holder", "Designer Hook", "Authority Plating", "Casting", "Machining", "Stamping", "Welding", "Norway", "Egypt", "Serbia", "Greece"} {
+		if !strings.Contains(out, keep) {
+			t.Errorf("%s: %q was tokenized or lost: %q", side, keep, out)
+		}
+	}
+	for _, name := range []string{"Bellweather", "Ostrander", "Oakhurst", "Lindgren", "Cordelia", "Featherstone", "Montague", "Pennywhistle"} {
+		if strings.Contains(out, name) {
+			t.Errorf("%s: supplier fragment %q was sent: %q", side, name, out)
+		}
+	}
+}
+
+// A data cell with a party word ("Contact Spring") never adds a column role:
+// the part and process columns stay readable, the supplier column is still
+// tokenized, on the legacy text side and on the raw fallback side.
+func TestDataCellsWithPartyWordsDoNotProtectTheirColumnLegacyText(t *testing.T) {
+	out, err := projectLegacy(t, "dc1", dataCellWordsText)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertDataCellWordsKept(t, "legacy text", out)
+}
+
+func TestDataCellsWithPartyWordsDoNotProtectTheirColumnRawFallback(t *testing.T) {
+	e := newEnv(t)
+	grantAll(e, "t1", "dc2")
+	var out []confidential.DocRow
+	_, err := e.svc.Compile(context.Background(), alice("t1"), scope("t1", "dc2", 1), confidential.PurposeCustomerWorkflow, func(p *confidential.Projector) error {
+		var err error
+		out, _, err = p.DocRows([]confidential.DocRow{{Kind: confidential.DocRaw, Text: dataCellWordsText}})
+		return err
+	})
+	if err != nil {
+		t.Fatalf("raw fallback refused a table whose header is protected: %v", err)
+	}
+	assertDataCellWordsKept(t, "raw fallback", out[0].Text)
 }

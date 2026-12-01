@@ -303,6 +303,7 @@ func ocrRoles(t string) ([]nspan, error) {
 	width, carryWidth := 0, 0
 	file, page := -1, -1
 	pending, carried, first := false, false, false
+	lead := true // the next table line is the first after a wrapper (or the text start)
 	pos := 0
 	for _, line := range strings.SplitAfter(t, "\n") {
 		start := pos
@@ -323,11 +324,13 @@ func ocrRoles(t string) ([]nspan, error) {
 			}
 			carry, carryWidth, pending, carried = next, nextWidth, next != nil, false
 			roles, file, page = nil, f, p
+			lead = true
 			continue
 		}
 		if reOCRSheetWrapper.MatchString(body) {
 			roles, carry, pending, carried, width, carryWidth = nil, nil, false, false, 0, 0
 			file, page = -1, -1
+			lead = true
 			continue
 		}
 		prefix := reOCRLine.FindString(body)
@@ -343,11 +346,6 @@ func ocrRoles(t string) ([]nspan, error) {
 			label := content[c.s:c.e]
 			if cl, ok := tablePartyRole(label); ok {
 				header[i] = cl
-			} else if cl, ok := partyHeaderRole(label); ok && len(cells) >= 2 {
-				// A party word in any other header form (Vendor Details,
-				// Supplier & Contact Country Code) protects its column too,
-				// as it does in the typed path.
-				header[i] = cl
 			}
 			if !headerCell(label) {
 				allLabels = false
@@ -355,6 +353,21 @@ func ocrRoles(t string) ([]nspan, error) {
 		}
 		if len(cells) >= 2 {
 			isHeader := len(header) > 0 || knownColumnHeader(content, cells)
+			// A party word in any other header form (Vendor Details, Suppliers,
+			// Supplier & Contact Country Code) protects its column too, as in
+			// the typed path, but only from a header row: the first table line
+			// after a wrapper (not a continuation page's first row) or a row the
+			// header detector reads as one. A data cell never adds a column role.
+			if (lead && !pending) || isHeader {
+				for i, c := range cells {
+					if _, set := header[i]; !set {
+						if cl, ok := partyHeaderRole(content[c.s:c.e]); ok {
+							header[i] = cl
+						}
+					}
+				}
+			}
+			lead = false
 			if pending {
 				pending, first = false, true
 				if isHeader {

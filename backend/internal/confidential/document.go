@@ -141,17 +141,32 @@ func foldCell(cell string) string {
 	return strings.Trim(foldHeader(TokenPattern.ReplaceAllString(cell, " ")), " .:;*")
 }
 
-// confusables folds the Cyrillic and Greek letters that look like Latin ones
-// to those Latin letters (a bounded list, lower case).
-var confusables = map[rune]rune{
-	'\u0430': 'a', '\u0435': 'e', '\u043e': 'o', '\u0440': 'p', '\u0441': 'c', '\u0443': 'y', '\u0445': 'x',
-	'\u0456': 'i', '\u0458': 'j', '\u0455': 's', '\u04cf': 'l', '\u0501': 'd', '\u04bb': 'h', '\u043a': 'k',
-	'\u043c': 'm', '\u043d': 'h', '\u0442': 't', '\u0432': 'b', '\u0433': 'r', '\u0491': 'r', '\u0438': 'u',
-	'\u0446': 'u', '\u0448': 'w', '\u0461': 'w', '\u051b': 'q', '\u0475': 'v',
-	'\u03b1': 'a', '\u03b2': 'b', '\u03b3': 'y', '\u03b5': 'e', '\u03b9': 'i', '\u03ba': 'k', '\u03bd': 'v',
-	'\u03bf': 'o', '\u03c1': 'p', '\u03c4': 't', '\u03c5': 'u', '\u03c7': 'x', '\u03c9': 'w', '\u03b7': 'n',
-	'\u03bc': 'u', '\u03c3': 's', '\u03c2': 's', '\u03b6': 'z',
+// confusablePairs lists, for each Latin letter, the non-Latin letters (lower
+// case) Unicode confusables map to it, grouped by script: Cyrillic, Greek,
+// Armenian and the dotless Latin i. It is a bounded table, not all of Unicode.
+var confusablePairs = []struct {
+	to   rune
+	from string
+}{
+	{'a', "\u0430\u03b1"}, {'b', "\u0432\u03b2"}, {'c', "\u0441"}, {'d', "\u0501\u03b4"}, {'e', "\u0435\u03b5\u04bd"},
+	{'g', "\u0261\u0581"}, {'h', "\u04bb\u043d\u0570"}, {'i', "\u0456\u03b9\u0131\u0269\u04c0"}, {'j', "\u0458\u0237"},
+	{'k', "\u043a\u03ba"}, {'l', "\u04cf"}, {'m', "\u043c"}, {'n', "\u03b7\u0578\u057c"}, {'o', "\u043e\u03bf\u0585"},
+	{'p', "\u0440\u03c1"}, {'q', "\u051b"}, {'r', "\u0433\u0491"}, {'s', "\u0455\u03c3\u03c2\u057f"}, {'t', "\u0442\u03c4"},
+	{'u', "\u0438\u0446\u03c5\u03bc\u057d"}, {'v', "\u0475\u03bd"}, {'w', "\u0448\u0461\u03c9"}, {'x', "\u0445\u03c7"},
+	{'y', "\u0443\u03b3"}, {'z', "\u03b6"},
 }
+
+var confusables = func() map[rune]rune {
+	m := map[rune]rune{}
+	for _, p := range confusablePairs {
+		for _, r := range p.from {
+			if _, dup := m[r]; !dup {
+				m[r] = p.to
+			}
+		}
+	}
+	return m
+}()
 
 // squash is the form party stems are matched on: NFKC, format characters
 // (zero-width, soft hyphen) removed, combining marks removed, lower case,
@@ -226,36 +241,48 @@ func partyWordHeader(cell string) bool {
 	return !legacy
 }
 
-// unsafeHeaderLine reports whether one table line (cells split on " | ")
-// holds a cell for which partyWordHeader is true.
-func unsafeHeaderLine(content string) bool {
-	content = foldHeader(content)
-	cells := tableCells(content, '|')
-	if len(cells) < 2 {
-		return false
-	}
-	for _, c := range cells {
-		if partyWordHeader(content[c.s:c.e]) {
-			return true
-		}
-	}
-	return false
-}
-
 // rawUnsafe reports whether legacy text (a file whose columns could not be
-// separated) holds a table line with a party-word cell the legacy column rules
-// would not protect ("Supplier & Contact Country Code", "Vendor Details").
-// The legacy path would send the names under it, so the file is refused, not
-// read as text. A data cell that merely contains such a word is refused too:
-// legacy text cannot tell a header from a value, and the cost is availability.
+// separated) holds a HEADER row with a party-word cell the legacy column rules
+// would not protect ("Supplier & Contact Country Code", "Vendor Details",
+// "Suppliers"). A header row is the first table line after a page or sheet
+// wrapper (or the text start), or a row the legacy header detector reads as
+// one. The legacy path would send the names under it, so the file is refused,
+// not read as text. A data cell with a party word ("Contact Spring") is not a
+// header and is not refused.
 func rawUnsafe(text string) bool {
+	lead := true
 	for _, line := range strings.Split(text, "\n") {
-		content := line
-		if loc := reOCRLine.FindStringIndex(line); loc != nil {
-			content = line[loc[1]:]
+		body := strings.TrimRight(line, "\r")
+		if reOCRWrapper.MatchString(body) || reOCRSheetWrapper.MatchString(body) {
+			lead = true
+			continue
 		}
-		if unsafeHeaderLine(content) {
-			return true
+		content := body
+		if loc := reOCRLine.FindStringIndex(body); loc != nil {
+			content = body[loc[1]:]
+		}
+		content = foldHeader(content)
+		cells := tableCells(content, '|')
+		if len(cells) < 2 {
+			continue
+		}
+		isHeader := lead || knownColumnHeader(content, cells)
+		if !isHeader {
+			for _, c := range cells {
+				if _, ok := tablePartyRole(content[c.s:c.e]); ok {
+					isHeader = true
+					break
+				}
+			}
+		}
+		lead = false
+		if !isHeader {
+			continue
+		}
+		for _, c := range cells {
+			if partyWordHeader(content[c.s:c.e]) {
+				return true
+			}
 		}
 	}
 	return false
