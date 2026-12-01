@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Main } from "../chrome";
+import { SectionStep } from "../section-step";
 import { MethodArchitecture, MethodExperiments, MethodSchemas } from "../method-architecture";
 import { Fold } from "../ui";
 import { blob } from "@/lib/method";
@@ -64,13 +65,13 @@ function MethodGuardrails() {
 export function MethodPage() {
   return (
     <Main className="mi">
+      <SectionStep selector=".mi-hero, .mi > .mi-section, .mi-folds" />
       <header id="model" className="mi-hero">
-        <p className="eyebrow">Method</p>
-        <h1>How an answer is made and checked</h1>
+        <h1>Method</h1>
         {/* Canvas 10 (1 Dec): the caveats stay on screen under the title. */}
         <p className="read mi-lead">Six steps, each with a guardrail. The live service uses Gemini without fine-tuning. Each answer retrieves only CBP rulings dated before the case.</p>
         <p className="mt-3 flex flex-wrap gap-x-5 gap-y-1.5 text-[13px] text-dim">
-          {["Gemini on Vertex AI, no fine-tuning", "Citations must come from the rulings it read", "Gemini may have seen some rulings in pretraining; we can’t measure how many."].map((t) => (
+          {["Gemini on Vertex AI, no fine-tuning", "Citations must come from the rulings it read"].map((t) => (
             <span key={t} className="flex items-center gap-1.5">
               <span aria-hidden="true" className="size-1.5 rounded-full bg-ok" />
               {t}
@@ -87,7 +88,7 @@ export function MethodPage() {
       <MethodDropped />
       <MethodGuardrails />
 
-      <div>
+      <div className="mi-folds">
         <Fold title={<>Inputs and outputs of each step<Tech /></>} meta="the exact fields">
           <MethodSchemas />
         </Fold>
@@ -139,7 +140,7 @@ const dropped = [
 function MethodDropped() {
   return (
     <section id="dropped" className="mi-section" aria-labelledby="mi-dropped">
-      <header className="mi-section-title"><h2 id="mi-dropped">What we tried and dropped</h2></header>
+      <header className="mi-section-title"><h2 id="mi-dropped">Methods we tried and dropped</h2></header>
       <div className="mi-triple-grid">
         {dropped.map((d) => (
           <article key={d.title} className="mi-card">

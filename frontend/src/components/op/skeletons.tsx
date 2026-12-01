@@ -37,7 +37,10 @@ export function CasesSkeleton() {
     <section className="cs-sec" aria-busy="true" aria-label="Examples, loading">
       <span className={cx(bar, "h-3 w-72")} />
       <div className="cs-grid" aria-hidden="true">
-        {widths.map((w, i) => (
+        {/* The first example is the wide "full story" card (1 Dec), so the
+            grid keeps its shape when the cards arrive: it plus six fill two rows. */}
+        <CardSkeleton wide />
+        {widths.slice(0, 6).map((w, i) => (
           <CardSkeleton key={i} width={w} />
         ))}
       </div>
@@ -78,12 +81,14 @@ export function CaseSkeleton() {
   );
 }
 
-// One example card while its data loads (1 Dec): the card shows only when
+// One example card while its data loads (1 Dec), about as tall as the
+// finished card (320 px, the wide one 340) so the grid does not grow. The card shows only when
 // everything it needs has arrived, then fades in (cases.css).
 export function CardSkeleton({ width = "56%", wide = false }: { width?: string; wide?: boolean }) {
   const bar = cx(block, "rounded-[6px]");
+  if (wide) return <WideCardSkeleton />;
   return (
-    <div className={cx("cs-card cs-skel", wide && "cs-feature")} style={{ minHeight: 280 }} aria-hidden="true">
+    <div className="cs-card cs-skel" style={{ minHeight: 320 }} aria-hidden="true">
       <span className="flex flex-col gap-2">
         <span className={cx(bar, "h-4")} style={{ width }} />
         <span className={cx(bar, "h-3 w-3/4")} />
@@ -96,6 +101,49 @@ export function CardSkeleton({ width = "56%", wide = false }: { width?: string; 
       <span className={cx(bar, "h-3 w-4/5")} />
       <span className="mt-auto border-t border-[rgba(19,33,58,0.08)] pt-3">
         <span className={cx(bar, "h-3 w-1/2")} />
+      </span>
+    </div>
+  );
+}
+
+// The wide "full story" card while it loads, in its own shape: name and chip,
+// the two Customs decisions side by side, a line, two chips, the plan and its
+// button (cases-home.tsx, canvas 01).
+function WideCardSkeleton() {
+  const bar = cx(block, "rounded-[6px]");
+  const pill = cx(block, "h-[26px] rounded-full");
+  return (
+    <div className="cs-card cs-skel cs-feature" style={{ minHeight: 340 }} aria-hidden="true">
+      <span className="flex items-start justify-between gap-2">
+        <span className="flex flex-col gap-2" style={{ width: "50%" }}>
+          <span className={cx(bar, "h-4 w-2/5")} />
+          <span className={cx(bar, "h-3 w-3/5")} />
+        </span>
+        <span className={cx(pill, "w-24")} />
+      </span>
+      <span className="flex items-center gap-5">
+        <span className={cx(bar, "h-3 w-14")} />
+        <span className="flex items-center gap-2">
+          <span className={cx(bar, "h-5 w-7")} />
+          <span className={cx(bar, "h-8 w-28")} />
+        </span>
+        <span className={cx(bar, "h-3 w-4")} />
+        <span className="flex items-center gap-2">
+          <span className={cx(bar, "h-5 w-7")} />
+          <span className={cx(bar, "h-8 w-32")} />
+        </span>
+      </span>
+      <span className="flex flex-col gap-2">
+        <span className={cx(bar, "h-3 w-11/12")} />
+        <span className={cx(bar, "h-3 w-2/5")} />
+      </span>
+      <span className="flex gap-2">
+        <span className={cx(pill, "w-48")} />
+        <span className={cx(pill, "w-44")} />
+      </span>
+      <span className="mt-auto flex items-center justify-between gap-3 border-t border-[rgba(19,33,58,0.08)] pt-3">
+        <span className={cx(bar, "h-3 w-3/5")} />
+        <span className={cx(block, "h-10 w-40 rounded-[8px]")} />
       </span>
     </div>
   );

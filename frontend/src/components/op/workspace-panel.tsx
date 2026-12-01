@@ -14,7 +14,10 @@ const field = "h-10 min-w-0 flex-1 rounded-[2px] border border-edge bg-white px-
 // (otherwise /v1/workspaces/mine is a 404). The role and member roles are what
 // the server returns; every change is followed by a re-read, and a refused
 // call (403, 404) re-reads too because the role may have changed.
-export function WorkspacePanel() {
+// Settings › Workspace shows it too, without its own heading (`bare`), when
+// you are not in a workspace or not its admin, so that page offers the next
+// step; `onChanged` lets it re-read once you create or join one (1 Dec).
+export function WorkspacePanel({ bare = false, onChanged }: { bare?: boolean; onChanged?: () => void } = {}) {
   const ids = useId();
   const [mine, setMine] = useState<WorkspacesMine | null>(null);
   const [name, setName] = useState("");
@@ -78,6 +81,7 @@ export function WorkspacePanel() {
       await f();
       await load();
       if (done) setNote(done);
+      if (action === "create" || action === "join" || action === "leave") onChanged?.();
     } catch (e) {
       setError(memberMessage(e, action));
       // The server may know something the screen does not (a changed role).
@@ -90,11 +94,7 @@ export function WorkspacePanel() {
   const ws = mine.workspace;
   const rows = ws ? memberRows(ws, mine.email) : [];
   const leave = (w: NonNullable<typeof ws>) => act(() => api.removeMember(w.id, mine.email), "leave", `You left ${w.name}.`);
-  return (
-    <section className="mt-12" aria-labelledby={`${ids}-h`}>
-      <h2 id={`${ids}-h`} className="eyebrow mb-3">
-        Team workspace
-      </h2>
+  const body = (
       <Panel>
         {ws ? (
           <>
@@ -287,6 +287,14 @@ export function WorkspacePanel() {
           </p>
         )}
       </Panel>
+  );
+  if (bare) return body;
+  return (
+    <section className="mt-12" aria-labelledby={`${ids}-h`}>
+      <h2 id={`${ids}-h`} className="eyebrow mb-3">
+        Team workspace
+      </h2>
+      {body}
     </section>
   );
 }

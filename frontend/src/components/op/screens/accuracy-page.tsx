@@ -650,13 +650,12 @@ export function AccuracyPage() {
   return (
     <Main>
       <header>
-        <h1 className="text-[clamp(2.25rem,5vw,3.75rem)] font-semibold leading-tight tracking-[-0.06em]">How accurate is it?</h1>
+        <h1 className="text-[clamp(36px,3.4vw,48px)] font-medium leading-[1.05] tracking-[-0.03em]">How accurate is it?</h1>
         <p className="read mt-2 max-w-[65ch] text-base text-dim">U.S. origin predictions compared with 377 real CBP rulings, Jan–Sep 2026. Covers single-origin U.S. rulings under{" "}
           <Term explain="Substantial transformation: the origin is the last country where the product became a new article, with a new name, character or use.">CBP’s main origin test</Term> only, not every market or rule set.</p>
         {/* #685: the pretraining caveat is visible without a click; the full
             wording stays in the "Test set and confidence intervals" fold. */}
         <p className="read mt-3 flex max-w-[92ch] flex-wrap gap-x-5 gap-y-1.5 text-sm text-dim">
-          <span className="flex items-center gap-1.5"><span aria-hidden="true" className="size-1.5 rounded-full bg-ok" />No fine-tuning: Gemini on Vertex AI with retrieval and calibration</span>
           <span className="flex items-center gap-1.5"><span aria-hidden="true" className="size-1.5 rounded-full bg-ok" />Gemini may have seen some of these rulings in pretraining; we can’t measure how many.</span>
           <a href="#misses" onClick={openFailures} className="flex items-center gap-1.5 text-ok hover:underline"><span aria-hidden="true" className="size-1.5 rounded-full bg-ok" />All {misses.length} misses listed below</a>
         </p>

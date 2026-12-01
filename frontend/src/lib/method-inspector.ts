@@ -48,7 +48,7 @@ type Stage = {
 export const methodStages = [
   {
     id: "router",
-    title: "Rule picker",
+    title: "Pick the country's rulings",
     label: "Gemini 3.8 Flash",
     tone: "model",
     input: [["Product facts", "text", "facts: string"]],
@@ -60,7 +60,7 @@ export const methodStages = [
   },
   {
     id: "origin",
-    title: "Origin engine",
+    title: "Compare with past decisions",
     label: "Gemini 4 Argon + ruling search",
     tone: "model",
     input: [["Check date", "date", "date: ISO date"], ["Product facts", "text", "facts: string"], ["Rulings to leave out", "optional list", "exclude_rulings?: ID[]"]],
@@ -84,7 +84,7 @@ export const methodStages = [
   },
   {
     id: "planner",
-    title: "Move planner",
+    title: "Find parts to move",
     label: "Rule-based search",
     tone: "evidence",
     input: [["Product", "parts and plants", "product: Product"], ["Target country", "country", "target: country"]],
@@ -96,9 +96,9 @@ export const methodStages = [
   },
   {
     id: "verifier",
-    title: "For-and-against check",
+    title: "For and against check",
     label: "Gemini 4 Argon",
-    tone: "evidence",
+    tone: "model",
     input: [["Facts before and after", "text", "FactsA / FactsB"], ["Target country", "country", "Target"], ["Cutoff date", "date", "Before"]],
     output: [["Ruling for", "optional ruling", "supporting_ruling?: ID"], ["Ruling against", "optional ruling", "counter_ruling?: ID"], ["Score", "0–1", "confidence: 0–1"]],
     guard: "Search both sides. Show a move only when the verdict reaches the target, contains eligible support and scores at least 0.92.",
@@ -108,9 +108,9 @@ export const methodStages = [
   },
   {
     id: "ask",
-    title: "Ask agent",
+    title: "Answer what-if questions",
     label: "What-if questions",
-    tone: "model",
+    tone: "evidence",
     input: [["Question", "text", "question: string"], ["Saved check", "case", "case: saved check"]],
     output: [["What-ifs", "list", "what_ifs: WhatIf[]"], ["Steps", "list", "steps: Step[]"], ["Rulings cited", "list", "cited_rulings: ID[]"]],
     guard: "What-ifs keep the case date and run the same routing and review checks. Citations must come from the case or the tools’ returned evidence.",

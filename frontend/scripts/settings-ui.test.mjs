@@ -38,8 +38,9 @@ test("the account menu and Developers page lead to Settings", () => {
   assert.match(signIn, /href="\/settings"/);
   assert.match(signIn, /\{copy\.settings\.apiKeys\.menu\}/);
   assert.match(developers, /href="\/settings"/);
-  assert.match(developers, /copy\.developers\.keyLead/);
-  assert.match(developers, /copy\.developers\.keyLink/);
+  // Quickstart (1 Dec): four numbered steps to the key, Settings linked.
+  assert.match(developers, /Click on your profile/);
+  assert.match(developers, /Go to <b>API keys<\/b>/);
 });
 
 test("the docs describe self-service keys without exposing a secret after creation", () => {

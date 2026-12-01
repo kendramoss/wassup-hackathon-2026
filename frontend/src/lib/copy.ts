@@ -570,8 +570,6 @@ export const copy = {
     },
   },
   developers: {
-    keyLead: "Need a key?",
-    keyLink: "Sign in and create your own in Settings",
   },
   access: {
     viewerRefused: "Your role in this workspace is viewer, so you can read this check but not change it. Ask a workspace admin for editor access.",
