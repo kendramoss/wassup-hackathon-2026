@@ -32,7 +32,8 @@ const groups = ["Get started", "Connect", "Reference"] as const;
 export type Section = "cases" | "accuracy" | "method" | "api" | "none";
 
 function sectionOf(path: string): Section {
-  if (path.startsWith("/examples") || path.startsWith("/cases") || path.startsWith("/triage")) return "cases";
+  // Your own check (/cases/new, /cases/{id}) is not an example (#1187).
+  if (path.startsWith("/examples") || path === "/cases" || path.startsWith("/triage")) return "cases";
   if (path.startsWith("/technical/accuracy")) return "accuracy";
   if (path.startsWith("/technical/method") || path.startsWith("/technical/examples")) return "method";
   if (path.startsWith("/technical/developers")) return "api";

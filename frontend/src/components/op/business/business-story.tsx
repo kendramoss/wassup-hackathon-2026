@@ -576,7 +576,7 @@ function Handoff({ on }: { on: boolean }) {
       </ol>
       <div className="biz-hand-cards">
         <article className={card(0)} aria-label="One check" aria-hidden={step !== 0}>
-          <span className="biz-request-kicker mono">Check · about 5 seconds</span>
+          <span className="biz-request-kicker mono">Check · under a minute</span>
           <h3>Where is this heat gun made?</h3>
           <dl>
             <dt>Product</dt><dd>Heat gun, 12.5 A, 120 V</dd>

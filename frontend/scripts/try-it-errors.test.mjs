@@ -149,13 +149,13 @@ test("the backend's refusals are recognised, and nothing else is", () => {
 test("the no-template panel offers a ruling request for a broker, not a search", () => {
   const m = html(NoPlanTemplate, { id: "c 1", family: "garden" });
   const t = text(m);
-  assert.match(t, /No plan template for this product yet/);
-  assert.match(t, /family has no template yet/);
+  assert.match(t, /No production changes to show for this product yet/);
+  assert.match(t, /product type is not covered yet/);
   // The footer's "Draft for a broker →" renders through the action bar
   // portal; the Next steps column carries the same link.
   assert.match(t, /Draft for the current setup/);
   assert.match(m, /href="\/cases\/c%201\/draft"/);
   assert.match(m, /href="\/cases\/new\?from=c%201"/);
   assert.doesNotMatch(t, /\bSearch\b|invalid input/);
-  assert.match(text(html(NoPlanTemplate, { id: "c1" })), /has no product family/);
+  assert.match(text(html(NoPlanTemplate, { id: "c1" })), /has no product type/);
 });
