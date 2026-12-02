@@ -568,6 +568,21 @@ export const copy = {
       revokeConfirm: "Revoke this key? Calls with it stop working at once. This cannot be undone.",
       developers: "How to use a key →",
     },
+    // Read-only facts about where data goes (#1164). Say "no data caching",
+    // never "zero data retention" or "guaranteed", until Google approves the
+    // abuse-monitoring exception.
+    privacy: {
+      tab: "Data privacy",
+      title: "Data privacy",
+      heading: "Your data",
+      status: "Set for the whole app",
+      lead: "We do not keep your files or questions with our AI provider.",
+      points: [
+        "Google Vertex AI data caching is off for this app.",
+        "Google does not cache the files and questions we send to its AI model, Gemini.",
+        "This is set for the whole app, not for each person. You do not need to change anything.",
+      ],
+    },
   },
   developers: {
   },

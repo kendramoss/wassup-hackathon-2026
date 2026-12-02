@@ -12,7 +12,7 @@ export default function SettingsLayout({ children }: { children: ReactNode }) {
       <Main className="flex flex-col gap-6">
         <header className="flex flex-col gap-2.5">
           <h1 className="text-[40px] font-medium leading-tight tracking-[-0.03em]">Settings</h1>
-          <p className="read max-w-[760px] text-lg text-body">API keys for your agents and code, and who is in your workspace.</p>
+          <p className="read max-w-[760px] text-lg text-body">API keys for your agents and code, who is in your workspace, and how your data is kept private.</p>
         </header>
         <Suspense fallback={null}>
           <SettingsTabs />
