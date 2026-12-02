@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Chip, Panel, PanelHead } from "@/components/op/ui";
+import { Panel, PanelHead } from "@/components/op/ui";
 import { copy } from "@/lib/copy";
 
 const t = copy.settings.privacy;
@@ -11,13 +11,8 @@ export const metadata: Metadata = { title: t.title };
 export default function Page() {
   return (
     <Panel aria-label={t.heading}>
-      <PanelHead right={<Chip tone="ok">{t.status}</Chip>}>{t.heading}</PanelHead>
-      <p className="read text-lg text-ink">{t.lead}</p>
-      <ul className="mt-3 flex list-disc flex-col gap-1.5 pl-5 text-sm text-body">
-        {t.points.map((p) => (
-          <li key={p}>{p}</li>
-        ))}
-      </ul>
+      <PanelHead>{t.heading}</PanelHead>
+      <p className="read text-sm text-body">{t.lead}</p>
     </Panel>
   );
 }
