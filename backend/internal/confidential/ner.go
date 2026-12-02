@@ -141,7 +141,8 @@ func init() {
 		material materials finished raw knit woven dyed cutting sewing weaving spinning moulding molding casting machining welding
 		lithium cell cells module modules panel panels frame frames housing cover lining sole upper insole shirt shirts trousers
 		garment garments apparel footwear furniture machinery equipment tool tools fastener fasteners bolt bolts screw screws
-		circuit circuits board boards printed pcb pcba pca smt led leds lamp lamps light lights lens lenses assemblies harnesses sealing seal seals variant`) {
+		circuit circuits board boards printed pcb pcba pca smt led leds lamp lamps light lights lens lenses assemblies harnesses sealing seal seals variant
+		integrated semiconductor semiconductors wafer wafers die dies chip chips silicon substrate substrates`) {
 		tradeWords[w] = true
 	}
 }
