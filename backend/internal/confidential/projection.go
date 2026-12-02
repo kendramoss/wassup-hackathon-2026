@@ -177,6 +177,9 @@ func (p *Projector) AllowFunctionalIDs(ids ...string) {
 
 // Token returns the token for a private structured value, for callers that
 // know a field's class by schema.
+//
+// A plant ID that is a country code ("id" for Indonesia) names no one and stays
+// as it is: as a token it would also replace every "id" field name.
 func (p *Projector) Token(class Class, value string) (string, error) {
 	if tok, ok := p.rebase[value]; ok {
 		e, valid := p.vocab.byTokenLookup(tok)
@@ -190,6 +193,11 @@ func (p *Projector) Token(class Class, value string) (string, error) {
 			return value, nil
 		}
 		return "", ErrUnknownToken
+	}
+	if class == ClassPlantID {
+		if domain.ISOCountry(value) {
+			return value, nil
+		}
 	}
 	t, err := p.vocab.Token(class, value)
 	if err == nil {

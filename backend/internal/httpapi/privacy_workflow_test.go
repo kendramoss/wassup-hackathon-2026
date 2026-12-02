@@ -13,6 +13,7 @@ import (
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/router"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/store"
 	"net/http"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -97,7 +98,8 @@ func TestPrivacyHTTPReachesTheActualRawBoundaryWithoutPrivateValues(t *testing.T
 
 func TestPrivacyStructuredProductRemainsUsableForPlanning(t *testing.T) {
 	hs := newHarnessWith(t, RegimeGeneral, func(d *Deps) { enableWorkflowPrivacy(t, d) })
-	code, out := hs.do(t, "POST", "/v1/cases/predict", heatGunBody(t))
+	body := regexp.MustCompile(`:\s*"(th|cn)"`).ReplaceAllString(heatGunBody(t), `: "plant-$1"`)
+	code, out := hs.do(t, "POST", "/v1/cases/predict", body)
 	if code != 201 {
 		t.Fatalf("structured predict %d %v", code, out)
 	}
