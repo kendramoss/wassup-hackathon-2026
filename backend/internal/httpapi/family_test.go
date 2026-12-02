@@ -31,6 +31,27 @@ func TestFamilyCheck(t *testing.T) {
 	}
 }
 
+func TestFamilyCheckProjectedProduct(t *testing.T) {
+	for _, body := range []string{
+		`{"text":"LED lights","product":{"name":"Solar path light","components":[{"name":"LED PCBA","made_in":"China"}],"plants":[],"operations":[]}}`,
+		`{"text":"","product":{"name":"Solar path light","components":[{"name":"LED PCBA","made_in":"China"}],"plants":[],"operations":[]}}`,
+	} {
+		f := &fakeFamily{}
+		hs := newHarnessWith(t, RegimeGeneral, func(d *Deps) {
+			enableWorkflowPrivacy(t, d)
+			d.Family = f
+			d.StrictAuth = true
+		})
+		code, out := hs.do(t, "POST", "/v1/products/family-check", body)
+		if code != http.StatusOK {
+			t.Fatalf("projected family check = %d %v", code, out)
+		}
+		if !strings.Contains(f.got, "LED PCBA") {
+			t.Fatalf("product facts missing from family check: %q", f.got)
+		}
+	}
+}
+
 func TestFamilyCheckOffIs404(t *testing.T) {
 	hs := newHarness(t, "substantial_transformation")
 	if code, _ := hs.do(t, "POST", "/v1/products/family-check", `{"text":"x"}`); code != http.StatusNotFound {

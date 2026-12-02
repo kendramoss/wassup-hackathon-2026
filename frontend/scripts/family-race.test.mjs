@@ -310,6 +310,16 @@ const note = (app) => {
   return el ? textOf(el.type(el.props)) : "";
 };
 
+test("page load and empty or listed family choices never send an empty family check", () =>
+  fscenario(async (app) => {
+    await app.flush();
+    assert.equal(checks.size, 0, "no family request on page load");
+    await pick(app, "");
+    await pick(app, "led_lights");
+    await pick(app, " ");
+    assert.equal(checks.size, 0, "empty and listed choices do not need a model request");
+  }));
+
 test("custom A then B, A resolves after B: B stays authoritative, note and family", () =>
   fscenario(async (app) => {
     await pick(app, "hair dryer");

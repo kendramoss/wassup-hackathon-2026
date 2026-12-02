@@ -460,6 +460,8 @@ function PlanSearch({ id, c, setCase }: CaseCtx) {
           below={!best}
           shown={result.plans?.length ?? 0}
           stale={stale}
+          hasImportValue={(c.economics?.annual_import_value_usd ?? 0) > 0}
+          onAddImportValue={() => setShowMoney(true)}
           demoted={stale ? 0 : demoted}
           objective={result.objective}
           result={result}
@@ -503,7 +505,7 @@ function PlanSearch({ id, c, setCase }: CaseCtx) {
             <p role="status" className="sr-only">
               {announce}
             </p>
-            <LiveTable rows={rows} baseline={baseline} lit={lit} />
+            <LiveTable rows={rows} baseline={baseline} lit={lit} hasImportValue={(c.economics?.annual_import_value_usd ?? 0) > 0} />
           </>
         )}
         {/* #4: the decision first (band above), then the moves and why the
@@ -511,7 +513,7 @@ function PlanSearch({ id, c, setCase }: CaseCtx) {
             comes after. Money inputs open in a drawer. */}
         {/* Top to bottom: the decision (band), every move searched, then why
             (left) beside what to do next (right); the rest folds (17 Oct). */}
-        {result && <AllMoves result={result} onDraft={draft} stale={stale} product={c.product} asOf={c.date} />}
+        {result && <AllMoves result={result} onDraft={draft} stale={stale} hasImportValue={(c.economics?.annual_import_value_usd ?? 0) > 0} product={c.product} asOf={c.date} />}
         {result && (
           <div>
             {lead && (
@@ -703,7 +705,11 @@ function PlanBand({
   product,
   backtest,
   result,
+  hasImportValue,
+  onAddImportValue,
 }: {
+  hasImportValue: boolean;
+  onAddImportValue: () => void;
   result?: PlanResult;
   plan: Plan;
   product?: Product | null;
@@ -758,7 +764,15 @@ function PlanBand({
           {demoted ? <p className="text-[13px] text-dim">{demoted} more cleared it but not your operating inputs.</p> : null}
         </div>
         <div className="biz-card p-6">
-          <BandNet plan={plan} below={below} stale={stale} objective={objective} />
+          {!stale && !plan.operations && (!hasImportValue || plan.net_priced === false) ? (
+            <>
+              <p className="eyebrow">Yearly saving</p>
+              <p className="mt-1 text-[22px] leading-tight text-dim">Not calculated</p>
+              <button type="button" className="mt-2 inline-flex min-h-11 items-center text-sm text-ok underline underline-offset-2" onClick={onAddImportValue} aria-haspopup="dialog">
+                {hasImportValue ? "Edit money inputs" : "Add import value"}
+              </button>
+            </>
+          ) : <BandNet plan={plan} below={below} stale={stale} objective={objective} />}
         </div>
       </div>
     </section>
@@ -857,7 +871,7 @@ function outcome(p: Plan | undefined) {
   return <Chip tone={k === "below_confidence_bar" ? "ask" : undefined}>{k === "below_confidence_bar" ? "△ " : ""}{rejectionLabels[k] ?? k}</Chip>;
 }
 
-function LiveTable({ rows, baseline, lit }: { rows: Row[]; baseline: Plan | null; lit: string | null }) {
+function LiveTable({ rows, baseline, lit, hasImportValue }: { rows: Row[]; baseline: Plan | null; lit: string | null; hasImportValue: boolean }) {
   return (
     <ScrollX label="Moves checked so far">
       <table className="w-full min-w-[640px] border-collapse border border-edge bg-sheet text-[13px] shadow-[4px_4px_0_var(--shadow)]">
@@ -875,7 +889,7 @@ function LiveTable({ rows, baseline, lit }: { rows: Row[]; baseline: Plan | null
             <td className="px-3.5 py-2.5">Current setup</td>
             <td className="px-3.5 py-2.5">{baseline ? <Chip>Baseline</Chip> : "…"}</td>
             <td className="px-3.5 py-2.5">—</td>
-            <td className="px-3.5 py-2.5">{baseline ? "$0" : ""}</td>
+            <td className="px-3.5 py-2.5">{baseline ? hasImportValue ? "$0" : "Not calculated" : ""}</td>
           </tr>
           {rows.map((r) => (
             <tr key={r.key} className={cx("border-b border-line last:border-0 transition-colors", lit === r.key && "bg-ok-wash")}>
@@ -885,7 +899,7 @@ function LiveTable({ rows, baseline, lit }: { rows: Row[]; baseline: Plan | null
               </td>
               <td className="px-3.5 py-2.5">{r.plan ? outcome(r.plan) : <span className="text-dim">{r.started ? "Checking precedent…" : "Queued"}</span>}</td>
               <td className="px-3.5 py-2.5">{r.plan ? <MiniRuler value={r.plan.verdict?.confidence} /> : null}</td>
-              <td className="px-3.5 py-2.5">{r.plan ? netText(r.plan) : ""}</td>
+              <td className="px-3.5 py-2.5">{r.plan ? !r.plan.operations && (!hasImportValue || r.plan.net_priced === false) ? "Not calculated" : netText(r.plan) : ""}</td>
             </tr>
           ))}
         </tbody>
@@ -953,7 +967,7 @@ function Reasoning({ text }: { text: string }) {
   );
 }
 
-function AllMoves({ result, onDraft, stale, product, asOf }: { result: PlanResult; onDraft: (key: string) => void; stale?: boolean; product?: Product | null; asOf?: string | null }) {
+function AllMoves({ result, onDraft, stale, hasImportValue, product, asOf }: { result: PlanResult; onDraft: (key: string) => void; stale?: boolean; hasImportValue: boolean; product?: Product | null; asOf?: string | null }) {
   const rejected = result.rejected ?? [];
   // Shown plans first, then the rest closest first (precedent check, then
   // net), matching the band (DESIGN.md: "every row greyed, closest first");
@@ -971,6 +985,12 @@ function AllMoves({ result, onDraft, stale, product, asOf }: { result: PlanResul
   const moves = every.length - noChange.length;
   const [open, setOpen] = useState(false);
   const all = open ? every : every.slice(0, 3);
+  const remaining = every.slice(3);
+  const remainingMoves = remaining.filter((p) => p.rejection_kind !== "current_setup").length;
+  const remainingSetup = remaining.some((p) => p.rejection_kind === "current_setup");
+  const moreLabel = remainingMoves
+    ? `Show the other ${remainingMoves} ${remainingMoves === 1 ? "move" : "moves"}${remainingSetup ? " and the current setup" : ""}`
+    : "Show the current setup";
   const small = smallestSupported(result.plans ?? [], product);
   // A result stored before D341 keeps its net-only order (it is the order
   // the stored backtest read); say so when that could differ.
@@ -1041,7 +1061,7 @@ function AllMoves({ result, onDraft, stale, product, asOf }: { result: PlanResul
                     )}
                   </td>
                   <td className="whitespace-nowrap py-3.5 pr-4 font-mono text-[17px] tabular-nums max-sm:p-0 max-sm:text-right">
-                    {stale ? <span className="font-sans text-sm text-dim">{copy.stale.hidden}</span> : netText(p)}
+                    {stale ? <span className="font-sans text-sm text-dim">{copy.stale.hidden}</span> : !p.operations && (!hasImportValue || p.net_priced === false) ? <span className="font-sans text-sm text-dim">Not calculated</span> : netText(p)}
                     {p.operations && !stale && <OpsScope ops={p.operations} className="mt-1 max-w-[30ch] whitespace-normal font-sans text-[11px]" />}
                   </td>
                   <td className="py-3.5 text-right max-sm:col-span-2 max-sm:p-0 max-sm:text-left empty:max-sm:hidden">
@@ -1059,7 +1079,7 @@ function AllMoves({ result, onDraft, stale, product, asOf }: { result: PlanResul
       </div>
       {every.length > 3 && (
         <button type="button" className="mt-3 inline-flex min-h-11 items-center text-sm text-ok hover:underline" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-          {open ? "Show the top 3" : `Show the other ${every.length - 3}, including the ones that don't work`}
+          {open ? "Show the top 3" : moreLabel}
         </button>
       )}
       {open && result.duty_rates_note && <p className="duo mt-2 text-xs text-dim">Duty rates: {result.duty_rates_note}</p>}

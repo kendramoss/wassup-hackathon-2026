@@ -195,7 +195,13 @@ func (a *api) extractSource(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	familyReason := ""
-	if family == "" {
+	structuredName := name
+	if structuredName == "" && sf != nil {
+		structuredName = strings.TrimSpace(sf.Product)
+	}
+	_, structuredSheet, _ := sheetDraftWhy(sf, structuredName, family, nil)
+	_, structuredOCR := ocrDraft(sf, structuredName, family, nil)
+	if family == "" && !structuredSheet && !structuredOCR {
 		// No family chosen, in the file or as a hint (#1159): guess one from
 		// the name and the document, so the parts get groups and the plan has
 		// something to move. It is marked "ai", never presented as the file's.
@@ -504,9 +510,7 @@ func sheetDraftWhy(sf *extract.SheetFacts, name, family string, tm *planner.Temp
 			return extract.Draft{}, false, "not_a_sheet"
 		}
 	}
-	// A workbook may hold a cover or notes sheet too: the first sheet that
-	// reads as a parts list and states its parts' groups is the draft. A
-	// sheet with no group column is better read by AI, which assigns them.
+	// Read the first structured parts sheet without inventing missing groups.
 	why := ""
 	for i, t := range sf.Tables {
 		var rows [][]string
@@ -521,9 +525,7 @@ func sheetDraftWhy(sf *extract.SheetFacts, name, family string, tm *planner.Temp
 		}
 		n := name
 		if n == "" {
-			// A sheet sent without a product name: a stand-in the draft shows
-			// for the user to change, so the rows are still read by code.
-			n = "Your product"
+			n = "Parts list"
 		}
 		p, warnings, err := bom.Parse(rows, bom.Options{Name: n, Family: family, Template: tm})
 		switch {
@@ -533,18 +535,30 @@ func sheetDraftWhy(sf *extract.SheetFacts, name, family string, tm *planner.Temp
 		case err != nil:
 			why += fmt.Sprintf("+s%d:%s:%d", i+1, parseErrKind(err), len(rows))
 			continue
-		case !statesGroups(p):
-			n := 0
+		}
+		statedGroups := false
+		for _, h := range rows[0] {
+			if strings.Contains(strings.ToLower(h), "group") {
+				statedGroups = true
+			}
+		}
+		if tm != nil || len(rows[0]) > 2 && !statedGroups {
+			grouped := true
 			for _, c := range p.Components {
 				if c.Group == "" {
-					n++
+					grouped = false
 				}
 			}
-			why += fmt.Sprintf("+s%d:no_group:%d/%d", i+1, n, len(p.Components))
-			continue
+			if !grouped {
+				why += fmt.Sprintf("+s%d:no_group:%d", i+1, len(rows))
+				continue
+			}
 		}
 		if warnings == nil {
 			warnings = []string{}
+		}
+		if name == "" {
+			p.Name = ""
 		}
 		return extract.Draft{Source: "sheet", Product: p, Plants: []extract.Plant{}, Components: []extract.Row{}, Operations: []extract.Row{}, Warnings: warnings, Questions: []extract.Question{}}, true, ""
 	}
@@ -652,20 +666,6 @@ func parseErrKind(err error) string {
 	return "other"
 }
 
-// statesGroups is whether a parsed sheet has parts and gives every part a
-// group of the template (#1180).
-func statesGroups(p domain.Product) bool {
-	if len(p.Components) == 0 {
-		return false
-	}
-	for _, c := range p.Components {
-		if c.Group == "" {
-			return false
-		}
-	}
-	return true
-}
-
 var spacedCode = regexp.MustCompile(`^[A-Za-z0-9]+(-\s*[A-Za-z0-9]+)+$`)
 
 // ocrDraft builds a draft from the OCR tables of a scanned parts list, one
@@ -741,7 +741,14 @@ func ocrDraft(sf *extract.SheetFacts, name, family string, tm *planner.Template)
 		}
 		rows = append(rows, row)
 	}
-	p, warnings, err := bom.Parse(rows, bom.Options{Name: name, Family: family, Template: tm})
+	n := name
+	if n == "" {
+		n = "Parts list"
+	}
+	p, warnings, err := bom.Parse(unmaskGroupCells(rows, tm), bom.Options{Name: n, Family: family, Template: tm})
+	if name == "" {
+		p.Name = ""
+	}
 	if err != nil || len(p.Components) == 0 {
 		return extract.Draft{}, false
 	}

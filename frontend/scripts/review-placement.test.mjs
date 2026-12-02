@@ -134,7 +134,8 @@ test("plan (legacy result): suggestion note, bounded best-of wording and the pla
   assert.match(t, /^Best of the moves searched|Best of the moves searched/);
   assert.doesNotMatch(t, /optimal|cheapest|guarantee/i);
   assert.match(all(app), /Moves (that work|searched)/, "the moves table is intact");
-  assert.match(all(app), /Net per year · illustrative/);
+  assert.match(all(app), /Not calculated/);
+  assert.match(all(app), /Add import value/);
   assert.match(all(app), /Money assumptions/);
 });
 
