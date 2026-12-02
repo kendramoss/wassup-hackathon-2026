@@ -86,6 +86,7 @@ func TestAssemblyRowMatchesOnlyTheAssembly(t *testing.T) {
 // once with a fixed reason, never sent to a model.
 func TestSheetWithNoCountryColumnIsRefusedAtOnce(t *testing.T) {
 	keys := apikey.New(apikey.NewMemory())
+	family := &fakeFamily{}
 	raw := llm.FakeText(preserveAnswer)
 	hs := newHarnessWith(t, RegimeGeneral, func(d *Deps) {
 		d.APIKeys = keys
@@ -93,15 +94,15 @@ func TestSheetWithNoCountryColumnIsRefusedAtOnce(t *testing.T) {
 		guarded := d.Privacy.GuardModel(raw, "issue-1262")
 		d.MediaExtractor = extract.New(guarded, "test")
 		d.Extractor = extract.New(guarded, "test")
-		d.Family = &fakeFamily{}
+		d.Family = family
 	})
 	key := issueSourceKey(t, keys, "owner")
 	code, out := extractStatus(t, hs, key, []upload{{"parts.csv", "text/csv", []byte("name,qty\nMotor,1\nFan,2\n")}})
 	if code != 400 || out["message"] != "invalid input: country:missing" {
 		t.Fatalf("got %d %v", code, out)
 	}
-	if len(raw.Calls()) != 0 {
-		t.Fatalf("%d model calls", len(raw.Calls()))
+	if len(raw.Calls()) != 0 || family.got != "" {
+		t.Fatalf("%d model calls, family check %q", len(raw.Calls()), family.got)
 	}
 }
 
