@@ -25,6 +25,7 @@ import { useWorkspaceRole } from "@/lib/use-role";
 import type { MarketCode } from "@/lib/market";
 import { allCountries, countryCodes } from "@/lib/countries";
 import { BusinessBar } from "./business-bar";
+import { useSignedIn } from "../sign-in";
 import { BomDrop } from "./business-bom-drop";
 import "./business.css";
 
@@ -37,22 +38,22 @@ const regions: { name: string; items: Choice[] }[] = [
     name: "North America",
     items: [
       { code: "us", name: "United States", what: "Full check, with the import tax and changes that could lower it" },
-      { code: "ca", name: "Canada", what: "Rules check only" },
-      { code: "mx", name: "Mexico", what: "Rules check only" },
+      { code: "ca", name: "Canada", what: "Rules check. Needs the tariff (HS) codes of the parts" },
+      { code: "mx", name: "Mexico", what: "Rules check. Needs the tariff (HS) codes of the parts" },
     ],
   },
   {
     name: "Europe",
     items: [
-      { code: "eu", name: "European Union", what: "Rules check, some goods only" },
-      { code: "uk", name: "United Kingdom", what: "Rules check, some goods only" },
+      { code: "eu", name: "European Union", what: "Rules check, some goods only. Needs tariff (HS) codes" },
+      { code: "uk", name: "United Kingdom", what: "Rules check, some goods only. Needs tariff (HS) codes" },
     ],
   },
   {
     name: "Asia and Pacific",
     items: [
-      { code: "kr", name: "South Korea", what: "Rules check only" },
-      { code: "au", name: "Australia", what: "Rules check only" },
+      { code: "kr", name: "South Korea", what: "Rules check. Needs the tariff (HS) codes of the parts" },
+      { code: "au", name: "Australia", what: "Rules check. Needs the tariff (HS) codes of the parts" },
     ],
   },
 ];
@@ -160,13 +161,26 @@ export function BusinessCheck() {
       </div>
     );
   const draft = readDraft();
-  const step = stepInUrl() === 2 && draft?.name.trim() ? 2 : 1;
+  // From the answers page (#1185): "Check again" (?only=ca) re-checks only
+  // the country that did not finish, on step 2 with the same parts; "another
+  // country" (?fresh=1) keeps the parts but unticks the countries checked.
+  const q = new URLSearchParams(window.location.search);
+  const only = q.get("only");
+  let step: 1 | 2 = stepInUrl() === 2 && draft?.name.trim() ? 2 : 1;
+  if (draft && only && marketCodes.has(only)) {
+    draft.markets = [only as MarketCode];
+    if (draft.name.trim() && draft.parts.some((p) => p.name.trim())) step = 2;
+  } else if (draft && q.get("fresh") === "1") {
+    draft.markets = [];
+    step = 1;
+  }
   return <CheckForm draft={draft} initialStep={step} />;
 }
 
 function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1 | 2 }) {
   const router = useRouter();
   const noCreate = !canCreate(useWorkspaceRole());
+  const signedIn = useSignedIn();
   const id = useId();
   const [step, setStep] = useState<1 | 2>(initialStep);
   const [name, setName] = useState(draft?.name ?? "");
@@ -191,7 +205,9 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
   // it, so Back doesn't lead to an empty step. Back and Forward then move
   // between the steps.
   useEffect(() => {
-    if (initialStep === 1 && stepInUrl() === 2) window.history.replaceState(null, "", window.location.pathname);
+    const q = new URLSearchParams(window.location.search);
+    if (q.has("only") || q.has("fresh")) window.history.replaceState(null, "", initialStep === 2 ? `${window.location.pathname}?step=2` : window.location.pathname);
+    else if (initialStep === 1 && stepInUrl() === 2) window.history.replaceState(null, "", window.location.pathname);
     const onPop = () => {
       moved.current = true;
       setProblem(null);
@@ -236,9 +252,18 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
     setParts(t.parts.length ? t.parts : [blank()]);
     setAssembly(t.assembly);
     setBom({ source_id: r.source_id, expires_at: r.expires_at, file, product: r.product, family: r.family, familyGuessed: r.family_source === "ai" && !!r.family, economics: r.economics, ...t });
-    setErrors({});
     setProblem(null);
-    if (step === 1 && n.trim()) goTo(2);
+    if (n.trim()) {
+      setErrors({});
+      if (step === 1) goTo(2);
+      return;
+    }
+    // The file gave no product name (#1179): say the list was read and ask
+    // for the name, instead of staying on step 1 with no sign of it.
+    const count = t.parts.length;
+    if (step === 2) goTo(1);
+    setErrors({ [`${id}-name`]: `Your parts list is read: ${count} part${count === 1 ? "" : "s"}. Add the product name to continue.` });
+    setTimeout(() => focusField(`${id}-name`), 0);
   };
 
   const focusField = (fid: string) => {
@@ -426,7 +451,10 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
                 <span className="mono">1 of 2</span>Your product
               </p>
               <h1 ref={heading} tabIndex={-1}>Check your product</h1>
-              <p className="biz-sub">Two short steps. Then you see the likely country and the import tax.</p>
+              <p className="biz-sub">Two short steps. Then you see the likely country.</p>
+              {signedIn === false && (
+                <p className="biz-filled">Sign in with Google to run the check. The button is at the top right. You can fill this in first: it is kept.</p>
+              )}
             </div>
             <form className="biz-form" onSubmit={next} noValidate>
               <div className="biz-field">
@@ -488,7 +516,9 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
                   <summary>Other countries: coming soon</summary>
                   <p>
                     The United States check uses past decisions by U.S. Customs (CBP) on similar products. The other countries here are
-                    checked against their own written origin rules. Countries not listed, such as China, India or Vietnam, are not checked yet.
+                    checked against their own written origin rules, which need the tariff (HS) code of the product and its parts. This form does
+                    not ask for codes, so for these countries you add them on the answer page or use the full form. Countries not listed, such
+                    as China, India or Vietnam, are not checked yet.
                   </p>
                 </details>
               </fieldset>
@@ -514,7 +544,7 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
                 </p>
                 <h1 ref={heading} tabIndex={-1}>{busy ? "Checking your product" : "List the main parts"}</h1>
                 <p className="biz-sub">
-                  {busy ? "This usually takes about 5 seconds. Your parts are kept if you go back." : "For each part, say which country makes it. Start with the biggest parts."}
+                  {busy ? "This usually takes 30 to 60 seconds. Your parts are kept if you go back." : "For each part, say which country makes it. Start with the biggest parts."}
                 </p>
               </div>
               {busy ? (
@@ -625,7 +655,7 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
               <aside aria-label="What happens next" className="biz-next">
                 <h2>What happens next</h2>
                 <ol>
-                  <li><span className="mono">1</span>{markets.length > 1 ? `You see an answer for each of the ${markets.length} countries. It takes about 5 seconds.` : "You see the likely country and the import tax. It takes about 5 seconds."}</li>
+                  <li><span className="mono">1</span>{markets.length > 1 ? `You see an answer for each of the ${markets.length} countries. It takes 30 to 60 seconds.` : "You see the likely country. It takes 30 to 60 seconds."}</li>
                   <li><span className="mono">2</span>UndeLabs may ask a few questions about how the parts are made. Answering is optional.</li>
                   <li><span className="mono">3</span>{markets.includes("us") ? "You see which production changes could lower the U.S. tax." : "Plans for production changes are for the United States only for now."}</li>
                 </ol>
@@ -685,7 +715,7 @@ function CheckProgress({ stages, since, parts, runs }: { stages: PredictStage[];
         </ol>
         <p className="biz-progress-foot">
           <span className="mono">{secs} s</span>
-          {secs >= 20 && <span>Taking longer than usual. Still working.</span>}
+          {secs >= 75 && <span>Taking longer than usual. Still working.</span>}
         </p>
       </section>
       {runs.length > 1 && (
