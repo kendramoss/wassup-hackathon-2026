@@ -11,6 +11,7 @@ import { opsActive } from "@/lib/ops";
 import { OPS_UNREADABLE, OperationalFields, useOpsValidity } from "./operational-fields";
 import { Button, Country, Drawer, Flag, cx } from "./ui";
 import { useGroupName } from "./grouping";
+import { useFadeOnChange } from "./motion";
 
 // Money inputs (DESIGN.md step 1, locked 16 Oct, option C of c-money.html;
 // frames p-money-quick, p-money-each): imports a year, a duty rate per
@@ -99,6 +100,7 @@ export function MoneyDrawer({
 
   const [e, setE] = useState<Economics>(() => ({ illustrative: true, ...(value ?? {}) }));
   const [mode, setMode] = useState<"quick" | "each">(Object.keys(value?.group_costs ?? {}).length ? "each" : "quick");
+  useFadeOnChange(`${id}-cost-panel`, mode);
   const start = base ? groups.reduce((s, g) => s + (value?.group_costs?.[g]?.[base.id] ?? 0), 0) : 0;
   const [total, setTotal] = useState<number | undefined>(start || undefined);
   const [more, setMore] = useState(40);
