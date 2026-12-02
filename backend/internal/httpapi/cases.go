@@ -515,6 +515,11 @@ type predictRequest struct {
 	// source (sourceBody); a client's values are discarded before this.
 	SourceFacts       string `json:"source_facts"`
 	SourceFactsStatus string `json:"source_facts_status"`
+	// SourceID and SourceExpiresAt are the PredictRequest reference fields:
+	// accepted and ignored here. The stored source is resolved, and its expiry
+	// enforced, by the privacy layer before this decode; without it they do nothing.
+	SourceID        string `json:"source_id,omitempty"`
+	SourceExpiresAt string `json:"source_expires_at,omitempty"`
 }
 
 func (a *api) predict(w http.ResponseWriter, r *http.Request) {

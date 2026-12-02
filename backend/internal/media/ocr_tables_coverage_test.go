@@ -10,12 +10,33 @@ import (
 // tells a consumer which printed lines are structured.
 
 func oneCellRow(i int, text string) row {
-	return mkRow(i, mk(base[0], text))
+	return mkRow(i, mk(base[3], text))
 }
 
-func TestTablesWrappedOneCellRowMidTableLeavesLaterRowsUncovered(t *testing.T) {
+// #1199: a one-cell line that starts under a column is the wrapped part of a
+// cell of the row above, so it is a structured line and the rows after it stay
+// in the table. A one-cell line that starts off every column still ends it.
+func TestTablesWrappedOneCellRowMidTableStaysInTheTable(t *testing.T) {
 	rows := synth(base, 5, nil)
 	rows[3] = oneCellRow(3, "wrapped")
+	tp := tablesOf(rows, 1, 1, nil, newProvBudget(1<<20))
+	if len(tp) != 1 || tp[0].Unanchored {
+		t.Fatalf("expected an anchored table: %+v", tp)
+	}
+	got := tp[0]
+	if got.Partial || len(got.Reason) != 0 {
+		t.Fatalf("a wrapped line is not a skipped row: partial=%v reason=%v", got.Partial, got.Reason)
+	}
+	for n := 1; n <= len(rows); n++ {
+		if !got.Covered(n) {
+			t.Errorf("line %d should be structured", n)
+		}
+	}
+}
+
+func TestTablesOneCellRowOffEveryColumnEndsTheTableAndLaterRowsAreUncovered(t *testing.T) {
+	rows := synth(base, 5, nil)
+	rows[3] = mkRow(3, mk(base[0]-60, "footer"))
 	tp := tablesOf(rows, 1, 1, nil, newProvBudget(1<<20))
 	if len(tp) != 1 || tp[0].Unanchored {
 		t.Fatalf("expected an anchored head: %+v", tp)
@@ -23,9 +44,6 @@ func TestTablesWrappedOneCellRowMidTableLeavesLaterRowsUncovered(t *testing.T) {
 	got := tp[0]
 	if !got.Partial || !reflect.DeepEqual(got.Reason, []string{"skipped_rows"}) {
 		t.Fatalf("rows after a one-cell row must be reported: partial=%v reason=%v", got.Partial, got.Reason)
-	}
-	if got.Rows != len(rows) {
-		t.Fatalf("Rows = %d, want %d", got.Rows, len(rows))
 	}
 	for n := 1; n <= 3; n++ {
 		if !got.Covered(n) {
@@ -39,7 +57,7 @@ func TestTablesWrappedOneCellRowMidTableLeavesLaterRowsUncovered(t *testing.T) {
 	}
 }
 
-func TestTablesContinuationSkipsOneCellRowAndSaysSo(t *testing.T) {
+func TestTablesContinuationKeepsWrappedOneCellRow(t *testing.T) {
 	first := tablesOf(synth(base, 4, nil), 1, 1, nil, newProvBudget(1<<20))[0]
 	rows := synth(base, 4, nil)[1:]
 	rows[1] = oneCellRow(2, "wrapped")
@@ -52,11 +70,8 @@ func TestTablesContinuationSkipsOneCellRowAndSaysSo(t *testing.T) {
 	if len(tp) != 1 || tp[0].Unanchored || !tp[0].Continued {
 		t.Fatalf("continuation lost: %+v", tp)
 	}
-	if tp[0].Covered(2) || len(tp[0].Lines) != 3 {
-		t.Fatalf("the one-cell line must be uncovered: %d lines", len(tp[0].Lines))
-	}
-	if tp[0].Partial {
-		t.Fatalf("a one-cell wrapped line is not a skipped table row: %v", tp[0].Reason)
+	if !tp[0].Covered(2) || len(tp[0].Lines) != 4 || tp[0].Partial {
+		t.Fatalf("the wrapped line must be structured: %d lines partial=%v", len(tp[0].Lines), tp[0].Partial)
 	}
 }
 
