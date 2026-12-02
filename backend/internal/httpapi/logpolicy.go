@@ -48,7 +48,6 @@ func LogPolicy(models ...string) *logsafe.Policy {
 	}
 	p.Allow("class", logsafe.OneOf(classes...))
 	p.Allow("privacy_reason", logsafe.OneOf(privacyBlockReasons()...))
-	p.AllowMessage("invalid input")
 	p.Allow("invalid_reason", invalidReasonRule)
 	return p
 }
