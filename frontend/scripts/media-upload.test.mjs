@@ -37,3 +37,8 @@ test("the banner says a simulated draft is not the user's parts", () => {
   assert.match(mediaBanner(true), /did not read your file/);
   assert.match(mediaBanner(false), /Check every part/);
 });
+
+// #1278: an empty file is named, not sent to be refused.
+test("an empty file is refused with its name", () => {
+  assert.deepEqual(routeFor([{ name: "empty.csv", type: "text/csv", size: 0 }]), { error: "empty.csv is empty. Check that it was saved, then pick it again." });
+});
