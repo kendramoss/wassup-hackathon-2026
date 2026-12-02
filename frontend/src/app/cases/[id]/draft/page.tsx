@@ -8,7 +8,7 @@ export const metadata: Metadata = { title: "Draft for broker" };
 export default function Page() {
   return (
     <>
-      <AppBar active="cases" />
+      <AppBar />
       {/* #685: phone tap targets and type (globals.css) */}
       <div className="touch44 contents">
         <Suspense fallback={<PageLoading label="Loading the case…" />}>
