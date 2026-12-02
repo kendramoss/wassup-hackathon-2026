@@ -76,7 +76,7 @@ func TestLexiconOnlyNamesStayTokenizedWhenCued(t *testing.T) {
 	}
 }
 
-var personHeaders = []string{"Name", "Approved by", "Prepared by", "Signed by", "Checked by", "Reviewed by", "Contact", "Owner", "Buyer", "Engineer", "Inspector"}
+var personHeaders = []string{"Approved by", "Prepared by", "Signed by", "Checked by", "Reviewed by", "Contact", "Owner", "Buyer", "Engineer", "Inspector"}
 
 func TestLexiconOnlyNamesInPersonColumnsStayTokenized(t *testing.T) {
 	i := 0
@@ -137,4 +137,26 @@ func TestLexiconOnlyNamesInFreeContextsAreTheDocumentedResidual(t *testing.T) {
 			})
 		})
 	}
+}
+
+// #1199: a bare "Name" column of a parts list names the part, so its cells
+// reach the model as written; a group id that contains one of them is kept.
+func TestBareNameColumnKeepsPartNames(t *testing.T) {
+	partProject(t, "f1name", func(p *confidential.Projector) error {
+		out, _, err := p.DocRows([]confidential.DocRow{
+			row(1, "Part no.", "Name", "Country", "Group"),
+			row(2, "HG-5001", "switch", "China", "switch_cord_minor_parts"),
+			row(3, "HG-3002", "fan", "China", "motor_fan_assembly"),
+		})
+		if err != nil {
+			return err
+		}
+		for i, want := range [][]string{{"switch", "switch_cord_minor_parts"}, {"fan", "motor_fan_assembly"}} {
+			cells := out[i+1].Cells
+			if cells[1] != want[0] || cells[3] != want[1] {
+				t.Errorf("row %d: %v", i+2, cells)
+			}
+		}
+		return nil
+	})
 }
