@@ -106,6 +106,7 @@ type Config struct {
 	// FallbackFastPath is the auto-accept bar for a prediction the fallback
 	// model made. 0 (the default) always sends it to review.
 	FallbackFastPath float64
+	EngineTimeout    time.Duration
 
 	// Model call behaviour.
 	LLMTimeout      time.Duration
@@ -474,6 +475,7 @@ func FromEnv(getenv func(string) string) (Config, error) {
 		FallbackEngineLocation: e.str("FALLBACK_ENGINE_LOCATION", "global"),
 		EngineAttempts:         e.integer("ENGINE_ATTEMPTS", 0),
 		FallbackFastPath:       e.float("FALLBACK_FAST_PATH", 0),
+		EngineTimeout:          e.duration("ENGINE_TIMEOUT", 90*time.Second),
 		LLMTimeout:             e.duration("LLM_TIMEOUT", 30*time.Second), // per attempt; 4 attempts fit Cloud Run's 300 s (D54)
 		LLMMaxRetries:          e.integer("LLM_MAX_RETRIES", 3),
 		LLMCallGap:             e.duration("LLM_CALL_GAP", 0),
@@ -1093,6 +1095,9 @@ func (c Config) validate() error {
 	}
 	if c.LLMTimeout <= 0 {
 		bad("LLM_TIMEOUT must be positive, got %s", c.LLMTimeout)
+	}
+	if c.EngineTimeout < 0 || c.EngineTimeout > 150*time.Second {
+		bad("ENGINE_TIMEOUT must be between 0 and 150s, got %s", c.EngineTimeout)
 	}
 	if c.LLMCallGap < 0 {
 		bad("LLM_CALL_GAP must be zero or positive, got %s", c.LLMCallGap)
