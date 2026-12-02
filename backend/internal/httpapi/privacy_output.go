@@ -46,6 +46,7 @@ func (b *privacyBuffer) Flush() {}
 func modelView(r *http.Request, p principal) bool {
 	return confidential.ModelAudience(r.Context()) || p.HasKey || !p.signedIn()
 }
+
 // publicExampleRead is a signed-out browser reading a pinned example: public
 // data from published rulings, shown to the person as written, never to a
 // model or an API key.
