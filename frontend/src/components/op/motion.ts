@@ -79,7 +79,7 @@ export function useFadeOnChange(target: string | RefObject<HTMLElement | null>, 
   const side = opts.box ?? "self";
   useLayoutEffect(() => {
     const heights = heightsRef.current;
-    const get = () => (typeof target !== "string" ? target.current : typeof document === "undefined" ? null : document.getElementById(target));
+    const get = () => (typeof target !== "string" ? target.current : typeof document === "undefined" || typeof document.getElementById !== "function" ? null : document.getElementById(target));
     const el = get();
     const box = side === "parent" ? el?.parentElement : el;
     const from = heights.last;
