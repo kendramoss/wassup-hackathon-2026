@@ -234,10 +234,18 @@ func DefaultPolicy() *Policy {
 	// logged under "warning"; arbitrary text is never printed by the policy.
 	p.keys["warning"] = OneOf(productionConfigWarnings...)
 	// Why a sheet went to the AI reader: fixed codes and counts only (#1180).
-	p.keys["why"] = Enum()
+	p.keys["why"] = whyRule
 	p.keys["err"] = errRule
 	p.keys["route"] = routeRule(p.routes)
 	return p
+}
+
+// whyRule accepts only the source import's fallback codes, such as
+// "s1:no_group:6/13+s2:no_name:18": a sheet number, a fixed reason and counts.
+var whyRE = regexp.MustCompile(`^(?:no_tables|not_a_sheet)$|^s[0-9]{1,2}:(no_rows|no_name|made_in|hts|header|name_or_country|plant|too_many_rows|no_parts|other|no_group):[0-9]{1,4}(/[0-9]{1,4})?(\+s[0-9]{1,2}:(no_rows|no_name|made_in|hts|header|name_or_country|plant|too_many_rows|no_parts|other|no_group):[0-9]{1,4}(/[0-9]{1,4})?){0,7}$`)
+
+func whyRule(v slog.Value) (slog.Value, bool) {
+	return v, v.Kind() == slog.KindString && whyRE.MatchString(v.String())
 }
 
 // Allow registers (or replaces) the rule for key.
