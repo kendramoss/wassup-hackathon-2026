@@ -16,7 +16,7 @@
 // and each problem is shown beside its field (#933).
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type ClipboardEvent, type FormEvent, type KeyboardEvent } from "react";
 import { ApiError, unavailableMessage, streamPredict, type Component, type ImportResponse, type PredictRequest, type PredictStage } from "@/lib/api/client";
 import { predictBody } from "@/lib/product-facts-reconcile";
 import { familyName } from "@/lib/families";
@@ -24,7 +24,8 @@ import { isSigninRequired, canCreate } from "@/lib/roles";
 import { useWorkspaceRole } from "@/lib/use-role";
 import type { MarketCode } from "@/lib/market";
 import { put } from "@/lib/page-cache";
-import { allCountries, countryCodes } from "@/lib/countries";
+import { allCountries } from "@/lib/countries";
+import { matchCountry, suggestCountry } from "@/lib/country-match";
 import { BusinessBar } from "./business-bar";
 import { useSignedIn } from "../sign-in";
 import { BomDrop } from "./business-bom-drop";
@@ -70,27 +71,15 @@ const NAME_MAX = 120;
 const PART_MAX = 120;
 const PARTS_MAX = 40;
 
-// Country names people type, matched to the list's own names (#933). The
-// list's names, its aliases (USA, UK, Viet Nam), and a few common others.
-const byLower = new Map<string, string>();
-for (const [n] of allCountries) byLower.set(n.toLowerCase(), n);
-const nameOfCode = new Map(allCountries.map(([n, c]) => [c, n]));
-for (const [alias, code] of Object.entries(countryCodes)) {
-  const n = nameOfCode.get(code);
-  if (n && !byLower.has(alias.toLowerCase())) byLower.set(alias.toLowerCase(), n);
-}
-for (const [alias, code] of [
-  ["us", "us"], ["u.s.", "us"], ["u.s.a.", "us"], ["america", "us"], ["united states of america", "us"],
-  ["prc", "cn"], ["mainland china", "cn"], ["people's republic of china", "cn"],
-  ["korea", "kr"], ["republic of korea", "kr"], ["great britain", "gb"], ["england", "gb"], ["holland", "nl"],
-] as const) {
-  const n = nameOfCode.get(code);
-  if (n) byLower.set(alias, n);
-}
-export function matchCountry(typed: string): string | null {
-  const t = typed.trim().replace(/\s+/g, " ").toLowerCase();
-  return t ? (byLower.get(t) ?? null) : null;
-}
+// The message for a country that is not on the list: a close typo names the
+// country it likely means (#1204).
+const notListed = (typed: string) => {
+  const meant = suggestCountry(typed);
+  return meant ? `Not on the list. Did you mean ${meant}?` : "Choose a country from the list.";
+};
+
+// Country matching and typo suggestions live in lib/country-match (#1204).
+export { matchCountry } from "@/lib/country-match";
 
 // The backend's steps (D71) in plain words, in the order they run (#930).
 const STAGES: { name: PredictStage["name"]; text: string }[] = [
@@ -307,11 +296,11 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
       else if (seen.has(key)) errs[`${id}-p${i}-name`] = `This part is already on row ${seen.get(key)! + 1}.`;
       else seen.set(key, i);
       if (!p.country.trim()) errs[`${id}-p${i}-country`] = "Add the country that makes this part.";
-      else if (!matchCountry(p.country)) errs[`${id}-p${i}-country`] = "Choose a country from the list.";
+      else if (!matchCountry(p.country)) errs[`${id}-p${i}-country`] = notListed(p.country);
       if (needsCodes && !hsOk(p.hs)) errs[`${id}-p${i}-hs`] = "Write the code as digits, for example 8501.10.";
     }
     if (!assembly.trim()) errs[`${id}-assembly`] = "Add the country where the product is put together.";
-    else if (!matchCountry(assembly)) errs[`${id}-assembly`] = "Choose a country from the list.";
+    else if (!matchCountry(assembly)) errs[`${id}-assembly`] = notListed(assembly);
     if (needsCodes && !hsOk(productHs)) errs[`${id}-product-hs`] = "Write the code as digits, for example 8419.89.";
     return errs;
   };
@@ -426,6 +415,34 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
     setParts((xs) => [...xs, blank()]);
     if (focus) setTimeout(() => document.getElementById(`${id}-p${i}-name`)?.focus(), 0);
   };
+  // Several lines pasted into a part name or country fill one row per line,
+  // from this row down (#1205); two columns copied from a spreadsheet fill
+  // the name and the country. One line pastes as usual.
+  const pasteRows = (i: number, field: "name" | "country", e: ClipboardEvent<HTMLInputElement>) => {
+    const lines = e.clipboardData
+      .getData("text")
+      .split(/\r\n|\r|\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    if (lines.length < 2 && !lines[0]?.includes("\t")) return;
+    e.preventDefault();
+    const rows = lines.slice(0, PARTS_MAX - i).map((l) => l.split("\t").map((c) => c.trim()));
+    setParts((xs) => {
+      const next = [...xs];
+      rows.forEach((cells, k) => {
+        const at = i + k;
+        const row = { ...(next[at] ?? blank()) };
+        if (field === "name") {
+          row.name = cells[0].slice(0, PART_MAX);
+          if (cells[1] !== undefined) row.country = cells[1].slice(0, PART_MAX);
+        } else row.country = cells[0].slice(0, PART_MAX);
+        next[at] = row;
+      });
+      return next;
+    });
+    setErrors({});
+    setProblem(lines.length > PARTS_MAX - i ? `Only the first ${PARTS_MAX - i} lines fit: ${PARTS_MAX} parts is the most here.` : null);
+  };
   const removePart = (i: number) => {
     setErrors({});
     setProblem(null);
@@ -446,7 +463,35 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
 
   const err = (fid: string) => errors[fid];
   const described = (fid: string) => (errors[fid] ? `${fid}-err` : undefined);
-  const fieldError = (fid: string) => (errors[fid] ? <span id={`${fid}-err`} className="biz-field-error">{errors[fid]}</span> : null);
+  // A close typo's message offers the country it likely means (#1204).
+  const applySuggestion = (fid: string, country: string) => {
+    if (fid === `${id}-assembly`) {
+      setAssembly(country);
+      clear(fid);
+    } else {
+      const i = Number(fid.slice(`${id}-p`.length).split("-")[0]);
+      setPart(i, "country", country);
+    }
+    document.getElementById(fid)?.focus();
+  };
+  const fieldError = (fid: string) => {
+    const msg = errors[fid];
+    if (!msg) return null;
+    const meant = /Did you mean (.+)\?$/.exec(msg)?.[1];
+    return (
+      <span id={`${fid}-err`} className="biz-field-error">
+        {msg}
+        {meant && (
+          <>
+            {" "}
+            <button type="button" className="biz-link biz-suggest" onClick={() => applySuggestion(fid, meant)}>
+              Use {meant}
+            </button>
+          </>
+        )}
+      </span>
+    );
+  };
 
   return (
     <div className="biz">
@@ -599,11 +644,11 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
                         return (
                           <tr key={i}>
                             <td>
-                              <input id={nf} type="text" aria-label={`Part ${i + 1} name`} value={p.name} maxLength={PART_MAX} aria-invalid={err(nf) ? true : undefined} aria-describedby={described(nf)} onChange={(e) => setPart(i, "name", e.target.value)} onKeyDown={onTableKey} placeholder={i === 0 ? "For example: Motor" : ""} autoComplete="off" />
+                              <input id={nf} type="text" aria-label={`Part ${i + 1} name`} value={p.name} maxLength={PART_MAX} aria-invalid={err(nf) ? true : undefined} aria-describedby={described(nf)} onChange={(e) => setPart(i, "name", e.target.value)} onPaste={(e) => pasteRows(i, "name", e)} onKeyDown={onTableKey} placeholder={i === 0 ? "For example: Motor" : ""} autoComplete="off" />
                               {fieldError(nf)}
                             </td>
                             <td>
-                              <input id={cf} type="text" aria-label={`Country that makes part ${i + 1}`} list={`${id}-countries`} value={p.country} maxLength={PART_MAX} aria-invalid={err(cf) ? true : undefined} aria-describedby={described(cf)} onChange={(e) => setPart(i, "country", e.target.value)} onKeyDown={onTableKey} placeholder={i === 0 ? "For example: China" : ""} autoComplete="off" />
+                              <input id={cf} type="text" aria-label={`Country that makes part ${i + 1}`} list={`${id}-countries`} value={p.country} maxLength={PART_MAX} aria-invalid={err(cf) ? true : undefined} aria-describedby={described(cf)} onChange={(e) => setPart(i, "country", e.target.value)} onPaste={(e) => pasteRows(i, "country", e)} onKeyDown={onTableKey} placeholder={i === 0 ? "For example: China" : ""} autoComplete="off" />
                               {fieldError(cf)}
                             </td>
                             {needsCodes && (
