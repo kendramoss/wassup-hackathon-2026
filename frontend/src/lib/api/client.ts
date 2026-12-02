@@ -538,7 +538,7 @@ export const api = {
   },
   // CSV rows the preview already parsed. Empty facts stay in the list so the
   // backend reports that row as failed instead of dropping it.
-  batchItems: (items: { name: string; facts: string; date?: string }[], signal?: AbortSignal) =>
+  batchItems: (items: { name: string; facts: string; date?: string; jurisdiction?: string }[], signal?: AbortSignal) =>
     post<BatchResponse>("/cases/batch", { items }, signal),
   rename: (id: string, display_name: string) => post<CaseResponse>(`/cases/${enc(id)}`, { display_name }, undefined, "PATCH"),
   deleteCase: (id: string) => call<void>(`/cases/${enc(id)}`, { method: "DELETE" }),
