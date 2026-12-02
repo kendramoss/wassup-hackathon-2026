@@ -43,6 +43,16 @@ func TestSourceSheetKeepsItsGroupsThroughPrivacy(t *testing.T) {
 			}
 		}
 	}()
+	var seen [][]string
+	sheetRowsHook = func(rows [][]string) { seen = rows }
+	defer func() { sheetRowsHook = nil }()
+	defer func() {
+		if t.Failed() {
+			for _, r := range seen {
+				t.Logf("row %q", r)
+			}
+		}
+	}()
 	key := issueSourceKey(t, keys, "owner")
 	before := len(raw.Calls())
 	draft := draftOf(t, hs, key, []upload{{"heatgun-bom.csv", "text/csv", csv}}, map[string]string{"family": "motorised_tools_small_appliances"})

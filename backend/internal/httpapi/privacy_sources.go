@@ -507,6 +507,9 @@ func sheetDraftWhy(sf *extract.SheetFacts, name, family string, tm *planner.Temp
 				rows = append(rows, rf.Cells)
 			}
 		}
+		if sheetRowsHook != nil {
+			sheetRowsHook(rows)
+		}
 		n := name
 		if n == "" {
 			// A sheet sent without a product name: a stand-in the draft shows
@@ -538,6 +541,9 @@ func sheetDraftWhy(sf *extract.SheetFacts, name, family string, tm *planner.Temp
 	}
 	return extract.Draft{}, false, strings.TrimPrefix(why, "+")
 }
+
+// sheetRowsHook sees the rows the code reader gets; tests only, nil in use.
+var sheetRowsHook func(rows [][]string)
 
 // parseErrKind names a bom.Parse error without any cell value.
 func parseErrKind(err error) string {
