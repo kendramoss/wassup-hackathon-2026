@@ -30,22 +30,22 @@ func CFR177(in Input) string {
 
 	b.WriteString("## 1. Interested parties\n\n")
 	b.WriteString("- Requester: [FILL IN: legal name, address, email and telephone]. Interest in the question (19 C.F.R. § 177.1(c)): [FILL IN: importer, exporter or other interest].\n")
-	b.WriteString("- Importer of record: [FILL IN: name, address and importer number, or \"the requester\"].\n")
+	b.WriteString("- Importer of record: [FILL IN: name and address with the importer number (or \"the requester\")].\n")
 	boughtIn := false
 	if in.Product != nil && len(in.Product.Plants) > 0 {
 		for _, pl := range in.Product.Plants {
-			fmt.Fprintf(&b, "- Manufacturer, %s (%s): [FILL IN: legal name, address and manufacturer identification (MID) code].\n", pl.Name, pl.Country)
+			fmt.Fprintf(&b, "- Manufacturer, %s (%s): [FILL IN: legal name and address with the manufacturer identification (MID) code].\n", pl.Name, pl.Country)
 		}
 		for _, c := range in.Product.Components {
 			boughtIn = boughtIn || c.Plant == ""
 		}
 	} else {
-		b.WriteString("- Manufacturer(s): [FILL IN: legal name, address and manufacturer identification (MID) code of each].\n")
+		b.WriteString("- Manufacturer(s): [FILL IN: legal name and address with the manufacturer identification (MID) code of each].\n")
 	}
 	if boughtIn {
-		b.WriteString("- Suppliers of bought-in components: [FILL IN: names and addresses, if known].\n")
+		b.WriteString("- Suppliers of bought-in components: [FILL IN: names and addresses if known].\n")
 	}
-	b.WriteString("- Agent filing for the requester: [FILL IN: name and address, or delete].\n\n")
+	b.WriteString("- Agent filing for the requester: [FILL IN: name and address (or delete this line)].\n\n")
 
 	b.WriteString("## 2. Port of entry\n\n[FILL IN: the port or ports where the merchandise will be entered, if known].\n\n")
 
