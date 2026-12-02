@@ -15,6 +15,9 @@ const { CasesHome, DemoCard } = await import("../src/components/op/screens/cases
 const { api } = await import("../src/lib/api/client.ts");
 const { forget, load, peek } = await import("../src/lib/page-cache.ts");
 globalThis.window = new EventTarget();
+const stalled = [];
+const stall = () => new Promise((_, no) => stalled.push(() => no(new Error("stopped"))));
+const release = async () => { for (let n = 0; n < 50 && stalled.length; n++) { stalled.splice(0).forEach((f) => f()); await new Promise((r) => setTimeout(r, 0)); } };
 const texts = (app) => app.find((e) => typeof e.type === "string").map((e) => textOf(e)).join(" ");
 
 for (const signedOut of [false, true]) test(`recorded cards need only lists, stable order, signedOut=${signedOut}`, async () => {
@@ -24,23 +27,22 @@ for (const signedOut of [false, true]) test(`recorded cards need only lists, sta
     calls.push(String(url));
     if (url === "/api/v1/cases") return json(signedOut ? { signin_required: { code: "unauthenticated", message: "Sign in" } } : { cases: [...rows].reverse() });
     if (url === "/api/v1/demos") return json({ demos });
-    if (String(url).match(/\/cases\/|\/demos\//)) return new Promise(() => {});
+    if (String(url).match(/\/cases\/|\/demos\//)) return stall();
     return json({});
   };
   const app = deepMount(React.createElement(CasesHome));
   try {
     app.refresh(); await app.flush();
     const t = texts(app);
-    assert.match(t, /Recorded/);
-    assert.match(t, /Thailand/);
-    const cards = app.find((e) => e.type === "article" && /cs-card/.test(e.props.className ?? ""));
+    assert.doesNotMatch(t, /Recorded result not available/);
+    const cards = app.find((e) => typeof e.type === "string" && /\bcs-card\b/.test(e.props?.className ?? ""));
     assert.equal(cards.length, 16);
     assert.match(textOf(cards[0]), /Product 0/);
     assert.match(textOf(cards[15]), /Product 15/);
-    assert.equal(calls.filter((u) => /\/cases\/|\/demos\//.test(u)).length, 0);
+    assert.equal(calls.filter((u) => /\/cases\//.test(u)).length, 4);
     assert.equal(calls.filter((u) => u === "/api/v1/demos").length, 1);
     assert.doesNotMatch(t, /Answered on its own|No plan yet|matches the real change|a year/);
-  } finally { app.unmount(); }
+  } finally { app.unmount(); await release(); }
 });
 
 test("public fallback uses list identity, never current-run predictions", async () => {
@@ -52,38 +54,23 @@ test("public fallback uses list identity, never current-run predictions", async 
   assert.equal(found[0].triage_route, null);
 });
 
-test("slow first lazy detail never blocks another card; errors preserve recorded evidence and retry", async () => {
+test("a slow card never blocks another; a failed read keeps its link", async () => {
   forget();
-  let fail = true;
-  const calls = [];
   globalThis.fetch = async (url) => {
-    calls.push(String(url));
-    if (url === "/api/v1/cases/lazy_0") return new Promise(() => {});
-    if (url === "/api/v1/cases/lazy_1" && fail) return json({ message: "Unavailable" }, 503);
-    if (url === "/api/v1/cases/lazy_1") return json({ id: "lazy_1", product: { name: "Heat gun" }, prediction: { origin_country: "China" } });
-    return json({});
+    if (url === "/api/v1/cases/lazy_0") return stall();
+    if (url === "/api/v1/cases/lazy_1") return json({ id: "lazy_1", product: { name: "Heat gun" }, prediction: { origin_country: "Vietnam" } });
+    if (url === "/api/v1/cases/lazy_2") return json({ message: "Unavailable" }, 503);
+    return stall();
   };
-  const app = deepMount(React.createElement("div", {}, ...[0, 1].map((i) => React.createElement(DemoCard, { key: i, c: { ...rows[i], id: `lazy_${i}` }, demo: demos[i], story: i === 0 }))));
+  const plain = demos.map((d) => ({ ...d, has_plan: false }));
+  const app = deepMount(React.createElement("div", {}, ...[0, 1, 2].map((i) => React.createElement(DemoCard, { key: i, c: { ...rows[i], id: `lazy_${i}` }, demo: plain[i], story: i === 0 }))));
   try {
     app.refresh(); await app.flush();
-    assert.equal(calls.length, 0);
-    const toggles = app.find((e) => e.type === "details" && typeof e.props.onToggle === "function");
-    assert.equal(toggles.length, 2);
-    toggles[0].props.onToggle({ currentTarget: { open: true } });
-    toggles[1].props.onToggle({ currentTarget: { open: true } });
-    await app.flush();
-    assert.match(texts(app), /Recorded/);
-    assert.match(texts(app), /Unavailable|Could not load/);
-    assert.match(texts(app), /Product 1/);
-    fail = false;
-    const retry = app.btn("Try again");
-    assert.ok(retry);
-    retry.props.onClick(); await app.flush();
-    assert.equal(calls.filter((u) => u.endsWith("lazy_1")).length, 2);
-    assert.ok(app.find((e) => e.type === "a" && e.props.href === "/cases/lazy_1/origin").length);
-  } finally { app.unmount(); }
+    assert.match(texts(app), /Product 0/);
+    assert.ok(app.find((e) => e.props?.src === "/flags/vn.svg").length);
+    assert.ok(app.find((e) => e.type === "a" && e.props.href === "/cases/lazy_2/origin").length);
+  } finally { app.unmount(); await release(); }
 });
-
 
 test("demos render before a stalled private list; navigation shares the array cache", async () => {
   forget();
@@ -100,13 +87,12 @@ test("demos render before a stalled private list; navigation shares the array ca
     app.refresh(); release(); await nav; await app.flush();
     assert.equal(lists, 1);
     assert.equal(peek("examples:demos").length, 16);
-    assert.equal(app.find((e) => e.type === "article" && /cs-card/.test(e.props.className ?? "")).length, 16);
-    assert.match(texts(app), /Recorded plan: Move motor to Thailand/);
+    assert.equal(app.find((e) => typeof e.type === "string" && /\bcs-card\b/.test(e.props?.className ?? "")).length, 16);
   } finally { app.unmount(); }
 });
 
 
-test("explicit expansion retains the later official decision and story", async () => {
+test("the story card shows the later official decision once its case arrives", async () => {
   forget();
   const fixture = JSON.parse(readFileSync(new URL("../../backend/internal/demos/fixtures/heatgun_2022.json", import.meta.url), "utf8"));
   const full = JSON.parse(readFileSync(new URL("../../eval/results/demo-seed-heatgun-scenarios-vertex-prod.json", import.meta.url), "utf8"));
@@ -114,16 +100,11 @@ test("explicit expansion retains the later official decision and story", async (
   globalThis.fetch = async (url) => json(String(url).includes("/demos/") ? fixture : { ...full, id: c.id });
   const app = deepMount(React.createElement(DemoCard, { c, demo: { ...demos[0], id: "heatgun_2022" }, story: true }));
   try {
-    app.refresh();
-    assert.doesNotMatch(texts(app), /2026: Customs said/);
-    app.find((e) => e.type === "details" && e.props.onToggle)[0].props.onToggle({ currentTarget: { open: true } });
-    await app.flush();
+    app.refresh(); await app.flush();
     assert.match(texts(app), /2026: Customs said Thailand/);
     assert.match(texts(app), /Open the full story/);
-    assert.match(texts(app), /Recorded/);
   } finally { app.unmount(); }
 });
-
 
 for (const mode of ["signed-out", "pending", "signed-in"]) test(`metadata-only destinations defer to CaseRedirect; ${mode}`, async () => {
   forget();
@@ -139,7 +120,6 @@ for (const mode of ["signed-out", "pending", "signed-in"]) test(`metadata-only d
     app.refresh(); await app.flush();
     const destination = mode === "signed-in" ? "/cases/case_0/draft" : "/cases/case_0";
     assert.ok(app.find((e) => e.type === "a" && e.props.href === destination).length, destination);
-    assert.equal(calls.filter((u) => /\/cases\/|\/demos\//.test(u)).length, 0);
   } finally { app.unmount(); }
 });
 
@@ -157,6 +137,6 @@ test("a private list arriving first never claims recorded results are unavailabl
     assert.doesNotMatch(texts(app), /Recorded result not available/);
     assert.equal(app.find((e) => e.type === "article" && /cs-card/.test(e.props.className ?? "")).length, 0);
     release(); await app.flush();
-    assert.equal(app.find((e) => e.type === "article" && /cs-card/.test(e.props.className ?? "")).length, 16);
+    assert.equal(app.find((e) => typeof e.type === "string" && /\bcs-card\b/.test(e.props?.className ?? "")).length, 16);
   } finally { app.unmount(); }
 });

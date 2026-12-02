@@ -284,32 +284,55 @@ export function DemoCard({ c, demo, story = false }: {
   demo?: NonNullable<DemoList["demos"]>[number];
   story?: boolean;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  // Each card reads its own saved check (served from memory, #1245) and draws
+  // when it arrives; a slow card never holds back another.
+  const keptDemo = demo?.id ? peek<Awaited<ReturnType<typeof api.demo>>>(demoKey(demo.id)) : undefined;
   const [full, setFull] = useState<CaseResponse | null>(() => peek<CaseResponse>(caseKey(c.id)) ?? null);
-  const [change, setChange] = useState<ActualChangeExtras | null>(null);
-  const [detailError, setDetailError] = useState<unknown>(null);
-  const [busy, setBusy] = useState(false);
-  const [loaded, setLoaded] = useState(false);
-  const loadDetails = async () => {
-    if (busy || loaded) return;
-    setBusy(true);
-    setDetailError(null);
-    try {
-      const [f, d] = await Promise.all([
-        has(caseKey(c.id)) ? Promise.resolve(peek<CaseResponse>(caseKey(c.id))!) : cacheLoad(caseKey(c.id), () => api.exampleCase(c.id)),
-        demo?.id && demo.has_plan
-          ? (has(demoKey(demo.id)) ? Promise.resolve(peek<Awaited<ReturnType<typeof api.demo>>>(demoKey(demo.id))!) : cacheLoad(demoKey(demo.id), () => api.demo(demo.id!)))
-          : Promise.resolve(null),
-      ]);
-      setFull(f);
-      setChange((d?.plan?.actual_change as ActualChangeExtras | undefined) ?? null);
-      setLoaded(true);
-    } catch (e) {
-      setDetailError(e);
-    } finally {
-      setBusy(false);
-    }
-  };
+  const [change, setChange] = useState<ActualChangeExtras | null>(() => (keptDemo?.plan?.actual_change as ActualChangeExtras | undefined) ?? null);
+  const needsDemo = Boolean(demo?.id && demo.has_plan);
+  const [changeDone, setChangeDone] = useState(() => !needsDemo || keptDemo !== undefined);
+  useEffect(() => {
+    if (has(caseKey(c.id))) return;
+    let live = true;
+    cacheLoad(caseKey(c.id), () => api.exampleCase(c.id)).then((f) => live && setFull(f), () => undefined);
+    return () => {
+      live = false;
+    };
+  }, [c.id]);
+  useEffect(() => {
+    if (!demo?.id || !demo.has_plan || has(demoKey(demo.id))) return;
+    let live = true;
+    const id = demo.id;
+    cacheLoad(demoKey(id), () => api.demo(id)).then(
+      (d) => {
+        if (!live) return;
+        setChange((d?.plan?.actual_change as ActualChangeExtras | undefined) ?? null);
+        setChangeDone(true);
+      },
+      () => live && setChangeDone(true),
+    );
+    return () => {
+      live = false;
+    };
+  }, [demo?.id, demo?.has_plan]);
+  if (full && changeDone) {
+    return (
+      <DemoCardBody
+        c={{
+          ...c,
+          display_name: c.display_name ?? demo?.title,
+          predicted_origin: full.prediction?.origin_country ?? c.predicted_origin,
+          triage_route: full.triage?.route ?? c.triage_route,
+          confidence: full.prediction?.confidence ?? c.confidence,
+          calibrated_confidence: full.prediction?.calibrated_confidence ?? c.calibrated_confidence,
+        }}
+        demo={demo}
+        story={story}
+        full={full}
+        change={change}
+      />
+    );
+  }
   const held = heldOf(demo?.cbp_held);
   const title = splitTitle(demo?.title ?? c.display_name);
   return (
@@ -319,24 +342,7 @@ export function DemoCard({ c, demo, story = false }: {
         {title.what && <p className="cs-what">{title.what}</p>}
       </div>
       {held && <PastDecision country={held.country} ruling={held.ruling} />}
-      {demo?.recorded ? <RecordedRun r={demo.recorded} /> : <p className="cs-fine">Recorded result not available.</p>}
-      {demo?.recorded && <p className="cs-fine">Committed development run, not the current saved check.</p>}
-      <details onToggle={(e) => {
-        setExpanded(e.currentTarget.open);
-        if (e.currentTarget.open) void loadDetails();
-      }}>
-        <summary className="relative z-10 min-h-11 cursor-pointer py-3 text-sm text-ok">Saved check details</summary>
-        {expanded && busy && <p role="status" className="cs-fine">Loading saved check…</p>}
-        {expanded && detailError ? <div role="alert" className="cs-fine">Could not load saved check details. <button type="button" className="min-h-11 text-ok underline" onClick={() => void loadDetails()}>Try again</button></div> : null}
-        {expanded && loaded && <DemoCardBody c={{
-          ...c,
-          predicted_origin: full?.prediction?.origin_country ?? c.predicted_origin,
-          triage_route: full?.triage?.route ?? c.triage_route,
-          confidence: full?.prediction?.confidence ?? c.confidence,
-          calibrated_confidence: full?.prediction?.calibrated_confidence ?? c.calibrated_confidence,
-        }} demo={demo} story={story} full={full} change={change} />}
-      </details>
-      <Link href={caseHref(c)} className="cs-foot text-ok">Open saved check →</Link>
+      <Link href={caseHref(c)} className="cs-foot text-ok">Open →</Link>
     </article>
   );
 }
