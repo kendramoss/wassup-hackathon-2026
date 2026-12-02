@@ -35,13 +35,14 @@ function verdict(c: CaseResponse): { stamp: string; tone: "sure" | "check" | "un
   return { stamp, tone: "sure", note: "Likely “made in” country" };
 }
 
+// The decisions the answer cites, not the ones the search read (#1250): the
+// search always reads 5, and the answer may use fewer, or none.
 function basis(c: CaseResponse): string {
   if (c.jurisdiction === "us") {
-    const n =
-      c.precedents_detail?.length ?? c.prediction?.precedents?.length ?? 0;
-    return n > 0
-      ? `Based on ${n} past Customs decision${n === 1 ? "" : "s"} on similar products.`
-      : "Based on the U.S. origin rules.";
+    const cited = c.prediction?.cited_rulings;
+    const n = cited ? cited.length : (c.precedents_detail?.length ?? c.prediction?.precedents?.length ?? 0);
+    if (n > 0) return `Based on ${n} past Customs decision${n === 1 ? "" : "s"} on similar products.`;
+    return cited ? "No close past Customs decision was found. Based on the U.S. origin rules." : "Based on the U.S. origin rules.";
   }
   if (c.jurisdiction_detail && !c.jurisdiction_detail.supported)
     return "This country is not checked yet.";
@@ -52,6 +53,16 @@ export function BusinessAnswers() {
   const params = useSearchParams();
   const ids = [...new Set((params.get("ids") ?? "").split(",").filter(Boolean))].slice(0, 10);
   const failed = [...new Set((params.get("failed") ?? "").split(",").filter(Boolean))];
+  // Why a country did not finish (#1268): too many checks at once (429) or
+  // a dropped connection. Anything else keeps the general line.
+  const busy = new Set((params.get("busy") ?? "").split(","));
+  const dropped = new Set((params.get("dropped") ?? "").split(","));
+  const failedWhy = (code: string) =>
+    busy.has(code)
+      ? "Too many checks at once. Try again in a minute. Your parts are kept."
+      : dropped.has(code)
+        ? "The connection dropped before this answer came back. Your parts are kept: check this country again."
+        : "This check did not finish. Your parts are kept: check this country again.";
   const key = ids.join(",");
   // #1182: the check hands over the cases it just made, so the answers
   // show at once; the saved cases are still read and replace them.
@@ -192,18 +203,25 @@ export function BusinessAnswers() {
                       </span>
                       <span className="biz-help">{v.note}</span>
                     </div>
-                    <p>{basis(c)}</p>
+                    <p>
+                      {basis(c)}
+                      {us && c.product?.family ? " The changes open in the detailed view." : ""}
+                    </p>
                     {us && c.product?.family ? (
                       <Link
                         href={`/cases/${encodeURIComponent(id)}/plan`}
                         className="biz-btn ink biz-band-go"
                       >
-                        See the tax and changes that lower it
+                        See changes that could lower the tax
                       </Link>
                     ) : (
                       <span className="biz-band-go">
                         <Link
-                          href={`/cases/${encodeURIComponent(id)}/origin`}
+                          href={
+                            v.tone === "unsure" && !us && c.jurisdiction
+                              ? `/business/check?only=${encodeURIComponent(c.jurisdiction)}&codes=1`
+                              : `/cases/${encodeURIComponent(id)}/origin`
+                          }
                           className="biz-link"
                         >
                           {v.tone !== "unsure" ? "Why this answer" : us ? "Answer the questions" : "Add the codes"}
@@ -226,15 +244,19 @@ export function BusinessAnswers() {
                     <b>{marketName(code)}</b>
                   </div>
                   <span />
-                  <p>
-                    This check did not finish. Your parts are kept: check this
-                    country again.
-                  </p>
+                  <p>{failedWhy(code)}</p>
                   <Link href={`/business/check?only=${encodeURIComponent(code)}`} className="biz-link biz-band-go">
                     Check again
                   </Link>
                 </section>
               ))}
+              {failed.length > 1 && (
+                <div className="biz-answers-retry">
+                  <Link href={`/business/check?only=${encodeURIComponent(failed.join(","))}`} className="biz-btn soft">
+                    Check the {failed.length} that did not finish again
+                  </Link>
+                </div>
+              )}
             </div>
           )}
 

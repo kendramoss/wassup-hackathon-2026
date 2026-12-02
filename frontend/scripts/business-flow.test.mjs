@@ -132,6 +132,9 @@ test("an import callback captured on step 2 advances again after form Back", asy
     await h.app.flush();
     lateImport(imported, "late.csv");
     await h.app.flush();
+    // The draft has typed parts, so the file asks before replacing them (#1268).
+    h.app.btn("Replace").props.onClick();
+    await h.app.flush();
     assert.ok(h.app.btn("Back"));
     assert.equal(h.url(), "/business/check?step=2");
     assert.equal(h.saved().bom.source_id, "source-test");
@@ -232,5 +235,89 @@ test("a running record older than 3 minutes is ignored", async () => {
     await h.app.flush();
     assert.match(textOf(h.app.find((e) => e.type === "h1")[0]), /List the main parts/);
     assert.equal(h.storage.has("unde.business-check.running"), false);
+  } finally { h.app.unmount(); }
+});
+
+// #1268: a file over typed parts asks first; the last row is cleared.
+test("a parts list over typed parts asks: Keep mine changes nothing, Replace fills the table", async () => {
+  const h = setup({ url: "/business/check?step=2", retained: draft() });
+  try {
+    const before = h.saved();
+    h.upload()(imported, "heatgun-bom.csv");
+    await h.app.flush();
+    const ask = h.app.find((e) => e.props?.role === "alertdialog")[0];
+    assert.match(textOf(ask), /Replace your 1 part with the 1 from heatgun-bom\.csv\?/);
+    h.app.btn("Keep mine").props.onClick();
+    await h.app.flush();
+    assert.equal(h.app.find((e) => e.props?.role === "alertdialog").length, 0);
+    assert.deepEqual(h.saved(), before);
+    h.upload()(imported, "heatgun-bom.csv");
+    await h.app.flush();
+    h.app.btn("Replace").props.onClick();
+    await h.app.flush();
+    assert.equal(h.field("-p0-name").props.value, "Fan housing");
+    // A second file over the unchanged first one replaces it without asking.
+    h.upload()({ ...imported, source_id: "second" }, "second.csv");
+    await h.app.flush();
+    assert.equal(h.app.find((e) => e.props?.role === "alertdialog").length, 0);
+    assert.equal(h.saved().bom.source_id, "second");
+  } finally { h.app.unmount(); }
+});
+
+test("the last row's button clears it instead of doing nothing", async () => {
+  const h = setup({ url: "/business/check?step=2", retained: draft() });
+  try {
+    const x = h.app.find((e) => e.type === "button" && /part 1$/.test(e.props["aria-label"] ?? ""))[0];
+    assert.equal(x.props["aria-label"], "Clear part 1");
+    assert.equal(x.props.disabled, false);
+    x.props.onClick();
+    await h.app.flush();
+    assert.equal(h.field("-p0-name").props.value, "");
+    assert.equal(h.app.find((e) => e.type === "button" && e.props["aria-label"] === "Clear part 1")[0].props.disabled, true);
+  } finally { h.app.unmount(); }
+});
+
+// #1252: tariff codes with dashes or an HS prefix are taken and sent as digits.
+test("tariff codes: HS prefix and dashes are accepted; more than 10 digits is named", async () => {
+  const h = setup({ url: "/business/check?step=2", retained: { ...draft(), markets: ["ca"], parts: [{ name: "Motor", country: "China", hs: "HS 8501-10" }], productHs: "8414-51" } });
+  const original = globalThis.fetch;
+  let body = null;
+  globalThis.fetch = async (_, init) => { body = JSON.parse(init.body); return new Response(JSON.stringify({ id: "c1" }), { headers: { "content-type": "application/json" } }); };
+  try {
+    await h.app.flush();
+    await h.form().props.onSubmit(event);
+    await tick();
+    assert.equal(body.product.components[0].hts, "8501.10");
+    assert.equal(body.product.hts, "8414.51");
+  } finally { h.app.unmount(); globalThis.fetch = original; }
+  const g = setup({ url: "/business/check?step=2", retained: { ...draft(), markets: ["ca"], parts: [{ name: "Motor", country: "China", hs: "850110909012" }] } });
+  try {
+    await g.app.flush();
+    await g.form().props.onSubmit(event);
+    await g.app.flush();
+    assert.ok(g.app.all().some((e) => e.props?.className === "biz-field-error" && textOf(e).includes("at most 10 digits")));
+  } finally { g.app.unmount(); }
+});
+
+// #1268: the answers page learns why a country did not finish.
+test("a 429 country is named as busy in the answers link", async () => {
+  const h = setup({ url: "/business/check?step=2", retained: draft() });
+  const original = globalThis.fetch;
+  globalThis.fetch = async (_, init) => JSON.parse(init.body).jurisdiction === "us"
+    ? new Response(JSON.stringify({ id: "case-us" }), { headers: { "content-type": "application/json" } })
+    : new Response(JSON.stringify({ code: "too_many_in_flight", message: "wait" }), { status: 429, headers: { "content-type": "application/json" } });
+  try {
+    await h.form().props.onSubmit(event);
+    await tick();
+    assert.deepEqual(h.routes, ["/business/answers?ids=case-us&failed=ca&busy=ca"]);
+  } finally { h.app.unmount(); globalThis.fetch = original; }
+});
+
+test("?only can name several countries: step 2 with just those ticked", async () => {
+  const h = setup({ url: "/business/check?only=ca,us,xx", retained: { ...draft(), markets: ["eu"] } });
+  try {
+    await h.app.flush();
+    assert.ok(h.app.btn("Back"), "step 2");
+    assert.deepEqual(h.saved().markets, ["us", "ca"]);
   } finally { h.app.unmount(); }
 });
