@@ -241,8 +241,11 @@ func (a *api) privacyResponseValue(r *http.Request, v any) (any, error) {
 				id, _ = m["id"].(string)
 			}
 		}
+		// Only a route with an {id} names a case in its path: /v1/cases/batch
+		// and /v1/cases/predict do not, and reading "batch" as a case id
+		// answered every batch with 404 after its products were checked.
 		if id == "" && strings.HasPrefix(r.URL.Path, "/v1/cases/") {
-			id = strings.Split(strings.TrimPrefix(r.URL.Path, "/v1/cases/"), "/")[0]
+			id = r.PathValue("id")
 		}
 		var err error
 		if id != "" && strings.HasPrefix(r.URL.Path, "/v1/cases") {
