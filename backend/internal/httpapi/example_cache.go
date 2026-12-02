@@ -9,6 +9,11 @@ import (
 	"time"
 )
 
+// examplePendingTTL is the life of a page whose AD/CVD reading has not
+// finished: some examples always have a part left to read, so the page is
+// kept briefly rather than rebuilt on every open.
+const examplePendingTTL = 2 * time.Minute
+
 // exampleTTL bounds how long a pinned example page is served from memory. The
 // key already changes with every edit, so this only refreshes read-time parts
 // (the AD/CVD scope reading, calibration) that can change without one.
@@ -27,6 +32,7 @@ type exampleCache struct {
 type examplePage struct {
 	key    string
 	at     time.Time
+	ttl    time.Duration
 	header http.Header
 	body   []byte
 }
@@ -66,7 +72,7 @@ func (c *exampleCache) get(id, key string, now time.Time) (examplePage, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	p, ok := c.pages[id]
-	return p, ok && p.key == key && now.Sub(p.at) < exampleTTL
+	return p, ok && p.key == key && now.Sub(p.at) < p.ttl
 }
 
 func (c *exampleCache) put(id string, p examplePage) {
@@ -88,8 +94,8 @@ func (a *api) exampleKey(ctx context.Context, id string) (string, bool) {
 }
 
 // serveExample answers a public example read from memory, building the page
-// once per version. A page with an AD/CVD reading still in progress is not
-// kept, so the next read shows the finished one.
+// once per version. A page with an AD/CVD reading still in progress is kept
+// for examplePendingTTL only, so a finished reading shows soon after.
 func (a *api) serveExample(w http.ResponseWriter, r *http.Request, h http.HandlerFunc) {
 	id := r.PathValue("id")
 	key, ok := a.exampleKey(r.Context(), id)
@@ -110,8 +116,12 @@ func (a *api) serveExample(w http.ResponseWriter, r *http.Request, h http.Handle
 	}
 	rec := &pageRecorder{header: http.Header{}}
 	h(rec, r)
-	if rec.status == http.StatusOK && !bytes.Contains(rec.body.Bytes(), []byte(adcvdCasePending)) {
-		a.examples.put(id, examplePage{key: key, at: time.Now(), header: rec.header.Clone(), body: rec.body.Bytes()})
+	if rec.status == http.StatusOK {
+		ttl := exampleTTL
+		if bytes.Contains(rec.body.Bytes(), []byte(adcvdCasePending)) {
+			ttl = examplePendingTTL
+		}
+		a.examples.put(id, examplePage{key: key, at: time.Now(), ttl: ttl, header: rec.header.Clone(), body: rec.body.Bytes()})
 	}
 	for k, v := range rec.header {
 		w.Header()[k] = v
