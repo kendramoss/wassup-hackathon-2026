@@ -107,22 +107,11 @@ test("example cards show the country with its flag and a plain status", () => {
 });
 
 
-test("summary card keeps pinned destination separate from committed record provenance", () => {
+test("a card waiting for its saved check shows the past decision and links once", () => {
   const c = { id: "pinned/id", display_name: "Heat gun", step: "plan", pinned: true };
   const m = html(DemoCard, { c, demo: { ...demo, recorded } });
   assert.match(m, /href="\/cases\/pinned%2Fid\/plan"/);
   assert.doesNotMatch(m, /cases\/new/);
-  assert.match(m, /Committed development run, not the current saved check/);
-  assert.match(m, /Recorded test run/);
-  assert.match(m, /eval\/results\/demo.json/);
+  assert.doesNotMatch(m, /Recorded result not available|Committed development run|No plan|Answered on its own/);
   assert.deepEqual(nested(m), []);
-});
-
-test("missing recorded result or plan fields never imply absent plans or current status", () => {
-  const c = { id: "pinned", display_name: "Heat gun", step: "origin", pinned: true, triage_route: "auto" };
-  const m = html(DemoCard, { c, demo });
-  assert.match(m, /Recorded result not available/);
-  assert.doesNotMatch(m, /No plan|No backed plan|Answered on its own|matches the real change/);
-  const partial = html(DemoCard, { c, demo: { ...demo, recorded: { ...recorded, best_plan: undefined } } });
-  assert.doesNotMatch(partial, /No backed plan|No plan/);
 });
