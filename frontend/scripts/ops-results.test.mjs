@@ -8,7 +8,7 @@ import { stubNavigation } from "./lib/hook-runtime.mjs";
 // SYNTHETIC DTOs taken from the backend checkpoint samples
 // (scripts/lib/ops-fixtures.mjs). No real backend was involved.
 globalThis.window = new EventTarget();
-globalThis.document = new EventTarget();
+globalThis.document = Object.assign(new EventTarget(), { body: { style: {} }, activeElement: null });
 stubNavigation({ id: "c1", search: "target=Thailand" });
 const F = await import("./lib/ops-fixtures.mjs");
 const { move, planResult, caseJson, opsPriced, opsUnknown, opsInfeasible, opsCostlier, json, flatText, product } = F;
@@ -90,6 +90,34 @@ test("plan: an operations plan that is net_priced true but has a missing opcost 
   const odd = move({ net_priced: true, net_per_year: 777000, operations: opsPriced({ net_modelled_per_year: null, priced: false, unknown: [{ category: "financial", factor: "duty", reason: "no_duty_rate" }] }) });
   const app = await mount(PlanStep, caseJson({ plan: planResult({ plans: [odd] }) }));
   assert.doesNotMatch(flatText(app), /\$777k/);
+});
+
+test("plan: missing import value hides unpriced legacy zero and opens existing money editor", async () => {
+  const unpriced = move({ operations: undefined, net_priced: false, net_per_year: 0, duty_effect_per_year: 0, added_cost_per_year: 0 });
+  const app = await mount(PlanStep, caseJson({ economics: {}, plan: planResult({ plans: [unpriced], objective: undefined }) }));
+  const t = flatText(app);
+  assert.doesNotMatch(t, /\$0(?![.\d])/);
+  assert.match(t, /Add import value/);
+  await app.btn("Add import value").props.onClick();
+  await app.flush();
+  assert.ok(app.find((e) => e.props?.role === "dialog").length, "uses the existing money drawer");
+});
+
+test("plan: known import value preserves a genuinely zero legacy saving", async () => {
+  const zero = move({ operations: undefined, net_priced: true, net_per_year: 0, duty_effect_per_year: 0, added_cost_per_year: 0 });
+  const app = await mount(PlanStep, caseJson({ plan: planResult({ plans: [zero], objective: undefined }) }));
+  assert.match(flatText(app), /\$0/);
+  assert.equal(app.btn("Add import value"), undefined);
+});
+
+test("plan: disclosure counts remaining moves separately from the current setup", async () => {
+  const rows = Array.from({ length: 4 }, (_, i) => move({ key: `move-${i}`, operations: undefined, description: `Move ${i}` }));
+  const baseline = move({ key: "", description: "No change", shown: false, move: [], rejection_kind: "current_setup", operations: undefined });
+  const app = await mount(PlanStep, caseJson({ plan: planResult({ plans: rows, rejected: [baseline] }) }));
+  assert.match(flatText(app), /Show the other 1 move and the current setup/);
+  await app.btn("Show the other").props.onClick();
+  await app.flush();
+  assert.match(flatText(app), /No change/);
 });
 
 // ---- plan: rejected rows ---------------------------------------------------------

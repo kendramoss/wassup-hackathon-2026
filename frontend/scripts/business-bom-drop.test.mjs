@@ -54,6 +54,7 @@ async function mount(run) {
       for (const h of inst.hooks) h?.cleanup?.();
     },
     problem: () => findAll(inst.tree, (e) => e.props?.role === "alert").length > 0,
+    problemText: () => JSON.stringify(findAll(inst.tree, (e) => e.props?.role === "alert").map((e) => e.props.children)),
   };
   try {
     await run(app);
@@ -62,7 +63,28 @@ async function mount(run) {
   }
 }
 const extractKey = (app, n) => [...app.held.keys()][n];
-const draft = (tag, extra = {}) => ({ product: { name: tag, components: [], operations: [], hts: "8516.31.00" }, warnings: [], ...extra });
+const draft = (tag, extra = {}) => ({ product: { name: tag, components: [{ name: "Motor", made_in: "China" }], operations: [], hts: "8516.31.00" }, warnings: [], ...extra });
+
+test("empty file is refused before upload", () => mount(async (app) => {
+  await app.pick(new File([], "empty.csv", { type: "text/csv" }));
+  assert.equal(app.requests.length, 0);
+  assert.match(app.problemText(), /This file is empty/);
+}));
+
+for (const [label, components, message] of [
+  ["empty", [], /No parts were found/],
+  ["no countries", [{ name: "Motor", made_in: "" }], /country for each part/],
+  ["over 40", Array.from({ length: 41 }, (_, i) => ({ name: `Part ${i}`, made_in: "China" })), /41 parts.*at most 40/],
+]) {
+  test(`${label} draft does not replace the form and gives truthful feedback`, () => mount(async (app) => {
+    await app.pick(csv("parts.csv"));
+    app.held.get(extractKey(app, 0)).resolve(reply(200, { product: { name: "Parts", components, operations: [] } }));
+    await app.refresh();
+    assert.equal(app.imported.length, 0);
+    assert.equal(app.problem(), true);
+    assert.match(app.problemText(), message);
+  }));
+}
 
 test("the business drop forwards the draft's money, code and sources to the form", () =>
   mount(async (app) => {

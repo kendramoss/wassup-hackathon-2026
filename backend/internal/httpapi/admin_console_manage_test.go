@@ -220,7 +220,7 @@ func TestWorkspaceAPIKeyLimitAndRateClass(t *testing.T) {
 	} {
 		w := mkWorkspaceFrom(t, limited, "bob"+rt.method, "198.51.100."+strconv.Itoa(10+n))
 		client := with(user("bob"+rt.method), map[string]string{"X-Client-IP": "203.0.113." + strconv.Itoa(10+n)})
-		for i := 0; i < 2; i++ { // mkWorkspaceFrom used none of this client's bucket
+		for i := 0; i < 1; i++ { // workspace creation used one request from this user's bucket
 			if rec := serve(limited, rt.method, "/v1/workspaces/"+w+rt.path, rt.body, client); rec.Code == http.StatusTooManyRequests {
 				t.Fatalf("%s %s request %d limited", rt.method, rt.path, i+1)
 			}
@@ -231,8 +231,7 @@ func TestWorkspaceAPIKeyLimitAndRateClass(t *testing.T) {
 	}
 }
 
-// mkWorkspaceFrom makes a workspace from another client address, so the
-// setup does not use the bucket under test.
+// mkWorkspaceFrom makes a workspace from the given client address.
 func mkWorkspaceFrom(t *testing.T, hs harness, admin, ip string) string {
 	t.Helper()
 	code, out := hs.doAs(t, "POST", "/v1/workspaces", `{"name":"W"}`, with(user(admin), map[string]string{"X-Client-IP": ip}))

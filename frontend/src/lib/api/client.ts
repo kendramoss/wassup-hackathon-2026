@@ -17,7 +17,7 @@ export function sourceReferenceExpired(id?: string, expires?: string, now = Date
 export function prepareSourceRequest<T extends object>(body: T, now = Date.now()): T {
   const value = body as T & SourceExpiry;
   if (sourceReferenceExpired(value.source_id, value.source_expires_at, now)) {
-    throw new Error("Upload reference expired. Your edits are kept. Refresh the reference or re-upload the original.");
+    throw new ApiError("Your upload has expired. Your edits are kept. Upload the file again, or edit the table to check without the file.", 400, "source_expired", false);
   }
   if (!("source_expires_at" in body)) return body;
   const copy = { ...body };
@@ -184,7 +184,7 @@ export class ApiError extends Error {
   constructor(
     message: string,
     public status: number,
-    public code: ApiErrorBody["code"] | "network" | "timeout",
+    public code: ApiErrorBody["code"] | "network" | "timeout" | "source_expired",
     public retryable: boolean,
     // Seconds to wait before retrying (429 rate_limited), from Retry-After.
     public retryAfter?: number,
@@ -645,12 +645,13 @@ export type PredictStage = { name: "router" | "precedents" | "engine" | "clarify
 // A backend with STREAM_PREDICT off answers plain JSON: then onStage is
 // never called and the case comes back as from api.predict.
 export async function streamPredict(body: PredictRequest, onStage: (s: PredictStage) => void): Promise<CaseResponse> {
+  const wire = JSON.stringify(wireRequest(body));
   let res: Response;
   try {
     res = await fetch("/api/v1/cases/predict", {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
-      body: JSON.stringify(wireRequest(body)),
+      body: wire,
       cache: "no-store",
     });
   } catch {

@@ -21,6 +21,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/adcvd"
@@ -676,6 +677,17 @@ func (a *api) newCase(r *http.Request, in predictRequest) (store.Case, domain.Ca
 		}
 	}
 	if in.Product != nil {
+		for i, part := range in.Product.Components {
+			letters := 0
+			for _, r := range part.Name {
+				if unicode.IsLetter(r) {
+					letters++
+				}
+			}
+			if letters < 2 {
+				return store.Case{}, domain.Case{}, fmt.Errorf("%w: part %d: name this part in words", domain.ErrInvalid, i+1)
+			}
+		}
 		if err := in.Product.Validate(); err != nil {
 			return store.Case{}, domain.Case{}, err
 		}
@@ -957,7 +969,9 @@ func (a *api) caseFields(r *http.Request, c store.Case) map[string]any {
 }
 
 func (a *api) caseFieldsBase(r *http.Request, c store.Case) map[string]any {
-	if a.d.Privacy != nil && a.d.ADCVDScopeFirst != nil {
+	state := privacyStateOf(r.Context())
+	prepared := r.Method == http.MethodGet && state != nil && state.caseID == c.ID && state.snapshot != nil && state.op != nil
+	if a.d.Privacy != nil && a.d.ADCVDScopeFirst != nil && !prepared {
 		if next, end, err := a.privacyView(r, c.ID); err == nil {
 			defer end()
 			r = next

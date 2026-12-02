@@ -20,6 +20,10 @@ type Row = { id: string; c: CaseResponse | null; failed: boolean };
 // more (needs_info) or gave no country. A country the engine is not sure
 // enough of to accept on its own (needs_review) is shown, in amber, with a
 // note that a broker should check it (#1184).
+function codesMissing(c: CaseResponse): boolean {
+  return !c.product?.hts?.trim() || !(c.product.components?.length) || c.product.components.some((p) => !p.hts?.trim());
+}
+
 function verdict(c: CaseResponse): { stamp: string; tone: "sure" | "check" | "unsure"; note: string } {
   const o = c.prediction?.origin_country?.trim();
   const us = c.jurisdiction === "us";
@@ -27,7 +31,11 @@ function verdict(c: CaseResponse): { stamp: string; tone: "sure" | "check" | "un
     return {
       stamp: "NOT SURE",
       tone: "unsure",
-      note: us ? "Needs a few answers about the parts" : "Needs the tariff codes (HS codes) of the parts",
+      note: us ? "Needs a few answers about the parts" : codesMissing(c)
+        ? "Needs the tariff codes (HS codes) of the parts"
+        : c.jurisdiction === "eu" && /no (?:list )?rule for this good|no product rule/i.test(c.prediction?.reasoning ?? "")
+          ? "The EU has no product rule for this. A customs broker must assess where the last substantial step happens."
+          : "Needs a customs broker to review the facts.",
     };
   const stamp = us ? `MADE IN ${o.toUpperCase()}` : o.toUpperCase();
   if (c.triage?.route === "needs_review")
@@ -66,37 +74,28 @@ export function BusinessAnswers() {
   const key = ids.join(",");
   // #1182: the check hands over the cases it just made, so the answers
   // show at once; the saved cases are still read and replace them.
-  const [rows, setRows] = useState<Row[] | null>(() => {
-    const got = ids.map((id) => peek<CaseResponse>(`case:${id}`));
-    return ids.length && got.every(Boolean) ? ids.map((id, i) => ({ id, c: got[i]!, failed: false })) : null;
-  });
+  const [rows, setRows] = useState<Row[]>(() => ids.map((id) => ({ id, c: peek<CaseResponse>(`case:${id}`) ?? null, failed: false })));
   const [signIn, setSignIn] = useState(false);
 
   useEffect(() => {
     let live = true;
-    Promise.allSettled(
-      key
-        .split(",")
-        .filter(Boolean)
-        .map((id) => api.getCase(id).then((c) => put(`case:${id}`, c))),
-    ).then((rs) => {
+    const current = key.split(",").filter(Boolean);
+    const settle = (id: string, c: CaseResponse | null, failed: boolean) => {
       if (!live) return;
-      // A failed read keeps an answer the check already handed over.
-      const kept = (i: number) => peek<CaseResponse>(`case:${key.split(",")[i]}`);
-      if (rs.every((r, i) => r.status === "fulfilled" || kept(i))) {
-        setRows(rs.map((r, i) => ({ id: key.split(",")[i], c: r.status === "fulfilled" ? r.value : kept(i)!, failed: false })));
-        return;
-      }
-      setSignIn(
-        rs.some((r) => r.status === "rejected" && isSigninRequired(r.reason)),
-      );
-      setRows(
-        rs.map((r, i) => ({
-          id: key.split(",")[i],
-          c: r.status === "fulfilled" ? r.value : null,
-          failed: r.status === "rejected",
-        })),
-      );
+      setRows((before) => current.map((key) => key === id
+        ? { id, c, failed }
+        : before.find((row) => row.id === key) ?? { id: key, c: peek<CaseResponse>(`case:${key}`) ?? null, failed: false }));
+    };
+    current.forEach((id) => {
+      api.getCase(id).then((c) => {
+        put(`case:${id}`, c);
+        settle(id, c, false);
+      }, (error) => {
+        if (!live) return;
+        const kept = peek<CaseResponse>(`case:${id}`) ?? null;
+        if (!kept && isSigninRequired(error)) setSignIn(true);
+        settle(id, kept, !kept);
+      });
     });
     return () => {
       live = false;
@@ -147,26 +146,17 @@ export function BusinessAnswers() {
             </p>
           )}
 
-          {rows === null && ids.length > 0 && (
-            <div
-              aria-busy="true"
-              aria-label="Loading the answers"
-              className="biz-answers-list"
-            >
-              {ids.map((id) => (
-                <div key={id} className="biz-band biz-skel">
-                  <span className="sk" style={{ width: 140, height: 18 }} />
-                  <span className="sk stamp" />
-                  <span className="sk" style={{ width: "90%", height: 12 }} />
-                  <span />
-                </div>
-              ))}
-            </div>
-          )}
-
           {rows && (
             <div className="biz-answers-list">
-              {rows.map(({ id, c }, i) => {
+              {rows.filter((r) => ids.includes(r.id)).map(({ id, c, failed: readFailed }, i) => {
+                if (!c && !readFailed) return (
+                  <section key={id} className="biz-band biz-skel" aria-busy="true" aria-label={`Loading answer ${i + 1}`}>
+                    <span className="sk" style={{ width: 140, height: 18 }} />
+                    <span className="sk stamp" />
+                    <span className="sk" style={{ width: "90%", height: 12 }} />
+                    <span />
+                  </section>
+                );
                 if (!c)
                   return (
                     <section key={id} className="biz-band">
@@ -218,13 +208,13 @@ export function BusinessAnswers() {
                       <span className="biz-band-go">
                         <Link
                           href={
-                            v.tone === "unsure" && !us && c.jurisdiction
+                            v.tone === "unsure" && !us && codesMissing(c) && c.jurisdiction
                               ? `/business/check?only=${encodeURIComponent(c.jurisdiction)}&codes=1`
                               : `/cases/${encodeURIComponent(id)}/origin`
                           }
                           className="biz-link"
                         >
-                          {v.tone !== "unsure" ? "Why this answer" : us ? "Answer the questions" : "Add the codes"}
+                          {v.tone !== "unsure" ? "Why this answer" : us ? "Answer the questions" : codesMissing(c) ? "Add the codes" : "Why this needs review"}
                         </Link>
                         {us && (
                           <span className="biz-help">

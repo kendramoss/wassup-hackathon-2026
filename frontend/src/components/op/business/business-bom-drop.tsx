@@ -61,9 +61,10 @@ export function BomDrop({
   );
 
   const upload = async (picked: File[]) => {
-    // This box takes CSV, Excel and PDF; photos get their own note below.
-    // The shared message also lists photo types, which this box sends to
-    // the full form (#1278).
+    if (picked.some((file) => file.size === 0)) {
+      setProblem("This file is empty.");
+      return;
+    }
     if (picked.some((f) => !isSpreadsheet(f) && !isImage(f) && !isPdf(f))) {
       setProblem("This box takes CSV, Excel (.xlsx) or PDF files. Save older or macro-enabled Excel files as .xlsx.");
       return;
@@ -94,6 +95,10 @@ export function BomDrop({
     setProblem(null);
     try {
       const draft = await draftFromFiles(picked, { name: name.trim(), signal: ctl.signal });
+      const parts = draft.product.components ?? [];
+      if (!parts.length) throw new Error("No parts were found. Add name and country columns, or use the full form to review the file.");
+      if (parts.length > 40) throw new Error(`This file has ${parts.length} parts; this form accepts at most 40. Use the full form to review all parts.`);
+      if (parts.some((p) => !p.name?.trim() || !p.made_in?.trim())) throw new Error("Add a name and country for each part, then upload again, or review the file in the full form.");
       const r: ImportResponse = {
         product: draft.product,
         family: draft.family ?? draft.product.family ?? "",
@@ -185,7 +190,7 @@ export function BomDrop({
               : "Drop your parts list here"}
         </b>
         <span>
-          CSV, Excel or PDF. It fills in the parts and where they are made.
+          CSV, Excel (.xlsx) or PDF. Include name and country columns, up to 40 parts.
         </span>
         <span className="biz-btn soft">Choose a file</span>
         <input

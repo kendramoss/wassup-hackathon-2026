@@ -187,8 +187,9 @@ func bucketState(b *rate.Limiter, now time.Time, d rateDecision) rateDecision {
 }
 
 // clientKey identifies the caller. An API key gets its own buckets wherever
-// the request comes from (D69). Otherwise the connection address is the key:
-// X-Client-IP is honoured only when the connection came from a CIDR listed in
+// the request comes from (D69). Verified users get an opaque user bucket;
+// otherwise the connection address is the key. X-Client-IP is honoured only
+// when the connection came from a CIDR listed in
 // TRUSTED_PROXY_CIDRS, so a direct caller cannot choose its own bucket (#421).
 func (a *api) clientKey(r *http.Request) string {
 	return clientKeyWithProxy(r, a.d.TrustedProxyCIDRs)
@@ -199,6 +200,9 @@ func (a *api) clientKey(r *http.Request) string {
 func clientKeyWithProxy(r *http.Request, trusted []*net.IPNet) string {
 	if k, ok := keyFrom(r.Context()); ok {
 		return "apikey:" + k.ID
+	}
+	if id := identityOf(r.Context()); id.email != "" {
+		return "user:" + userOwner(id.email)
 	}
 	return ipKey(clientAddressWithProxy(r.RemoteAddr, r.Header.Get("X-Client-IP"), trusted))
 }

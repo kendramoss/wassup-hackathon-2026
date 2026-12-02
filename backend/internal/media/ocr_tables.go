@@ -270,6 +270,42 @@ const maxHeaderCandidates = 6
 func tryHeader(rows []row, ncell []int, hdr, tol, gapMin int, t0 TableProv, b *provBudget) (*TableProv, []int, func()) {
 	t := &t0
 	hcells := splitCells(rows[hdr])
+	for wi, w := range rows[hdr].words {
+		if wi >= maxColumns || len(hcells) >= maxColumns {
+			break
+		}
+		if wi == 0 || !startsAt(rows[hdr].words, wi, w.left, tol, gapMin) {
+			continue
+		}
+		inside := -1
+		for k, c := range hcells {
+			if w.left > c.x0+tol && w.left < c.x1 {
+				inside = k
+				break
+			}
+		}
+		if inside < 0 {
+			continue
+		}
+		hits := 0
+		for ri := hdr + 1; ri < len(rows) && ri <= hdr+maxProvRows; ri++ {
+			for j := range rows[ri].words {
+				if startsAt(rows[ri].words, j, w.left, tol, gapMin) {
+					hits++
+					break
+				}
+			}
+			if hits >= 2 {
+				break
+			}
+		}
+		if hits < 2 {
+			continue
+		}
+		left, right := hcells[inside], hcells[inside]
+		left.x1, right.x0 = rows[hdr].words[wi-1].left+rows[hdr].words[wi-1].w, w.left
+		hcells = append(hcells[:inside], append([]cellText{left, right}, hcells[inside+1:]...)...)
+	}
 	if len(hcells) > maxColumns {
 		t.Unanchored, t.Reason = true, []string{reasonTooManyBands}
 		return t, nil, nil

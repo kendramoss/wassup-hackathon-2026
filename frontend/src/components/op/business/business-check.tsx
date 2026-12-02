@@ -19,7 +19,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ClipboardEvent, type FormEvent, type KeyboardEvent } from "react";
 import { api, ApiError, unavailableMessage, streamPredict, type Component, type ImportResponse, type PredictRequest, type PredictStage } from "@/lib/api/client";
 import { predictBody } from "@/lib/product-facts-reconcile";
-import { familyName } from "@/lib/families";
+import { nameFromFile } from "@/lib/product-name";
+import { families, familyName } from "@/lib/families";
 import { isSigninRequired, canCreate } from "@/lib/roles";
 import { useWorkspaceRole } from "@/lib/use-role";
 import type { MarketCode } from "@/lib/market";
@@ -105,7 +106,7 @@ const hsProblem = (v: string | undefined, example: string) =>
 // familyGuessed: the server guessed the family (family_source "ai", #1159),
 // so the page says it is a guess.
 type Bom = { source_id?: string; expires_at?: string; file: string; product: ImportResponse["product"]; family: string; familyGuessed?: boolean; economics?: ImportResponse["economics"]; parts: Part[]; assembly: string };
-type Draft = { name: string; markets: MarketCode[]; parts: Part[]; assembly: string; productHs?: string; bom?: Bom | null };
+type Draft = { name: string; markets: MarketCode[]; parts: Part[]; assembly: string; productHs?: string; family?: string; bom?: Bom | null };
 type Run = { code: MarketCode; state: "checking" | "done" | "failed" };
 type Errors = Record<string, string>;
 const blank = (): Part => ({ name: "", country: "" });
@@ -171,6 +172,7 @@ function readDraft(): Draft | null {
       parts: d.parts.slice(0, PARTS_MAX).map((p) => ({ name: String(p?.name ?? "").slice(0, PART_MAX), country: String(p?.country ?? "").slice(0, PART_MAX), ...(typeof p?.hs === "string" && p.hs ? { hs: p.hs.slice(0, 16) } : {}) })),
       assembly: typeof d.assembly === "string" ? d.assembly.slice(0, PART_MAX) : "",
       productHs: typeof d.productHs === "string" ? d.productHs.slice(0, 16) : "",
+      family: families.some((f) => f.id === d.family) ? d.family : "",
       bom: d.bom && Array.isArray(d.bom.product?.components) && Array.isArray(d.bom.parts) ? d.bom : null,
     };
   } catch {
@@ -280,6 +282,7 @@ function CheckForm({ draft, initialStep, focusCodes = false }: { draft: Draft | 
   // Rules checks outside the U.S. read tariff (HS) codes (#1183): the
   // fields show only when such a country is ticked.
   const [productHs, setProductHs] = useState(draft?.productHs ?? "");
+  const [family, setFamily] = useState(draft?.family ?? "");
   const needsCodes = markets.some((m) => m !== "us");
   const fromFile = bom !== null && sameTable(bom, { parts, assembly });
   const [busy, setBusy] = useState(false);
@@ -313,11 +316,11 @@ function CheckForm({ draft, initialStep, focusCodes = false }: { draft: Draft | 
 
   useEffect(() => {
     try {
-      sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ name, markets, parts, assembly, productHs, bom } satisfies Draft));
+      sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ name, markets, parts, assembly, productHs, family, bom } satisfies Draft));
     } catch {
       /* private mode or full: the draft just isn't kept */
     }
-  }, [name, markets, parts, assembly, productHs, bom]);
+  }, [name, markets, parts, assembly, productHs, family, bom]);
 
   useEffect(() => {
     if (!focusCodes) return;
@@ -418,7 +421,8 @@ function CheckForm({ draft, initialStep, focusCodes = false }: { draft: Draft | 
   const fill = (r: ImportResponse, file: string) => {
     setPending(null);
     const t = fromImport(r);
-    const n = name.trim() || r.product.name.slice(0, NAME_MAX);
+    const importedName = r.product.name.trim();
+    const n = name.trim() || (importedName && !/^your product$/i.test(importedName) ? importedName : nameFromFile(file)).slice(0, NAME_MAX);
     setName(n);
     setParts(t.parts.length ? t.parts : [blank()]);
     setAssembly(t.assembly);
@@ -466,6 +470,7 @@ function CheckForm({ draft, initialStep, focusCodes = false }: { draft: Draft | 
     for (const { p, i } of filled) {
       const key = p.name.trim().toLowerCase();
       if (!key) errs[`${id}-p${i}-name`] = "Name this part, or clear the row.";
+      else if ((key.match(/\p{L}/gu) ?? []).length < 2) errs[`${id}-p${i}-name`] = "Name this part in words, for example Motor.";
       else if (seen.has(key)) errs[`${id}-p${i}-name`] = `This part is already on row ${seen.get(key)! + 1}.`;
       else seen.set(key, i);
       if (!p.country.trim()) errs[`${id}-p${i}-country`] = "Add the country that makes this part.";
@@ -515,19 +520,21 @@ function CheckForm({ draft, initialStep, focusCodes = false }: { draft: Draft | 
       ? { ...bom.product, name: name.trim(), components: bom.product.components.map((c) => (typedHs.has(c.name.trim().toLowerCase()) ? { ...c, hts: typedHs.get(c.name.trim().toLowerCase()) } : c)) }
       : {
           name: name.trim(),
+          family: bom?.family ?? (family || undefined),
           plants: [{ id: "p1", name: "Assembly plant", country: matchCountry(assembly)! }],
           components,
           operations: [{ name: "Final assembly", plant: "p1" }],
         };
-    const base = predictBody({ date: today(), tab: "parts", name, hts: (needsCodes && hsClean(productHs)) || bom?.product.hts || "", family: bom?.family ?? "", facts: "", product, extra: {} });
-    // One check per ticked country, all at the same time (#945). The steps
-    // shown are the first country's; each country's state is listed below.
+    const base = predictBody({ date: today(), tab: "parts", name, hts: (needsCodes && hsClean(productHs)) || bom?.product.hts || "", family: bom?.family ?? family, facts: "", product, extra: {} });
+    // Keep one slot free under the four-request per-user limit.
+    // The steps shown are the first country's.
     const order = ordered(markets);
     setRuns(order.map((code) => ({ code, state: "checking" })));
     const mark = (code: MarketCode, state: Run["state"]) => setRuns((xs) => xs.map((r) => (r.code === code ? { ...r, state } : r)));
-    const results = await Promise.allSettled(
-      order.map((code, i) => {
-        const body: PredictRequest = { ...base, source_id: bom?.source_id, source_expires_at: bom?.expires_at, economics: fromFile && code === "us" ? bom.economics : undefined, jurisdiction: code };
+    const results: PromiseSettledResult<Awaited<ReturnType<typeof streamPredict>>>[] = [];
+    let next = 0;
+    const runCountry = (code: MarketCode, i: number) => {
+        const body: PredictRequest = { ...base, source_id: fromFile ? bom.source_id : undefined, source_expires_at: fromFile ? bom.expires_at : undefined, economics: fromFile && code === "us" ? bom.economics : undefined, jurisdiction: code };
         const onStage = (st: PredictStage) =>
           setStages((xs) => (xs.some((x) => x.name === st.name) ? xs.map((x) => (x.name === st.name ? st : x)) : [...xs, st]));
         return streamPredict(body, i === 0 ? onStage : () => {}).then(
@@ -540,8 +547,17 @@ function CheckForm({ draft, initialStep, focusCodes = false }: { draft: Draft | 
             throw e;
           },
         );
-      }),
-    );
+    };
+    await Promise.all(Array.from({ length: Math.min(3, order.length) }, async () => {
+      while (next < order.length) {
+        const i = next++;
+        try {
+          results[i] = { status: "fulfilled", value: await runCountry(order[i], i) };
+        } catch (reason) {
+          results[i] = { status: "rejected", reason };
+        }
+      }
+    }));
     setRunning(null);
     const ok = results.flatMap((r, i) => (r.status === "fulfilled" && r.value.id ? [{ code: order[i], id: r.value.id }] : []));
     // The answers page shows these at once, then reads the saved cases (#1182).
@@ -554,7 +570,7 @@ function CheckForm({ draft, initialStep, focusCodes = false }: { draft: Draft | 
       setProblem(
         isSigninRequired(err)
           ? "Sign in with Google to check a product. The button is at the top right."
-          : err instanceof ApiError && (err.code === "privacy_blocked" || (err.status === 400 && err.code === "invalid_input"))
+          : err instanceof ApiError && (err.code === "privacy_blocked" || err.code === "source_expired" || (err.status === 400 && err.code === "invalid_input"))
             ? err.message
             : unavailableMessage(err) ?? "The check did not finish. Nothing is lost. Try again in a moment.",
       );
@@ -715,6 +731,15 @@ function CheckForm({ draft, initialStep, focusCodes = false }: { draft: Draft | 
                 {fieldError(`${id}-name`)}
                 <span id={`${id}-name-help`} className="biz-help">A short name is enough.</span>
               </div>
+              {!bom && (
+                <div className="biz-field">
+                  <label htmlFor={`${id}-family`}>Product type <span className="biz-help">(optional)</span></label>
+                  <select id={`${id}-family`} className="min-h-12 w-full rounded-lg border border-line bg-sheet px-3.5 text-base text-ink" value={family} onChange={(e) => setFamily(e.target.value)}>
+                    <option value="">Not selected</option>
+                    {families.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+                  </select>
+                </div>
+              )}
               <fieldset className="biz-markets" aria-invalid={err(`${id}-markets`) ? true : undefined} aria-describedby={described(`${id}-markets`) ?? `${id}-markets-help`}>
                 <legend>Which countries will it be imported into?</legend>
                 <p id={`${id}-markets-help`} className="biz-help">

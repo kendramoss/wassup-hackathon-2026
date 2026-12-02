@@ -9,6 +9,8 @@ const { api, ApiError, unavailableMessage, streamPredict } = await import("../sr
 const { isSigninRequired } = await import("../src/lib/roles.ts");
 const { matchCountry, suggestCountry, severalCountries, matchedAs } = await import("../src/lib/country-match.ts");
 const { predictBody } = await import("../src/lib/product-facts-reconcile.ts");
+const { families } = await import("../src/lib/families.ts");
+const { nameFromFile } = await import("../src/components/op/screens/product-step.tsx");
 
 const source = await readFile(new URL("../src/components/op/business/business-check.tsx", import.meta.url), "utf8");
 const js = ts.transpileModule(source.replace(/^import .*$/gm, "").replace(/^export .* from .*$/gm, "").replace(/\bexport /g, ""), { compilerOptions: { target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React } }).outputText;
@@ -44,7 +46,7 @@ function setup({ url = "/business/check", retained = null, running = null, linke
     useLayoutEffect: (fn, deps) => React.useLayoutEffect(() => { committed = true; return fn(); }, deps), api, useId: React.useId, useSyncExternalStore: () => true,
     useRouter: () => ({ push: (url) => routes.push(url) }), canCreate: () => true, useWorkspaceRole: () => "owner", useSignedIn: () => true,
     ApiError, unavailableMessage, streamPredict, isSigninRequired, matchCountry, suggestCountry, severalCountries, matchedAs, predictBody,
-    allCountries: [], familyName: (s) => s, pasteIntoParts: () => null, put: (...args) => cached.push(args),
+    allCountries: [], families, nameFromFile, familyName: (s) => s, pasteIntoParts: () => null, put: (...args) => cached.push(args),
     BusinessBar: () => null, BomDrop: () => null, Link: ({ children }) => children,
   };
   const { BusinessCheck } = new Function(...Object.keys(context), js + ";return {BusinessCheck};")(...Object.values(context));
@@ -55,6 +57,95 @@ function setup({ url = "/business/check", retained = null, running = null, linke
   const upload = () => app.find((e) => e.type === context.BomDrop)[0].props.onImported;
   return { app, form, field, upload, routes, cached, history, storage, listeners, get pushes() { return pushes; }, get backs() { return backs; }, saved: () => JSON.parse(storage.get(key)), url: () => window.location.pathname + window.location.search + window.location.hash };
 }
+
+for (const missingName of ["", "Your product"]) {
+  test(`unnamed import (${missingName || "empty"}) uses a cleaned local product name without sending filename metadata`, async () => {
+    const h = setup();
+    const original = globalThis.fetch;
+    const sent = [];
+    globalThis.fetch = async (_, init) => {
+      sent.push(JSON.parse(init.body));
+      return new Response(JSON.stringify({ id: "case-named" }), { headers: { "content-type": "application/json" } });
+    };
+    try {
+      h.upload()({ ...imported, product: { ...imported.product, name: missingName } }, "FL-50 LED Floodlight - BOM Rev A.csv");
+      await h.app.flush();
+      assert.equal(h.saved().name, "FL-50 LED Floodlight");
+      await h.form().props.onSubmit(event);
+      assert.equal(sent[0].display_name, "FL-50 LED Floodlight");
+      assert.doesNotMatch(JSON.stringify(sent), /BOM Rev A|\.csv|filename/);
+    } finally { h.app.unmount(); globalThis.fetch = original; }
+  });
+}
+
+test("generic import filename asks for a name and never substitutes Your product", async () => {
+  const h = setup();
+  try {
+    h.upload()({ ...imported, product: { ...imported.product, name: "Your product" } }, "export (3).csv");
+    await h.app.flush();
+    assert.equal(h.saved().name, "");
+    assert.match(h.app.all().map(textOf).join(" "), /Add the product name to continue/);
+  } finally { h.app.unmount(); }
+});
+
+test("typed name wins over imported name and filename", async () => {
+  const h = setup({ retained: { ...draft(), parts: [] } });
+  try {
+    h.upload()(imported, "FL-50 LED Floodlight.csv");
+    await h.app.flush();
+    assert.equal(h.saved().name, "Workshop fan");
+  } finally { h.app.unmount(); }
+});
+
+test("typed product type is optional, retained and sent without invented part groups", async () => {
+  let h = setup({ retained: { ...draft(), markets: ["us"] } });
+  const original = globalThis.fetch;
+  const sent = [];
+  globalThis.fetch = async (_, init) => {
+    sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ id: "case-typed" }), { headers: { "content-type": "application/json" } });
+  };
+  try {
+    const picker = () => h.app.find((e) => e.type === "select" && e.props.id?.endsWith("-family"))[0];
+    assert.equal(picker()?.props.value, "", "no inherited default type");
+    picker().props.onChange({ target: { value: "led_lights" } });
+    await h.app.flush();
+    assert.equal(h.saved().family, "led_lights");
+    const retained = h.saved();
+    h.app.unmount();
+    h = setup({ retained });
+    assert.equal(picker().props.value, "led_lights", "refresh retains explicit choice");
+    h.form().props.onSubmit(event);
+    await h.app.flush();
+    await h.form().props.onSubmit(event);
+    await h.app.flush();
+    assert.equal(sent.length, 1, "no family-check/model call");
+    assert.equal(sent[0].family, "led_lights");
+    assert.equal(sent[0].product.family, "led_lights", "tax/plan consumers read product family too");
+    assert.ok(sent[0].product.components.every((p) => !p.group));
+    assert.ok(sent[0].product.operations.every((p) => !p.group));
+  } finally { h.app.unmount(); globalThis.fetch = original; }
+});
+
+test("uploaded family keeps priority over a retained typed type and hides its picker", async () => {
+  const d = { ...draft(), family: "led_lights" };
+  d.bom = { ...imported, file: "parts.csv", parts: d.parts, assembly: d.assembly, family: "motorised_tools_small_appliances" };
+  const h = setup({ retained: d });
+  const original = globalThis.fetch;
+  const sent = [];
+  globalThis.fetch = async (_, init) => {
+    sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ id: "case-uploaded" }), { headers: { "content-type": "application/json" } });
+  };
+  try {
+    assert.equal(h.app.find((e) => e.type === "select" && e.props.id?.endsWith("-family")).length, 0);
+    h.form().props.onSubmit(event);
+    await h.app.flush();
+    await h.form().props.onSubmit(event);
+    assert.ok(sent.every((body) => body.family === d.bom.family));
+    assert.ok(sent.every((body) => body.family !== d.family));
+  } finally { h.app.unmount(); globalThis.fetch = original; }
+});
 
 for (const entry of ["manual", "upload", "reload", "direct", "only", "fresh"]) {
   test(`form Back is local and preserves the draft after ${entry}`, async () => {
@@ -170,6 +261,71 @@ for (const [label, status, body, expected] of [
     } finally { h.app.unmount(); globalThis.fetch = original; }
   });
 }
+
+for (const name of ["???", "-", "123"]) {
+  test(`meaningless part name ${name} is refused before prediction`, async () => {
+    const h = setup({ url: "/business/check?step=2", retained: { ...draft(), parts: [{ name, country: "China" }] } });
+    const original = globalThis.fetch;
+    let sent = 0;
+    globalThis.fetch = async () => { sent++; return new Response(JSON.stringify({ id: "bad" })); };
+    try {
+      await h.form().props.onSubmit(event); await h.app.flush();
+      assert.equal(sent, 0);
+      assert.match(h.app.all().map(textOf).join(" "), /Name this part in words/);
+    } finally { h.app.unmount(); globalThis.fetch = original; }
+  });
+}
+
+for (const edited of [false, true]) {
+  test(`expired uploaded reference ${edited ? "does not block an edited table" : "asks to upload again without a generic retry"}`, async () => {
+    const d = draft();
+    const t = { parts: d.parts.map((p) => ({ ...p, hs: "" })), assembly: d.assembly };
+    d.markets = ["us"];
+    d.bom = { ...t, source_id: "src_" + "a".repeat(40), expires_at: "2020-01-01T00:00:00Z", file: "parts.csv", family: "", product: { name: d.name, components: [{ name: "Motor", made_in: "China" }], plants: [{ id: "p1", country: "Thailand" }], operations: [] } };
+    if (edited) d.parts = [{ name: "New motor", country: "China" }];
+    const h = setup({ url: "/business/check?step=2", retained: d });
+    const original = globalThis.fetch;
+    const sent = [];
+    globalThis.fetch = async (_, init) => {
+      sent.push(JSON.parse(init.body));
+      return new Response(JSON.stringify({ id: "case-fresh" }), { headers: { "content-type": "application/json" } });
+    };
+    try {
+      await h.form().props.onSubmit(event);
+      await h.app.flush();
+      if (edited) {
+        assert.equal(sent.length, 1);
+        assert.equal(sent[0].source_id, undefined);
+        assert.equal(sent[0].source_expires_at, undefined);
+        assert.deepEqual(h.routes, ["/business/answers?ids=case-fresh"]);
+      } else {
+        assert.equal(sent.length, 0);
+        const message = textOf(h.app.find((e) => e.props.role === "alert")[0]);
+        assert.match(message, /upload.*expired.*edits are kept/i);
+        assert.doesNotMatch(message, /Try again in a moment/);
+      }
+      assert.ok(h.saved().bom, "draft retained");
+    } finally { h.app.unmount(); globalThis.fetch = original; }
+  });
+}
+
+test("seven country checks stay within the per-user in-flight limit", async () => {
+  const h = setup({ url: "/business/check?step=2", retained: { ...draft(), markets: ["us", "ca", "eu", "uk", "au", "mx", "kr"], parts: [{ name: "Motor", country: "China", hs: "8501.10" }] } });
+  const original = globalThis.fetch;
+  let active = 0, peak = 0, sent = 0;
+  globalThis.fetch = async (_, init) => {
+    active++; peak = Math.max(peak, active); sent++;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    active--;
+    return new Response(JSON.stringify({ id: `case-${JSON.parse(init.body).jurisdiction}` }), { headers: { "content-type": "application/json" } });
+  };
+  try {
+    await h.form().props.onSubmit(event);
+    assert.equal(sent, 7);
+    assert.ok(peak <= 3, `one submit ran ${peak} checks at once`);
+    assert.equal(h.routes.length, 1);
+  } finally { h.app.unmount(); globalThis.fetch = original; }
+});
 
 test("partial success still opens the completed country with the failed country retained", async () => {
   const h = setup({ url: "/business/check?step=2", retained: draft() });
