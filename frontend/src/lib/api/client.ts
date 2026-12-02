@@ -308,6 +308,17 @@ export const isDailyLimit = (e: unknown): boolean => e instanceof ApiError && da
 // answer is a non-JSON 504, but the run may still finish and be saved.
 export const TIMEOUT_MESSAGE = "This is taking longer than the page can wait. The run may still finish: look in your saved checks.";
 
+// A 503 in plain words (#1158): the server could not take the request just
+// now (privacy store not reachable, or the hosting restarted the server, as
+// when it ran out of memory). Never the raw "The API returned 503." Returns
+// null for any other error.
+export function unavailableMessage(e: unknown): string | null {
+  if (!(e instanceof ApiError) || e.status !== 503) return null;
+  if (e.code === "budget_reached") return e.message;
+  if (e.code === "privacy_unavailable") return "Your private files cannot be opened right now, so nothing was sent. Try again in a minute.";
+  return "UndeLabs could not finish this just now. Nothing was saved. Try again in a minute.";
+}
+
 async function readError(res: Response): Promise<ApiError> {
   let body: Partial<Omit<ApiErrorBody, "code">> & { code?: string; error?: string; details?: { retry_after_s?: number } } = {};
   try {

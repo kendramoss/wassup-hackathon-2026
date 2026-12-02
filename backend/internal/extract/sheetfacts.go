@@ -164,9 +164,15 @@ func (sf *SheetFacts) Apply(d *Draft) {
 		sources["annual_import_value_usd"] = "file"
 	}
 	sf.Join(d)
-	if d.EconomicsSources["group_costs"] == "file" && d.FamilySource == "default" {
+	if d.EconomicsSources["group_costs"] == "file" && (d.FamilySource == "default" || d.FamilySource == "ai") {
+		// A guessed family (#1159) groups the costs as a default one does:
+		// not the user's choice, so the grouping is flagged the same way.
 		d.EconomicsSources["group_costs"] = "file_default_grouping"
-		d.Warnings = append(d.Warnings, "Group costs were put into the default product family's groups, which you did not choose. Check each group, or pick a product family and upload again.")
+		which := "the default product family's groups"
+		if d.FamilySource == "ai" {
+			which = "the groups of the product family UndeLabs guessed"
+		}
+		d.Warnings = append(d.Warnings, "Group costs were put into "+which+", which you did not choose. Check each group, or pick a product family and upload again.")
 	}
 	for k, v := range sources {
 		if d.EconomicsSources == nil {

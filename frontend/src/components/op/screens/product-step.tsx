@@ -888,6 +888,7 @@ export function ProductStep() {
                     autoFamily.current = true;
                     said.push(`Product family ${familyName(r.family)}, from your file.`);
                   }
+                  if (!japan && r.family && r.family_source === "ai") said.push(`Parts grouped as ${familyName(r.family)}, a guess by UndeLabs, not from your file. Pick a product family above to change it.`);
                   if (!japan && r.family && r.family_source === "default") said.push(`Parts grouped as ${familyName(r.family)}, the default. Pick a product family above to change it.`);
                   setProduct(r.product);
                   const read = r.product.name;
