@@ -47,5 +47,7 @@ func LogPolicy(models ...string) *logsafe.Policy {
 		classes = append(classes, string(c))
 	}
 	p.Allow("class", logsafe.OneOf(classes...))
+	p.AllowMessage("invalid input")
+	p.Allow("invalid_reason", invalidReasonRule)
 	return p
 }
