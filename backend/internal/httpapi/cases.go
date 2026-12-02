@@ -460,6 +460,11 @@ func (a *api) errorFor(r *http.Request, err error) (int, string, string) {
 		}
 		return http.StatusServiceUnavailable, "privacy_unavailable", refusal.PublicMessage()
 	case errors.Is(err, domain.ErrInvalid), errors.Is(err, planner.ErrUnknownFamily):
+		attrs := []any{"request_id", requestRef(r.Context()), "invalid_reason", invalidReason(err.Error())}
+		if r.Pattern != "" {
+			attrs = append(attrs, "route", r.Pattern)
+		}
+		a.d.Logger.WarnContext(r.Context(), "invalid input", attrs...)
 		return http.StatusBadRequest, "invalid_input", err.Error()
 	case errors.Is(err, apikey.ErrBadRequest), errors.Is(err, webhooks.ErrInvalid):
 		return http.StatusBadRequest, "invalid_input", err.Error()
