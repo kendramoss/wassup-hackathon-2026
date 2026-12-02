@@ -137,7 +137,7 @@ func (a *api) privacyWorkflow(h http.HandlerFunc) http.HandlerFunc {
 			// A pinned example is public data from published rulings, shown to a
 			// browser as written: no projection is compiled for it.
 			w.Header().Set("X-Unde-Privacy-View", "human")
-			h(w, r)
+			a.serveExample(w, r, h)
 			return
 		}
 		var body any = map[string]any{}
@@ -416,7 +416,7 @@ func allOCR(tables []any) bool {
 func (a *api) publicExampleCase(r *http.Request) bool {
 	id := r.PathValue("id")
 	p := a.principalOf(r)
-	if r.Method != http.MethodGet || r.Pattern != "GET /v1/cases/{id}" || id == "" || confidential.ModelAudience(r.Context()) || p.HasKey || r.Header.Get("X-API-Key") != "" {
+	if r.Method != http.MethodGet || r.Pattern != "GET /v1/cases/{id}" || id == "" || confidential.ModelAudience(r.Context()) || p.HasKey || p.Admin || r.Header.Get("X-API-Key") != "" {
 		return false
 	}
 	headers, ok := a.d.Cases.(store.PrivacyHeaders)

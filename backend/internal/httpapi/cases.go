@@ -385,6 +385,8 @@ type api struct {
 	askMemo    map[string]caseagent.Answer
 	// flights joins duplicate plan searches (D402); nil runs each request.
 	flights *planFlights
+	// examples keeps rendered pinned example pages (example_cache.go).
+	examples exampleCache
 }
 
 func (a *api) meta() map[string]any {
@@ -2233,6 +2235,13 @@ func (a *api) listDemos(w http.ResponseWriter, r *http.Request) {
 		rows = append(rows, demoSummary{Summary: s, PinnedCaseID: pinned[s.ID]})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"demos": rows})
+	ids := make([]string, 0, len(rows))
+	for _, row := range rows {
+		if row.PinnedCaseID != "" {
+			ids = append(ids, row.PinnedCaseID)
+		}
+	}
+	a.warmExamples(ids)
 }
 
 func (a *api) getDemo(w http.ResponseWriter, r *http.Request) {
