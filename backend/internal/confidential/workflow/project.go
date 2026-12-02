@@ -55,7 +55,7 @@ func PrepareValue(ctx context.Context, rt *enforce.Runtime, groups []string, inp
 		return nil, confidential.ErrDenied
 	}
 	var out any
-	_, err := rt.Service().Prepare(ctx, op.Principal(), op.Scope(), op.Purpose(), func(pr *confidential.Projector) error {
+	prep, err := rt.Service().Prepare(ctx, op.Principal(), op.Scope(), op.Purpose(), func(pr *confidential.Projector) error {
 		pr.AllowFunctionalIDs(groups...)
 		registerSealed(ctx, pr)
 		if err := rt.Service().RebaseCase(ctx, op.Principal(), op.Scope(), pr); err != nil {
@@ -75,7 +75,11 @@ func PrepareValue(ctx context.Context, rt *enforce.Runtime, groups []string, inp
 		}
 		return confidential.ErrAmbiguousEntity
 	})
-	return out, err
+	if err != nil {
+		return nil, err
+	}
+	op.Prepared(prep)
+	return out, nil
 }
 func JSONValue(v any) (any, error) {
 	b, err := json.Marshal(v)
