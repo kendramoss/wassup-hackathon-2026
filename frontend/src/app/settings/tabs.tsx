@@ -6,9 +6,10 @@ import { usePathname } from "next/navigation";
 const tabs = [
   { href: "/settings", label: "API keys" },
   { href: "/settings/workspace", label: "Workspace" },
+  { href: "/settings/privacy", label: "Data privacy" },
 ];
 
-// Two tabs that are two addresses, so a shared link opens the right one.
+// Tabs that are addresses, so a shared link opens the right one.
 export function SettingsTabs() {
   const path = usePathname();
   return (
