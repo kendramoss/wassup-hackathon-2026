@@ -71,7 +71,8 @@ export function scaledSize(width: number, height: number, bytes: number): { widt
 }
 
 // mediaBanner is the note above the parts editor after a media draft.
-export function mediaBanner(simulated: boolean | undefined): string {
+export function mediaBanner(simulated: boolean | undefined, sheet?: boolean): string {
+  if (sheet) return "Read from your spreadsheet, column by column. Check the parts before you continue.";
   return simulated
     ? "Simulated draft from the local fake model. It did not read your file; the rows are a fixed example."
     : "Read from your image or scan by AI. Check every part, country and group against the document before you continue.";
