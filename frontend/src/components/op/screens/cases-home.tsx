@@ -4,8 +4,8 @@ import { watchView } from "@/lib/watch-state";
 import { badgeText } from "@/lib/ruling-alerts";
 import { FOLLOW_UP_HOURS, followUpRows, reviewRowReading } from "@/lib/cases-follow-up";
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { api, type CaseResponse, type CaseSummary, type DemoList } from "@/lib/api/client";
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { api, publicDemoRow, type CaseResponse, type CaseSummary, type DemoList, type ExampleSummary } from "@/lib/api/client";
 import { VIEWER_REASON, caseReadOnly, isSigninRequired } from "@/lib/roles";
 import { copy } from "@/lib/copy";
 import { conf, formatDate, originConf, originConfCaption, stepIndex, stepNames } from "@/lib/format";
@@ -15,7 +15,7 @@ import { backtestMatch, backtestView, movePhrase, type ActualChangeExtras } from
 import { ErrorBox, Main } from "../chrome";
 import { Button, Chip, Country, ScrollX, StatusChip, cx } from "../ui";
 import { WorkspacePanel } from "../workspace-panel";
-import { CardSkeleton, CasesSkeleton } from "../skeletons";
+import { CasesSkeleton } from "../skeletons";
 import { has, load as cacheLoad, peek, put } from "@/lib/page-cache";
 
 // #1189: the examples stay in memory for the tab. Going back to /examples
@@ -27,8 +27,8 @@ const caseKey = (id: string) => `examples:case:${id}`;
 const demoKey = (id: string) => `examples:demo:${id}`;
 type CachedList = { cases: CaseSummary[]; signedOut: boolean };
 
-const caseHref = (c: Pick<CaseSummary, "id" | "step">) =>
-  `/cases/${encodeURIComponent(c.id)}/${["product", "product", "origin", "plan", "draft"][stepIndex[c.step] ?? 2]}`;
+const caseHref = (c: Pick<ExampleSummary, "id" | "step">) =>
+  `/cases/${encodeURIComponent(c.id)}${c.step ? `/${["product", "product", "origin", "plan", "draft"][stepIndex[c.step] ?? 2]}` : ""}`;
 
 // Examples (/examples), in the business look: a header, the count, every
 // pinned example as a card (flag and country, status, the past official
@@ -52,23 +52,15 @@ export function CasesHome() {
         setSignedOut(false);
         setCases(put<CachedList>(LIST_KEY, { cases: r.cases, signedOut: false }).cases);
       },
-      async (e) => {
-        // A failed quiet refresh keeps the list already on screen.
+      (e) => {
         if (!isSigninRequired(e)) return has(LIST_KEY) ? undefined : setError(e);
         setSignedOut(true);
-        let failed = false;
-        // Cards arriving one by one replace a kept list only on a first visit.
-        const rows = await api.publicDemoCases((rows) => rows.length && !has(LIST_KEY) && setCases(rows)).catch((err) => {
-          failed = true;
-          if (!has(LIST_KEY)) setDemosError(err);
-          return peek<CachedList>(LIST_KEY)?.cases ?? [];
-        });
-        setCases(failed ? rows : put<CachedList>(LIST_KEY, { cases: rows, signedOut: true }).cases);
+        setCases(put<CachedList>(LIST_KEY, { cases: [], signedOut: true }).cases);
       },
     );
   const fetchDemos = () =>
-    api.demos().then(
-      (r) => setDemos(put(DEMOS_KEY, r.demos ?? [])),
+    cacheLoad(DEMOS_KEY, () => api.demos().then((r) => r.demos ?? [])).then(
+      (rows) => setDemos(rows),
       (e) => {
         if (has(DEMOS_KEY)) return;
         setDemos([]);
@@ -88,42 +80,12 @@ export function CasesHome() {
 
   const pinned = cases?.filter((c) => c.pinned) ?? [];
   const yours = cases?.filter((c) => !c.pinned) ?? [];
-  // #412: trust the server's demo_id when present (older seeds only expose
-  // the display name, so keep that as a fallback rather than hiding cards).
-  const pinnedTitles = new Set(pinned.map((c) => c.display_name));
-  const demoOf = (c: CaseSummary) => (c.demo_id ? demos?.find((d) => d.id === c.demo_id) : undefined);
-  const unseeded =
-    pinned.length > 0
-      ? (demos ?? []).filter(
-          (d) =>
-            d.title &&
-            // A demo with a pinned case is not "run live", even while its
-            // case is still loading (signed out, the cards arrive one by one).
-            !d.pinned_case_id &&
-            !pinned.some((c) =>
-              c.demo_id ? d.id === c.demo_id : pinnedTitles.has(d.title ?? ""),
-            ),
-        )
-      : [];
-  const total = pinned.length + unseeded.length;
-
-  // Cards appear one after another in reading order (1 Dec): the wide "full
-  // story" card first, then left to right, top to bottom. A card waits for
-  // every card before it, so a fast card never jumps ahead of a slow one.
-  // Kept cards are ready at once and appear together, without the stagger.
-  const [ready, setReady] = useState<Record<string, true>>(() =>
-    Object.fromEntries((kept?.cases ?? []).filter((c) => c.pinned && has(caseKey(c.id))).map((c) => [c.id, true as const])),
+  const demoRows = demos ?? [];
+  const pinnedOf = (d: NonNullable<DemoList["demos"]>[number]) => pinned.find((c) =>
+    d.pinned_case_id ? c.id === d.pinned_case_id : c.demo_id ? c.demo_id === d.id : c.display_name === d.title,
   );
-  const markReady = useCallback((id: string) => setReady((r) => (r[id] ? r : { ...r, [id]: true })), []);
-  let readyRun = 0;
-  while (readyRun < pinned.length && ready[pinned[readyRun].id]) readyRun++;
-  const canShow = readyRun === pinned.length ? total : readyRun;
-  const [shown, setShown] = useState(kept ? Number.MAX_SAFE_INTEGER : 0);
-  useEffect(() => {
-    if (shown >= canShow) return;
-    const t = setTimeout(() => setShown((n) => n + 1), shown === 0 ? 0 : 180);
-    return () => clearTimeout(t);
-  }, [shown, canShow]);
+  const extraPinned = has(DEMOS_KEY) ? pinned.filter((c) => !demoRows.some((d) => pinnedOf(d)?.id === c.id)) : [];
+  const total = demoRows.length + extraPinned.length;
 
   return (
     <div className="cases">
@@ -145,49 +107,19 @@ export function CasesHome() {
             <ErrorBox error={error || demosError} onRetry={load} />
           </div>
         ) : null}
-        {cases === null && !error && <CasesSkeleton />}
-
-        {pinned.length > 0 && (
+        {!has(DEMOS_KEY) && !demosError && <CasesSkeleton />}
+        {total > 0 && (
           <section className="cs-sec" aria-labelledby="demos-h">
             <h2 id="demos-h" className="sr-only">{copy.cases.demos}</h2>
             <p className="cs-fine">{copy.cases.examplesNote(total)}</p>
             <div className="cs-grid">
-              {pinned.map((c, i) => (
-                <DemoCard key={c.id} c={c} demo={demoOf(c)} story={i === 0} show={i < shown} onReady={markReady} />
-              ))}
-            </div>
-            {/* Examples with no pinned case yet (a newer product family, judge
-                journey): offered to load and run, so they are not hidden
-                behind the seeded ones. */}
-            {unseeded.length > 0 && (
-              <div className="mt-4 flex flex-col gap-3">
-                <div className="cs-sec-h">
-                  <h3>{copy.cases.moreDemos}</h3>
-                </div>
-                <p className="cs-fine max-w-[90ch]">{copy.cases.moreDemosNote}</p>
-                <details className="text-[13px] text-dim">
-                  <summary className="inline-flex min-h-11 cursor-pointer items-center text-ok sm:min-h-6">{copy.cases.howPicked}</summary>
-                  <p className="read max-w-[90ch]">{copy.cases.recorded.selection}</p>
-                  <Disagreement />
-                </details>
-                <div className="cs-grid">
-                  {unseeded.map((d, j) =>
-                    pinned.length + j < shown ? <LoadDemoCard key={d.id} d={d} /> : <CardSkeleton key={d.id} />,
-                  )}
-                </div>
-              </div>
-            )}
-          </section>
-        )}
-
-        {cases && pinned.length === 0 && demos && demos.length > 0 && (
-          <section className="cs-sec" aria-labelledby="load-h">
-            <h2 id="load-h" className="sr-only">{copy.cases.demos}</h2>
-            <p className="cs-fine">{copy.cases.examplesNote(demos.length)}</p>
-            <div className="cs-grid">
-              {demos.map((d) => (
-                <LoadDemoCard key={d.id} d={d} />
-              ))}
+              {demoRows.map((d, i) => {
+                const c = pinnedOf(d);
+                return d.pinned_case_id || c ? (
+                  <DemoCard key={d.id} c={c ?? publicDemoRow(d)} demo={d} story={i === 0} />
+                ) : <LoadDemoCard key={d.id} d={d} />;
+              })}
+              {extraPinned.map((c) => <DemoCard key={c.id} c={c} />)}
             </div>
           </section>
         )}
@@ -297,15 +229,19 @@ export function LoadDemoCard({ d }: { d: NonNullable<DemoList["demos"]>[number] 
 function RecordedRun({ r }: { r: NonNullable<NonNullable<DemoList["demos"]>[number]["recorded"]> }) {
   const T = copy.cases.recorded;
   return (
+    <div>
+    {r.best_plan && <p className="cs-fine">Recorded plan: {r.best_plan_words ?? r.best_plan}</p>}
     <details className="relative z-10 border-t border-line pt-2 text-xs" title={`${r.run}. ${r.file}`}>
-      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 sm:min-h-6 [&::-webkit-details-marker]:hidden">
+      <summary className="flex min-h-11 cursor-pointer list-none flex-wrap items-center gap-2 sm:min-h-6 [&::-webkit-details-marker]:hidden">
         <span aria-hidden="true" className="text-dim">
           ▸
         </span>
         <span className="eyebrow">{T.label}</span>
+        <Country name={r.engine_origin} />
         <Chip tone={r.agrees_with_cbp ? "ok" : "fail"}>{r.agrees_with_cbp ? T.agrees : T.disagrees}</Chip>
       </summary>
       <span className="mt-1 flex flex-col gap-1">
+      <span className="text-dim">{r.run}</span>
       <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span>
           {T.engine} <Country name={r.engine_origin} />
@@ -317,9 +253,7 @@ function RecordedRun({ r }: { r: NonNullable<NonNullable<DemoList["demos"]>[numb
           {T.plan(r.best_plan_words ? r.best_plan_words.replace(/^Move /, "move ") : r.best_plan, conf(r.plan_check), r.plan_ruling ?? "")}
           {r.best_plan_includes?.length ? <span className="mt-0.5 block">{T.includes(r.best_plan_includes)}</span> : null}
         </span>
-      ) : (
-        <span className="text-dim">{T.noPlan}</span>
-      )}
+      ) : null}
       {r.file && (
         <a
           href={`https://github.com/kendramoss/wassup-hackathon-2026/blob/main/${encodeURI(r.file)}`}
@@ -332,6 +266,7 @@ function RecordedRun({ r }: { r: NonNullable<NonNullable<DemoList["demos"]>[numb
       )}
       </span>
     </details>
+    </div>
   );
 }
 
@@ -344,58 +279,70 @@ const heldOf = (s?: string | null) => {
   return h ? { country: cut < 0 ? h : h.slice(0, cut), ruling: cut < 0 ? undefined : h.slice(cut + 2).replace(/\)$/, "") } : undefined;
 };
 
-export function DemoCard({ c, demo, story = false, show = true, onReady }: {
-  c: CaseSummary;
+export function DemoCard({ c, demo, story = false }: {
+  c: ExampleSummary;
   demo?: NonNullable<DemoList["demos"]>[number];
   story?: boolean;
-  /** False while an earlier card is still to appear: stay a skeleton. */
-  show?: boolean;
-  onReady?: (id: string) => void;
 }) {
+  const [expanded, setExpanded] = useState(false);
   const [full, setFull] = useState<CaseResponse | null>(() => peek<CaseResponse>(caseKey(c.id)) ?? null);
-  // Done when the case answered or failed: the card waits for it (1 Dec).
-  const [fullDone, setFullDone] = useState(() => has(caseKey(c.id)));
-  useEffect(() => {
-    if (has(caseKey(c.id))) return;
-    cacheLoad(caseKey(c.id), () => api.exampleCase(c.id)).then(
-      (f) => {
-        setFull(f);
-        setFullDone(true);
-      },
-      () => setFullDone(true),
-    );
-  }, [c.id]);
-  // The demo's record of CBP's real change, so the card's "matches" reads
-  // the kept-in-place parts the same way the plan step does (#519).
-  const keptDemo = demo?.id ? peek<Awaited<ReturnType<typeof api.demo>>>(demoKey(demo.id)) : undefined;
-  const [change, setChange] = useState<ActualChangeExtras | null>(() => (keptDemo?.plan?.actual_change as ActualChangeExtras | undefined) ?? null);
-  const [changeDone, setChangeDone] = useState(() => keptDemo !== undefined);
-  useEffect(() => {
-    if (!demo?.id || !demo.has_plan || has(demoKey(demo.id))) return;
-    let live = true;
-    const id = demo.id;
-    cacheLoad(demoKey(id), () => api.demo(id)).then(
-      (d) => {
-        if (!live) return;
-        setChange((d?.plan?.actual_change as ActualChangeExtras | undefined) ?? null);
-        setChangeDone(true);
-      },
-      () => live && setChangeDone(true),
-    );
-    return () => {
-      live = false;
-    };
-  }, [demo?.id, demo?.has_plan]);
-  const ready = fullDone && (changeDone || !demo?.id || !demo.has_plan);
-  useEffect(() => {
-    if (ready) onReady?.(c.id);
-  }, [ready, onReady, c.id]);
-  if (!ready || !show) return <CardSkeleton wide={story} />;
-  return <DemoCardBody c={c} demo={demo} story={story} full={full} change={change} />;
+  const [change, setChange] = useState<ActualChangeExtras | null>(null);
+  const [detailError, setDetailError] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const loadDetails = async () => {
+    if (busy || loaded) return;
+    setBusy(true);
+    setDetailError(null);
+    try {
+      const [f, d] = await Promise.all([
+        has(caseKey(c.id)) ? Promise.resolve(peek<CaseResponse>(caseKey(c.id))!) : cacheLoad(caseKey(c.id), () => api.exampleCase(c.id)),
+        demo?.id && demo.has_plan
+          ? (has(demoKey(demo.id)) ? Promise.resolve(peek<Awaited<ReturnType<typeof api.demo>>>(demoKey(demo.id))!) : cacheLoad(demoKey(demo.id), () => api.demo(demo.id!)))
+          : Promise.resolve(null),
+      ]);
+      setFull(f);
+      setChange((d?.plan?.actual_change as ActualChangeExtras | undefined) ?? null);
+      setLoaded(true);
+    } catch (e) {
+      setDetailError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const held = heldOf(demo?.cbp_held);
+  const title = splitTitle(demo?.title ?? c.display_name);
+  return (
+    <article className={cx("cs-card", story && "cs-feature")}>
+      <div>
+        <Link href={caseHref(c)} className="cs-title"><h3>{title.name}</h3></Link>
+        {title.what && <p className="cs-what">{title.what}</p>}
+      </div>
+      {held && <PastDecision country={held.country} ruling={held.ruling} />}
+      {demo?.recorded ? <RecordedRun r={demo.recorded} /> : <p className="cs-fine">Recorded result not available.</p>}
+      {demo?.recorded && <p className="cs-fine">Committed development run, not the current saved check.</p>}
+      <details onToggle={(e) => {
+        setExpanded(e.currentTarget.open);
+        if (e.currentTarget.open) void loadDetails();
+      }}>
+        <summary className="relative z-10 min-h-11 cursor-pointer py-3 text-sm text-ok">Saved check details</summary>
+        {expanded && busy && <p role="status" className="cs-fine">Loading saved check…</p>}
+        {expanded && detailError ? <div role="alert" className="cs-fine">Could not load saved check details. <button type="button" className="min-h-11 text-ok underline" onClick={() => void loadDetails()}>Try again</button></div> : null}
+        {expanded && loaded && <DemoCardBody c={{
+          ...c,
+          predicted_origin: full?.prediction?.origin_country ?? c.predicted_origin,
+          triage_route: full?.triage?.route ?? c.triage_route,
+          confidence: full?.prediction?.confidence ?? c.confidence,
+          calibrated_confidence: full?.prediction?.calibrated_confidence ?? c.calibrated_confidence,
+        }} demo={demo} story={story} full={full} change={change} />}
+      </details>
+      <Link href={caseHref(c)} className="cs-foot text-ok">Open saved check →</Link>
+    </article>
+  );
 }
 
 // The finished card, drawn once its case (and plan record) are in.
-export function DemoCardBody({ c, demo, story = false, full, change }: { c: CaseSummary; demo?: NonNullable<DemoList["demos"]>[number]; story?: boolean; full: CaseResponse | null; change: ActualChangeExtras | null }) {
+export function DemoCardBody({ c, demo, story = false, full, change }: { c: ExampleSummary; demo?: NonNullable<DemoList["demos"]>[number]; story?: boolean; full: CaseResponse | null; change: ActualChangeExtras | null }) {
   const own = full ? currentOrigin(full) : undefined;
   const cur = own?.country ? own : heldOf(demo?.cbp_held);
   const best = full?.plan?.plans?.[0];

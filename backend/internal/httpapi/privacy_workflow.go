@@ -457,7 +457,10 @@ func (a *api) privacyAccess(r *http.Request, initial principal) func(context.Con
 		if a.d.StrictAuth && !p.Verified() && !h.Pinned && !stateless {
 			return confidential.ErrDenied
 		}
-		if purpose == confidential.PurposeHuman && !p.signedIn() {
+		// A pinned example is public: a signed-out browser reading it sees it as
+		// written; an API key or a model never does.
+		publicRead := h.Pinned && r.Method == http.MethodGet && !p.HasKey && !confidential.ModelAudience(r.Context())
+		if purpose == confidential.PurposeHuman && !p.signedIn() && !publicRead {
 			return confidential.ErrDenied
 		}
 		if h.Pending {
@@ -532,7 +535,7 @@ func listRowCase(c store.Case) store.Case {
 	if c.Product != nil {
 		out.Product = &domain.Product{Name: c.Product.Name}
 	} else {
-		out.Facts = firstWords(c.Facts, 8)
+		out.Facts = titleWords(c.Facts, 8)
 	}
 	out.Prediction.Origin = c.Prediction.Origin
 	out.Triage.Route = c.Triage.Route

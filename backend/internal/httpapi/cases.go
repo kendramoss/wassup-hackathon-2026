@@ -16,6 +16,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -1354,7 +1355,7 @@ func summaryRow(c store.Case) caseSummary {
 	if c.Product != nil {
 		row.ProductName = c.Product.Name
 	} else {
-		row.ProductName = firstWords(c.Facts, 8)
+		row.ProductName = titleWords(c.Facts, 8)
 	}
 	row.DisplayName = row.ProductName
 	if c.DisplayName != "" {
@@ -1370,6 +1371,27 @@ func summaryRow(c store.Case) caseSummary {
 }
 
 // firstWords names a facts-only case by its opening words.
+var docLine = regexp.MustCompile(`^L\d+: `)
+
+// titleWords names a case from its facts. Facts read from an uploaded file
+// carry page markers, column letters and table rows; the title is the first
+// printed line that is not one of those, else "Uploaded parts list".
+func titleWords(facts string, n int) string {
+	if !strings.HasPrefix(strings.TrimSpace(facts), "=== FILE ") {
+		return firstWords(facts, n)
+	}
+	for _, line := range strings.Split(facts, "\n") {
+		line = strings.TrimSpace(line)
+		if !docLine.MatchString(line) {
+			continue
+		}
+		if line = docLine.ReplaceAllString(line, ""); !strings.Contains(line, " | ") && strings.TrimSpace(line) != "" {
+			return firstWords(line, n)
+		}
+	}
+	return "Uploaded parts list"
+}
+
 func firstWords(s string, n int) string {
 	f := strings.Fields(s)
 	if len(f) > n {

@@ -46,6 +46,18 @@ func (b *privacyBuffer) Flush() {}
 func modelView(r *http.Request, p principal) bool {
 	return confidential.ModelAudience(r.Context()) || p.HasKey || !p.signedIn()
 }
+
+// publicExampleRead is a signed-out browser reading a pinned example: public
+// data from published rulings, shown to the person as written, never to a
+// model or an API key.
+func publicExampleRead(r *http.Request, p principal, v any) bool {
+	if r.Method != http.MethodGet || confidential.ModelAudience(r.Context()) || p.HasKey || p.signedIn() {
+		return false
+	}
+	m, ok := v.(map[string]any)
+	pinned, _ := m["pinned"].(bool)
+	return ok && pinned
+}
 func sensitiveResponsePath(path string) bool {
 	for _, prefix := range []string{"/v1/cases", "/v1/products", "/v1/sources", "/v1/rulings", "/v1/rules", "/v1/rcep/", "/v1/usmca/", "/v1/atiga/", "/v1/akfta/", "/v1/acfta/", "/v1/adcvd/"} {
 		if strings.HasPrefix(path, prefix) {
@@ -268,14 +280,15 @@ func (a *api) privacyResponseValue(r *http.Request, v any) (any, error) {
 		op, _ = enforce.OperationFrom(current.Context())
 	}
 	value := v
-	if modelView(r, a.principalOf(r)) {
+	model := modelView(r, a.principalOf(r)) && !publicExampleRead(r, a.principalOf(r), v)
+	if model {
 		value = withoutCapabilities(value)
 	}
 	clean, err := a.privacyPrepared(current.Context(), value)
 	if err != nil {
 		return nil, err
 	}
-	if !modelView(r, a.principalOf(r)) {
+	if !model {
 		clean, err = a.d.Privacy.Service().RestoreValue(current.Context(), op.Principal(), op.Scope().Case, confidential.PurposeHuman, clean)
 	}
 	return clean, err

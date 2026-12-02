@@ -350,7 +350,7 @@ func (a *api) reviewDraft(c store.Case, d draftResult) store.ReviewDraft {
 	out := store.ReviewDraft{Subject: "setup", Label: "Current setup", Format: d.format, ProductName: d.ex.ProductName, Product: d.ex.Product,
 		Prediction: a.fillCalibration(c.Prediction), Content: d.content, Notes: d.notes}
 	if out.ProductName == "" {
-		out.ProductName = firstWords(c.Facts, 8)
+		out.ProductName = titleWords(c.Facts, 8)
 	}
 	if p := d.chosen; p != nil {
 		out.Subject, out.Label = "plan", d.ex.PlanSummary
