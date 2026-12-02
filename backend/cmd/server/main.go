@@ -407,6 +407,16 @@ func newEngineModel(ctx context.Context, cfg config.Config, base, shared llm.Mod
 	if cfg.FallbackEngineModel == "" {
 		return shared, nil
 	}
+	if cfg.LLMProvider == config.ProviderVertex && cfg.EngineTimeout > cfg.LLMTimeout {
+		// The engine's primary model often takes 40 s or more; at the shared
+		// per-attempt timeout those answers were cut off and sent to review
+		// as fallback answers (#1212).
+		v, err := llm.NewVertex(ctx, llm.VertexOptions{Project: cfg.GCPProject, Location: cfg.GCPLocation, Timeout: cfg.EngineTimeout})
+		if err != nil {
+			return nil, err
+		}
+		base = llm.WithPace(meter.Attempts(rt.GuardModel(v, "primary")), cfg.LLMCallGap, gate)
+	}
 	primary := llm.WithLogging(llm.WithRetry(base, cfg.EngineAttempts-1, time.Second), logger)
 	var fb llm.Model
 	// The fallback gets its own budget. A short LLM_TIMEOUT is what makes the
@@ -425,7 +435,7 @@ func newEngineModel(ctx context.Context, cfg config.Config, base, shared llm.Mod
 	default:
 		fb = base // already metered, so it is not metered again
 	}
-	logger.Info("engine fallback on", "model", cfg.FallbackEngineModel, "location", cfg.FallbackEngineLocation, "primary_attempts", cfg.EngineAttempts, "fast_path", cfg.FallbackFastPath)
+	logger.Info("engine fallback on", "model", cfg.FallbackEngineModel, "location", cfg.FallbackEngineLocation, "primary_attempts", cfg.EngineAttempts, "primary_timeout", cfg.EngineTimeout, "fast_path", cfg.FallbackFastPath)
 	return llm.WithFallback(primary, llm.WithLogging(fb, logger), cfg.FallbackEngineModel), nil
 }
 

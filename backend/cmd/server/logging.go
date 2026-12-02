@@ -69,7 +69,7 @@ func configuredModels(cfg config.Config) []string {
 // startupNumberKeys are the numeric (count, size, duration, bool) attributes of
 // the startup lines.
 var startupNumberKeys = []string{
-	"max_in_flight", "usd", "primary_attempts", "fast_path", "precedents", "low", "high", "floor", "max_per_search",
+	"max_in_flight", "usd", "primary_attempts", "primary_timeout", "fast_path", "precedents", "low", "high", "floor", "max_per_search",
 	"moves_per_search", "fallback_rulings", "fallback_subheadings", "ttl", "timeout", "retention_days", "deleted",
 	"subfamilies", "global",
 }

@@ -91,7 +91,7 @@ func NewHandler(logger *slog.Logger, info Info, deps ...Deps) http.Handler {
 			mux.HandleFunc("POST /v1/cases/{id}/bom-version", a.limit(light, a.bomVersion))
 		}
 		mux.HandleFunc("POST /v1/cases/{id}/scenarios", a.limit(light, a.scenarios))
-		mux.HandleFunc("POST /v1/cases/{id}/compare-targets", a.limit(heavy, a.compareTargets))
+		mux.HandleFunc("POST /v1/cases/{id}/compare-targets", a.limit(heavy, background(a.compareTargets)))
 		mux.HandleFunc("POST /v1/cases/{id}/ask", a.limit(light, a.ask))
 		mux.HandleFunc("PUT /v1/cases/{id}/economics", a.cheap(a.putEconomics))
 		mux.HandleFunc("PUT /v1/cases/{id}/pin", a.adminOnly(a.pinCase))
@@ -100,7 +100,7 @@ func NewHandler(logger *slog.Logger, info Info, deps ...Deps) http.Handler {
 		mux.HandleFunc("GET /v1/cases/{id}", a.cheap(a.privacyWorkflow(a.getCase)))
 		mux.HandleFunc("DELETE /v1/cases/{id}", a.cheap(a.deleteCase))
 		mux.HandleFunc("PATCH /v1/cases/{id}", a.cheap(a.renameCase))
-		mux.HandleFunc("POST /v1/cases/{id}/plan", a.limit(heavy, a.plan))
+		mux.HandleFunc("POST /v1/cases/{id}/plan", a.limit(heavy, background(a.plan)))
 		if _, ok := d.Planner.(Estimator); ok {
 			mux.HandleFunc("POST /v1/cases/{id}/plan/estimate", a.rateOnly(light, a.privacyWorkflow(a.planEstimate)))
 		}
