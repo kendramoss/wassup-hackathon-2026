@@ -15,7 +15,11 @@ import (
 // to full speed (D78, D79).
 type Gate struct {
 	slots chan struct{} // nil = no in-flight cap
-	cool  time.Duration
+	// background caps calls marked with Background one below slots, so a
+	// plan search never holds every slot and a check always has one free
+	// (#1212). nil when the cap is under two.
+	background chan struct{}
+	cool       time.Duration
 
 	mu        sync.Mutex
 	coolUntil time.Time
@@ -29,7 +33,23 @@ func NewGate(maxInFlight int, cool time.Duration) *Gate {
 	if maxInFlight > 0 {
 		g.slots = make(chan struct{}, maxInFlight)
 	}
+	if maxInFlight > 1 {
+		g.background = make(chan struct{}, maxInFlight-1)
+	}
 	return g
+}
+
+type backgroundKey struct{}
+
+// Background marks ctx's model calls as background work, such as a plan
+// search's many moves: they leave one gate slot for other calls.
+func Background(ctx context.Context) context.Context {
+	return context.WithValue(ctx, backgroundKey{}, true)
+}
+
+func isBackground(ctx context.Context) bool {
+	b, _ := ctx.Value(backgroundKey{}).(bool)
+	return b
 }
 
 // WithPace sends calls through gate. gap is the spacing between call starts
@@ -90,16 +110,30 @@ func (g *Gate) Cooling() bool {
 // start time (call starts gap apart). Waiting is cancellable: a caller whose
 // request ended does not sit through the rest of the queue.
 func (g *Gate) enter(ctx context.Context, gap time.Duration) (func(), error) {
+	bg := g.background != nil && isBackground(ctx)
+	if bg {
+		select {
+		case g.background <- struct{}{}:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
 	if g.slots != nil {
 		select {
 		case g.slots <- struct{}{}:
 		case <-ctx.Done():
+			if bg {
+				<-g.background
+			}
 			return nil, ctx.Err()
 		}
 	}
 	release := func() {
 		if g.slots != nil {
 			<-g.slots
+		}
+		if bg {
+			<-g.background
 		}
 	}
 	if gap > 0 {
