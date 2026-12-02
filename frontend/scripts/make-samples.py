@@ -19,7 +19,10 @@ OUT = os.path.join(HERE, "..", "public", "samples")
 CAPS_TH = "motor_fan_assembly; pcba; heating_element; housing_moulding; switch_cord_minor_parts; cord_knobs_covers; final_assembly"
 CAPS_CN = "motor_fan_assembly; pcba; heating_element; housing_moulding; switch_cord_minor_parts; cord_knobs_covers"
 
-HEAD = ["Line", "Part no.", "Type", "Name", "Qty", "Country", "Plant", "Group", "Plant capabilities"]
+# HTS code is the finished heat gun's, on the first row only: 8419.89.95, as
+# CBP's HQ H317418 classifies heat guns (docs/DUTY-SOURCES.md, #1186).
+HTS = "8419.89.95"
+HEAD = ["Line", "Part no.", "Type", "Name", "Qty", "Country", "Plant", "Group", "Plant capabilities", "HTS code"]
 ROWS = [
     ("component", "HG-1001", "main housing", 1, "Thailand", "Rayong plant", "housing_moulding", CAPS_TH),
     ("component", "HG-1002", "front cover", 1, "Thailand", "Rayong plant", "housing_moulding", ""),
@@ -39,7 +42,7 @@ ROWS = [
     ("operation", "OP-30", "fasten the PCBA to the main housing, assemble the temperature knob, connect the PCBA to the motor, add the back cover and motor support", "", "Thailand", "Rayong plant", "final_assembly", ""),
     ("operation", "OP-40", "secure the power cord, add the switch slider, close the housing with screws, test, label and pack", "", "Thailand", "Rayong plant", "final_assembly", ""),
 ]
-TABLE = [[i + 1, r[1], r[0], r[2], r[3], r[4], r[5], r[6], r[7]] for i, r in enumerate(ROWS)]
+TABLE = [[i + 1, r[1], r[0], r[2], r[3], r[4], r[5], r[6], r[7], HTS if i == 0 else ""] for i, r in enumerate(ROWS)]
 TITLE = "Bill of materials · 12.5-amp heat gun, two fan speeds, 1500 W"
 NOTE = "Example test file for Unde. Rows follow the facts of public CBP ruling N328954; plant names and part numbers are made up."
 
@@ -65,7 +68,7 @@ def write_xlsx():
     fill = PatternFill("solid", fgColor="E2EAFA")
     for cell in ws[1]:
         cell.font, cell.fill = bold, fill
-    widths = [6, 10, 11, 48, 5, 10, 16, 24, 60]
+    widths = [6, 10, 11, 48, 5, 10, 16, 24, 60, 11]
     for i, w in enumerate(widths):
         ws.column_dimensions[chr(65 + i)].width = w
     for row in ws.iter_rows(min_row=2):
@@ -105,7 +108,7 @@ footer {{ margin-top: 5mm; font-size: 8pt; color: #47566f; }}
 </style>
 <h1>{html.escape(TITLE)}</h1>
 <p>Northbay Tool Works (example) · Rayong plant, Thailand · Rev. C · 16 Oct 2026</p>
-<div class="meta"><div><b>Assembled in</b>Thailand</div><div><b>Plants</b>Rayong plant (TH), Ningbo plant (CN)</div><div><b>Family</b>motorised tools and small appliances</div></div>
+<div class="meta"><div><b>Assembled in</b>Thailand</div><div><b>Plants</b>Rayong plant (TH), Ningbo plant (CN)</div><div><b>Family</b>motorised tools and small appliances</div><div><b>HTS code</b>{HTS}</div></div>
 <table><thead><tr>{"".join(f"<th>{h}</th>" for h in HEAD)}</tr></thead><tbody>{cells}</tbody></table>
 <footer>{html.escape(NOTE)}</footer>"""
     src = os.path.join(OUT, "_bom.html")
