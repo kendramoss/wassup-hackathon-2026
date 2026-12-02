@@ -124,6 +124,9 @@ function NoPlanForRegime({ id, label }: { id: string; label: string }) {
 }
 
 function PlanSearch({ id, c, setCase }: CaseCtx) {
+  // A search refused because the check's stored file moved on (a question
+  // asked just before, 2 Dec) runs once more by itself after a short wait.
+  const retriedStale = useRef(false);
   const stepNo = useStepLabel("plan", "Step 3 of 4");
   const params = useSearchParams();
   const router = useRouter();
@@ -304,6 +307,7 @@ function PlanSearch({ id, c, setCase }: CaseCtx) {
     // A stream that closes without "done" or "error" was cut (a timeout or a
     // dropped connection): say so, with a retry, rather than spin forever.
     let finished = false;
+    let staleRetry = false;
     try {
       await streamPlan(
         id,
@@ -358,6 +362,11 @@ function PlanSearch({ id, c, setCase }: CaseCtx) {
               break;
             case "error":
               finished = true;
+              if (e.data.code === "privacy_blocked" && !retriedStale.current) {
+                retriedStale.current = true;
+                staleRetry = true;
+                break;
+              }
               setError(Object.assign(new Error(e.data.message), { retryable: e.data.retryable, code: e.data.code }));
               setProgress(null);
               break;
@@ -370,10 +379,28 @@ function PlanSearch({ id, c, setCase }: CaseCtx) {
         setProgress(null);
       }
     } catch (e) {
-      if (!(e instanceof DOMException && e.name === "AbortError")) setError(e);
-      setProgress(null);
+      if (e instanceof ApiError && e.code === "privacy_blocked" && !retriedStale.current) {
+        retriedStale.current = true;
+        staleRetry = true;
+      } else {
+        if (!(e instanceof DOMException && e.name === "AbortError")) setError(e);
+        setProgress(null);
+      }
     }
+    if (staleRetry) {
+      const ctl = abort.current;
+      setTimeout(() => {
+        if (latest.current.id === id && !ctl?.signal.aborted) void again.current?.(fromDrawer);
+        else setProgress(null);
+      }, 2500);
+      return;
+    }
+    retriedStale.current = false;
   };
+  const again = useRef<((fromDrawer: boolean) => Promise<void>) | null>(null);
+  useEffect(() => {
+    again.current = go;
+  });
 
   const countries = useMemo(() => {
     const s = new Set<string>();

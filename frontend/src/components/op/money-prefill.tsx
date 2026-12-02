@@ -264,7 +264,14 @@ export function EstimateCosts({
       );
     } catch (e) {
       if (seq.current !== mine) return;
-      setNote({ for: product, tone: "ask", text: e instanceof ApiError && e.status === 400 ? e.message.replace(/^.*?:\s*/, "") : "Couldn't estimate just now. Try again, or enter the costs by hand." });
+      // The server names only a field code (#1286): say what to do in words.
+      const text =
+        e instanceof ApiError && e.status === 400
+          ? /economics:missing/.test(e.message)
+            ? "Add imports a year or one group cost first. AI then estimates the rest from it."
+            : "Couldn't estimate these costs. Enter them by hand."
+          : "Couldn't estimate just now. Try again, or enter the costs by hand.";
+      setNote({ for: product, tone: "ask", text });
     } finally {
       if (seq.current === mine) setBusyOn(undefined);
     }

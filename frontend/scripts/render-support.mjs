@@ -11,3 +11,9 @@ export const text = (markup) =>
     .replace(/&(amp|lt|gt|quot|#x27|#39);/g, (e) => ENTITIES[e])
     .replace(/\s+/g, " ")
     .trim();
+
+// Screens keep the last copy of each case for the tab (page-cache, 4 Dec).
+// Tests reuse case ids with different data, so each test starts empty.
+const { beforeEach } = await import("node:test");
+const { forget } = await import("../src/lib/page-cache.ts");
+beforeEach(() => forget());

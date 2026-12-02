@@ -30,6 +30,8 @@ var invalidRules = []struct {
 	{regexp.MustCompile(`^facts`), "facts:invalid"},
 	{regexp.MustCompile(`^date`), "date:invalid"},
 	{regexp.MustCompile(`^no country column`), "country:missing"},
+	// The AI cost estimate needs imports a year or one group cost to scale from.
+	{regexp.MustCompile(`^add imports a year or at least one group cost`), "economics:missing"},
 }
 
 const maxInvalidProblems = 8

@@ -40,6 +40,7 @@ const caseJson = (extra = {}) => ({
 });
 
 async function screen(Step, c) {
+  (await import("../src/lib/page-cache.ts")).forget(); // each screen reads its own case (4 Dec)
   globalThis.fetch = async (url, init = {}) => {
     const u = String(url);
     const m = init.method ?? "GET";
