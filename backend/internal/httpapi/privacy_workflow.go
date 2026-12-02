@@ -17,6 +17,7 @@ import (
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential/enforce"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential/workflow"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/domain"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/extract"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/store"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/teams"
 )
@@ -325,7 +326,9 @@ func (a *api) beginPrivacy(r *http.Request, body any) (*http.Request, func(), an
 // fixed reasons (the draft warns from those). The facts were already
 // regenerated from the rows, the draft never carries them, and they would
 // double the body the handler's size limit counts, halving the size of
-// document that can be extracted.
+// document that can be extracted. A scanned document whose tables all came
+// from OCR keeps its rows when they fit: the handler reads them as a parts
+// list by code (#1199).
 func withoutHandlerTables(source string, body any) any {
 	m, ok := body.(map[string]any)
 	if !ok || source != "extract" {
@@ -338,6 +341,11 @@ func withoutHandlerTables(source string, body any) any {
 	tables, ok := sf["tables"].([]any)
 	if !ok {
 		return body
+	}
+	if allOCR(tables) {
+		if b, err := json.Marshal(m); err == nil && len(b) <= maxBody {
+			return body
+		}
 	}
 	slim := make([]any, 0, len(tables))
 	for _, t := range tables {
@@ -364,6 +372,15 @@ func withoutHandlerTables(source string, body any) any {
 	scp["tables"] = slim
 	cp["sheet_facts"] = scp
 	return cp
+}
+
+func allOCR(tables []any) bool {
+	for _, t := range tables {
+		if tm, ok := t.(map[string]any); !ok || tm["source"] != extract.TableOCR {
+			return false
+		}
+	}
+	return len(tables) > 0
 }
 
 func (a *api) privacyAccess(r *http.Request, initial principal) func(context.Context, store.PrivacyHeader, confidential.Purpose) error {
