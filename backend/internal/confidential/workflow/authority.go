@@ -40,7 +40,7 @@ func NewAuthority(kv txstore.KV, cases store.Cases, policy confidential.Policy, 
 	if kv == nil || !ok || now == nil || policy.Recipient == "" {
 		return nil, confidential.ErrInvalidScope
 	}
-	return &Authority{kv: kv, headers: h, policy: policy, now: now}, nil
+	return &Authority{kv: txstore.Memoized(kv), headers: memoHeaders{h}, policy: policy, now: now}, nil
 }
 func id(parts ...string) string {
 	h := sha256.New()
@@ -306,4 +306,15 @@ func (a *Authority) Tenant(ctx context.Context, caseID string) (string, error) {
 	}
 	t, _ := d["tenant"].(string)
 	return t, nil
+}
+
+type memoHeaders struct{ store.PrivacyHeaders }
+
+func (m memoHeaders) PrivacyHeader(ctx context.Context, id string) (store.PrivacyHeader, error) {
+	return MemoHeader(ctx, m.PrivacyHeaders, id)
+}
+
+// MemoHeader reads a case's privacy header once per read memo.
+func MemoHeader(ctx context.Context, h store.PrivacyHeaders, id string) (store.PrivacyHeader, error) {
+	return txstore.Remember(ctx, "privacy_header\x00"+id, func() (store.PrivacyHeader, error) { return h.PrivacyHeader(ctx, id) })
 }

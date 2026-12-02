@@ -3,6 +3,8 @@ package httpapi
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential/txstore"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential/workflow"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/logsafe"
 	"net/http"
 	"strings"
@@ -197,7 +199,7 @@ func (a *api) privacyResponseValue(r *http.Request, v any) (any, error) {
 					slots <- struct{}{}
 					go func(i int, row any) {
 						defer func() { <-slots; wg.Done() }()
-						views[i], errs[i] = a.privacyResponseValue(r.WithContext(withListRow(r.Context())), row)
+						views[i], errs[i] = a.privacyResponseValue(r.WithContext(txstore.WithReadMemo(withListRow(r.Context()))), row)
 					}(i, row)
 				}
 				wg.Wait()
@@ -222,7 +224,7 @@ func (a *api) privacyResponseValue(r *http.Request, v any) (any, error) {
 	op, has := enforce.OperationFrom(r.Context())
 	if has {
 		if headers, ok := a.d.Cases.(store.PrivacyHeaders); ok {
-			if _, e := headers.PrivacyHeader(r.Context(), op.Scope().Case); e == nil {
+			if _, e := workflow.MemoHeader(r.Context(), headers, op.Scope().Case); e == nil {
 				var err error
 				current, end, err = a.privacyView(r, op.Scope().Case)
 				if err != nil {

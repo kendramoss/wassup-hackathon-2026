@@ -31,7 +31,7 @@ func New(kv KV) (*Store, error) {
 	if kv == nil {
 		return nil, errors.New("txstore: a transactional store is required")
 	}
-	return &Store{kv: kv}, nil
+	return &Store{kv: Memoized(kv)}, nil
 }
 
 var _ confidential.Store = (*Store)(nil)
@@ -194,6 +194,13 @@ func (s *Store) PutContext(ctx context.Context, rec confidential.Record, expect 
 
 // ListCase implements confidential.Store.
 func (s *Store) ListCase(ctx context.Context, tenant, caseID string) ([]confidential.Record, error) {
+	out, err := Remember(ctx, ColContexts+"\x00list\x00"+caseKey(tenant, caseID), func() ([]confidential.Record, error) {
+		return s.listCase(ctx, tenant, caseID)
+	})
+	return append([]confidential.Record(nil), out...), err
+}
+
+func (s *Store) listCase(ctx context.Context, tenant, caseID string) ([]confidential.Record, error) {
 	key := caseKey(tenant, caseID)
 	var out []confidential.Record
 	err := s.kv.RunTx(ctx, func(tx Tx) error {
