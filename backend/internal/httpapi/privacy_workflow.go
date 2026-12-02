@@ -404,7 +404,7 @@ func (a *api) privacyAccess(r *http.Request, initial principal) func(context.Con
 			if !ok {
 				return confidential.ErrDenied
 			}
-			current, err := headers.PrivacyHeader(ctx, h.ID)
+			current, err := workflow.MemoHeader(ctx, headers, h.ID)
 			if err != nil {
 				if errors.Is(err, store.ErrNotFound) {
 					return confidential.ErrDenied

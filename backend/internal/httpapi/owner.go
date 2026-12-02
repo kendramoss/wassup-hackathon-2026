@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"errors"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential/workflow"
 	"net/http"
 
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/store"
@@ -49,7 +50,7 @@ func (a *api) loadCase(r *http.Request) (store.Case, error) {
 		if !ok {
 			return store.Case{}, store.ErrNotFound
 		}
-		h, err := headers.PrivacyHeader(r.Context(), r.PathValue("id"))
+		h, err := workflow.MemoHeader(r.Context(), headers, r.PathValue("id"))
 		if err != nil {
 			if strict && errors.Is(err, store.ErrNotFound) {
 				return store.Case{}, errNeedsVerified
