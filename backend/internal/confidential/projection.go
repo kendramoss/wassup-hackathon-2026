@@ -417,6 +417,8 @@ func (m *projectMapper) plantID(s string) (string, error) {
 
 // plantName keeps a name that is just the plant's own country (typed
 // provenance: the value is the plant's country); every other name is private.
+// A name that already carries tokens of this context (a parts list's plant
+// cell whose words were read as a company) is restored and tokenized whole.
 func (m *projectMapper) plantName(name, country string) (string, error) {
 	if name == "" {
 		return "", nil
@@ -426,7 +428,34 @@ func (m *projectMapper) plantName(name, country string) (string, error) {
 			return name, nil
 		}
 	}
+	if _, rebased := m.p.rebase[name]; !rebased && TokenPattern.MatchString(name) {
+		if e, ok := m.p.vocab.byTokenLookup(name); !ok || e.Class != ClassPlantName {
+			restored, err := m.p.restoreKnown(name)
+			if err != nil {
+				return "", err
+			}
+			name = restored
+		}
+	}
 	return m.p.Token(ClassPlantName, name)
+}
+
+// restoreKnown replaces each token in s with the value this context minted
+// it for; a token it did not mint is refused.
+func (p *Projector) restoreKnown(s string) (string, error) {
+	var err error
+	out := TokenPattern.ReplaceAllStringFunc(s, func(tok string) string {
+		if r, ok := p.rebase[tok]; ok {
+			tok = r
+		}
+		e, ok := p.vocab.byTokenLookup(tok)
+		if !ok {
+			err = ErrUnknownToken
+			return tok
+		}
+		return e.Value
+	})
+	return out, err
 }
 
 func (m *projectMapper) plantRef(s string) (string, error) {
