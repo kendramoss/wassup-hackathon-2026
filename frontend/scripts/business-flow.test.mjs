@@ -5,7 +5,7 @@ import { test } from "node:test";
 import ts from "typescript";
 import { React, tick } from "./lib/hook-runtime.mjs";
 import { deepMount, textOf } from "./lib/deep-mount.mjs";
-const { ApiError, unavailableMessage, streamPredict } = await import("../src/lib/api/client.ts");
+const { api, ApiError, unavailableMessage, streamPredict } = await import("../src/lib/api/client.ts");
 const { isSigninRequired } = await import("../src/lib/roles.ts");
 const { matchCountry, suggestCountry } = await import("../src/lib/country-match.ts");
 const { predictBody } = await import("../src/lib/product-facts-reconcile.ts");
@@ -17,9 +17,10 @@ const draft = () => ({ name: "Workshop fan", markets: ["us", "ca"], parts: [{ na
 const imported = { product: { name: "Imported fan", components: [{ name: "Fan housing", made_in: "China" }], plants: [{ id: "p1", country: "Thailand" }], operations: [{ name: "Assembly", plant: "p1" }] }, family: "general", source_id: "source-test", warnings: [] };
 const event = { preventDefault() {} };
 
-function setup({ url = "/business/check", retained = null } = {}) {
+function setup({ url = "/business/check", retained = null, running = null } = {}) {
   const storage = new Map(retained ? [[key, JSON.stringify(retained)]] : []);
-  globalThis.sessionStorage = { getItem: (k) => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v) };
+  if (running) storage.set("unde.business-check.running", JSON.stringify(running));
+  globalThis.sessionStorage = { getItem: (k) => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v), removeItem: (k) => storage.delete(k) };
   const entries = [{ url: new URL(url, "http://localhost"), state: { next: "keep", custom: 7 } }];
   let at = 0;
   let backs = 0;
@@ -37,7 +38,7 @@ function setup({ url = "/business/check", retained = null } = {}) {
   const routes = [];
   const cached = [];
   const context = {
-    React, useState: React.useState, useRef: React.useRef, useEffect: React.useEffect, useId: React.useId, useSyncExternalStore: () => true,
+    React, useState: React.useState, useRef: React.useRef, useEffect: React.useEffect, useLayoutEffect: React.useLayoutEffect, api, useId: React.useId, useSyncExternalStore: () => true,
     useRouter: () => ({ push: (url) => routes.push(url) }), canCreate: () => true, useWorkspaceRole: () => "owner", useSignedIn: () => true,
     ApiError, unavailableMessage, streamPredict, isSigninRequired, matchCountry, suggestCountry, predictBody,
     allCountries: [], familyName: (s) => s, pasteIntoParts: () => null, put: (...args) => cached.push(args),
@@ -176,4 +177,60 @@ test("partial success still opens the completed country with the failed country 
     assert.deepEqual(h.cached.map(([k]) => k), ["case:case-stub"]);
     assert.deepEqual(h.saved(), before);
   } finally { h.app.unmount(); globalThis.fetch = original; }
+});
+
+// #1248: a refresh during a check finds the saved answers instead of
+// losing them or running the check a second time.
+test("the running check is recorded while it runs and cleared when it ends", async () => {
+  const h = setup({ url: "/business/check?step=2", retained: draft() });
+  const original = globalThis.fetch;
+  let during = null;
+  globalThis.fetch = async (_, init) => {
+    during = h.storage.get("unde.business-check.running");
+    return new Response(JSON.stringify({ id: `case-${JSON.parse(init.body).jurisdiction}` }), { headers: { "content-type": "application/json" } });
+  };
+  try {
+    await h.form().props.onSubmit(event);
+    await tick();
+    const r = JSON.parse(during);
+    assert.equal(r.name, "Workshop fan");
+    assert.equal(r.count, 2);
+    assert.equal(h.storage.has("unde.business-check.running"), false);
+  } finally { h.app.unmount(); globalThis.fetch = original; }
+});
+
+test("after a refresh during a check, the page waits for the saved answers and opens them, with no second check", async () => {
+  const startedAt = Date.now() - 20000;
+  const h = setup({ url: "/business/check?step=2", retained: draft(), running: { startedAt, name: "Workshop fan", count: 2 } });
+  const original = globalThis.fetch;
+  const sent = [];
+  const at = (s) => new Date(startedAt + s * 1000).toISOString();
+  globalThis.fetch = async (url) => {
+    sent.push(String(url));
+    return new Response(JSON.stringify({ cases: [
+      { id: "old", display_name: "Workshop fan", product_name: "Workshop fan", updated_at: at(-600), pinned: false },
+      { id: "demo", display_name: "Workshop fan", product_name: "Workshop fan", updated_at: at(30), pinned: true },
+      { id: "case-us", display_name: "Workshop fan", product_name: "Workshop fan", updated_at: at(40), pinned: false },
+      { id: "case-ca", display_name: "Workshop fan", product_name: "Workshop fan", updated_at: at(35), pinned: false },
+      { id: "other", display_name: "Kettle", product_name: "Kettle", updated_at: at(36), pinned: false },
+    ] }), { headers: { "content-type": "application/json" } });
+  };
+  try {
+    await h.app.flush();
+    assert.match(textOf(h.app.find((e) => e.type === "h1")[0]), /still running/);
+    assert.equal(h.app.find((e) => e.type === "form").length, 0, "no Check button while waiting");
+    await tick(); await tick(); await h.app.flush();
+    assert.ok(sent.every((u) => !u.includes("predict")), "no second check is sent");
+    assert.deepEqual(h.routes, ["/business/answers?ids=case-us%2Ccase-ca"]);
+    assert.equal(h.storage.has("unde.business-check.running"), false);
+  } finally { h.app.unmount(); globalThis.fetch = original; }
+});
+
+test("a running record older than 3 minutes is ignored", async () => {
+  const h = setup({ url: "/business/check?step=2", retained: draft(), running: { startedAt: Date.now() - 4 * 60000, name: "Workshop fan", count: 1 } });
+  try {
+    await h.app.flush();
+    assert.match(textOf(h.app.find((e) => e.type === "h1")[0]), /List the main parts/);
+    assert.equal(h.storage.has("unde.business-check.running"), false);
+  } finally { h.app.unmount(); }
 });

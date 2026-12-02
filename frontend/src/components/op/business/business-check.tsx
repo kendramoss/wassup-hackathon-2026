@@ -16,8 +16,8 @@
 // and each problem is shown beside its field (#933).
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type ClipboardEvent, type FormEvent, type KeyboardEvent } from "react";
-import { ApiError, unavailableMessage, streamPredict, type Component, type ImportResponse, type PredictRequest, type PredictStage } from "@/lib/api/client";
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ClipboardEvent, type FormEvent, type KeyboardEvent } from "react";
+import { api, ApiError, unavailableMessage, streamPredict, type Component, type ImportResponse, type PredictRequest, type PredictStage } from "@/lib/api/client";
 import { predictBody } from "@/lib/product-facts-reconcile";
 import { familyName } from "@/lib/families";
 import { isSigninRequired, canCreate } from "@/lib/roles";
@@ -106,6 +106,33 @@ type Errors = Record<string, string>;
 const blank = (): Part => ({ name: "", country: "" });
 const today = () => new Date().toISOString().slice(0, 10);
 const DRAFT_KEY = "unde.business-check.draft";
+// A check that was sent and has not come back yet (#1248): kept apart from
+// the draft, so a refresh or a reloaded tab can find its saved answers
+// instead of losing them or running the check twice.
+const RUNNING_KEY = "unde.business-check.running";
+const RUNNING_MS = 3 * 60 * 1000;
+type Running = { startedAt: number; name: string; count: number };
+function readRunning(now = Date.now()): Running | null {
+  try {
+    const r = JSON.parse(sessionStorage.getItem(RUNNING_KEY) ?? "null") as Running | null;
+    if (!r || typeof r.startedAt !== "number" || typeof r.name !== "string") return null;
+    if (now - r.startedAt > RUNNING_MS) {
+      sessionStorage.removeItem(RUNNING_KEY);
+      return null;
+    }
+    return { startedAt: r.startedAt, name: r.name, count: Math.max(1, Number(r.count) || 1) };
+  } catch {
+    return null;
+  }
+}
+const setRunning = (r: Running | null) => {
+  try {
+    if (r) sessionStorage.setItem(RUNNING_KEY, JSON.stringify(r));
+    else sessionStorage.removeItem(RUNNING_KEY);
+  } catch {
+    /* not kept */
+  }
+};
 
 function readDraft(): Draft | null {
   try {
@@ -157,6 +184,16 @@ const stepUrl = (step: 1 | 2) => {
 const noSubscribe = () => () => {};
 export function BusinessCheck() {
   const inBrowser = useSyncExternalStore(noSubscribe, () => true, () => false);
+  // Next keeps this page mounted but hidden after a link away (Activity), so
+  // coming back would show the old state: a finished "Checking" screen or
+  // the countries of the last check (#1258). Each time the page is shown
+  // again, the form starts over from the draft and the URL.
+  const [visit, setVisit] = useState(0);
+  const shown = useRef(false);
+  useLayoutEffect(() => {
+    if (shown.current) setVisit((v) => v + 1);
+    shown.current = true;
+  }, []);
   if (!inBrowser)
     return (
       <div className="biz">
@@ -178,7 +215,7 @@ export function BusinessCheck() {
     draft.markets = [];
     step = 1;
   }
-  return <CheckForm draft={draft} initialStep={step} />;
+  return <CheckForm key={visit} draft={draft} initialStep={step} />;
 }
 
 function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1 | 2 }) {
@@ -186,7 +223,9 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
   const noCreate = !canCreate(useWorkspaceRole());
   const signedIn = useSignedIn();
   const id = useId();
-  const [step, setStep] = useState<1 | 2>(initialStep);
+  // A check sent before a refresh (#1248): wait for its saved answers.
+  const [waiting, setWaiting] = useState<Running | null>(() => (draft?.name.trim() ? readRunning() : null));
+  const [step, setStep] = useState<1 | 2>(waiting ? 2 : initialStep);
   const [name, setName] = useState(draft?.name ?? "");
   const [markets, setMarkets] = useState<MarketCode[]>(draft?.markets ?? ["us"]);
   const [runs, setRuns] = useState<Run[]>([]);
@@ -242,6 +281,58 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
     moved.current = false;
     heading.current?.focus();
   }, [step, busy]);
+
+  // After a refresh during a check: the server keeps running it and saves
+  // the answers. Look for them every few seconds and open them when all
+  // countries are in, instead of asking for a second check (#1248).
+  useEffect(() => {
+    if (!waiting) return;
+    let stopped = false;
+    const look = async () => {
+      if (stopped) return;
+      // The check finished in this tab after all (the page was only hidden,
+      // not reloaded): that check opens its own answers.
+      const late = Date.now() - waiting.startedAt > RUNNING_MS;
+      if (!late && !readRunning()) {
+        setWaiting(null);
+        return;
+      }
+      let found: string[] = [];
+      try {
+        const { cases } = await api.listCases();
+        found = cases
+          .filter((c) => !c.pinned && (c.display_name === waiting.name || c.product_name === waiting.name) && Date.parse(c.updated_at) >= waiting.startedAt - 5000)
+          .sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at))
+          .slice(0, waiting.count)
+          .map((c) => c.id);
+      } catch {
+        /* try again on the next look */
+      }
+      if (stopped) return;
+      if (found.length >= waiting.count || (late && found.length)) {
+        setRunning(null);
+        router.push(`/business/answers?${new URLSearchParams({ ids: found.join(",") })}`);
+        return;
+      }
+      if (late) {
+        setRunning(null);
+        setWaiting(null);
+        setProblem("Your last check did not come back. Your parts are kept. Check again.");
+        return;
+      }
+      timer = setTimeout(look, 5000);
+    };
+    let timer = setTimeout(look, 0);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [waiting, router]);
+  const stopWaiting = () => {
+    setRunning(null);
+    setWaiting(null);
+    moved.current = true;
+  };
 
   const goTo = (s: 1 | 2) => {
     moved.current = true;
@@ -335,6 +426,7 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
     sending.current = true;
     setProblem(null);
     setStages([]);
+    setRunning({ startedAt: Date.now(), name: name.trim(), count: ordered(markets).length });
     moved.current = true;
     setBusy(true);
     // The assembly country becomes one plant with one final assembly step,
@@ -378,6 +470,7 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
         );
       }),
     );
+    setRunning(null);
     const ok = results.flatMap((r, i) => (r.status === "fulfilled" && r.value.id ? [{ code: order[i], id: r.value.id }] : []));
     // The answers page shows these at once, then reads the saved cases (#1182).
     for (const r of results) if (r.status === "fulfilled" && r.value.id) put(`case:${r.value.id}`, r.value);
@@ -598,12 +691,18 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
                 <p className="biz-eyebrow biz-eyebrow-name">
                   <span className="mono">2 of 2</span>Your parts · {name.trim()}
                 </p>
-                <h1 ref={heading} tabIndex={-1}>{busy ? "Checking your product" : "List the main parts"}</h1>
+                <h1 ref={heading} tabIndex={-1}>{waiting ? "Your last check is still running" : busy ? "Checking your product" : "List the main parts"}</h1>
                 <p className="biz-sub">
-                  {busy ? "This usually takes 30 to 60 seconds. Your parts are kept if you go back." : "For each part, say which country makes it. Start with the biggest parts."}
+                  {waiting
+                    ? "The page was reloaded during the check. The check goes on, and its answer opens here when it is saved."
+                    : busy
+                      ? "This usually takes 30 to 60 seconds. Your parts are kept if you go back."
+                      : "For each part, say which country makes it. Start with the biggest parts."}
                 </p>
               </div>
-              {busy ? (
+              {waiting ? (
+                <StillRunning since={waiting.startedAt} onStop={stopWaiting} />
+              ) : busy ? (
                 <CheckProgress stages={stages} parts={parts.filter((p) => p.name.trim())} runs={runs} />
               ) : (
                 <form className="biz-form" onSubmit={check} noValidate aria-busy={busy}>
@@ -727,8 +826,8 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
               )}
             </div>
             <div className="biz-side">
-            {!busy && <BomDrop name={name} onImported={imported} />}
-            {busy ? (
+            {!busy && !waiting && <BomDrop name={name} onImported={imported} />}
+            {busy || waiting ? (
               <aside aria-label="Your answer, loading" aria-busy="true" className="biz-next biz-skel">
                 <h2>Your likely answer</h2>
                 <span className="sk stamp" />
@@ -756,6 +855,33 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
         )}
       </main>
     </div>
+  );
+}
+
+// A check sent before the page was reloaded (#1248): the time since it was
+// sent, and a way out that keeps the parts (the old check may still be saved).
+function StillRunning({ since, onStop }: { since: number; onStop: () => void }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const secs = Math.max(0, Math.round((now - since) / 1000));
+  return (
+    <section aria-label="Progress" className="biz-form biz-progress">
+      <p role="status">
+        Looking for the answer<span className="biz-working" aria-hidden="true">{".".repeat((secs % 3) + 1)}</span>
+      </p>
+      <p className="biz-progress-foot">
+        <span className="mono">{secs} s</span>
+        <span>since the check was sent</span>
+      </p>
+      <div className="biz-form-actions ruled">
+        <button type="button" className="biz-link plain" onClick={onStop}>
+          Stop waiting and change the parts
+        </button>
+      </div>
+    </section>
   );
 }
 
