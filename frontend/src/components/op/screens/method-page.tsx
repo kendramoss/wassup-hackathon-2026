@@ -134,7 +134,7 @@ function Tech() {
 const dropped = [
   { tag: "Dropped", title: "Fine-tuning Gemini", text: "A tuned Gemini 3.5 Flash scored 87.9% against 91.1% for untuned Argon (development set): fixed 15, broke 30." },
   { tag: "Dropped", title: "A stricter rules prompt", text: "90.9% to 91.1% on the development set: 10 fixed, 9 broken, no real gain, so the simpler prompt stayed." },
-  { tag: "Kept", title: "The 0.92 bar for moves", text: "On real later changes, every move shown at the bar was right: 8 of 8." },
+  { tag: "Kept", title: "The 0.92 bar for moves", text: "On 18 later changes and controls, every move shown at the bar was right: 9 of 9. This bar is for moves; origin answers use calibrated 0.90." },
 ] as const;
 
 function MethodDropped() {

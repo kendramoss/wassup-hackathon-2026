@@ -1,5 +1,6 @@
 "use client";
 
+import { canPlan } from "@/lib/families";
 import { watchView } from "@/lib/watch-state";
 import { conflictLean } from "@/lib/conflict";
 import Link from "next/link";
@@ -179,6 +180,8 @@ function Answer({ c, setCase }: CaseCtx) {
   const o = originConf(p);
   const us = (c.jurisdiction ?? "us") === "us";
   const noAnswer = !us && !p.origin_country;
+  // A check with plants but no plan to search (no product type, #1281).
+  const noPlan = us && !regime && Boolean(c.product?.plants?.length) && !canPlan(c);
 
   // Canvas "Every page, proposed" 03 (1 Dec): the answer and a "how sure"
   // card with the one next step, the reasons, then everything else folded.
@@ -190,6 +193,11 @@ function Answer({ c, setCase }: CaseCtx) {
         <VerdictBand c={c} />
         <div className="flex min-w-0 flex-col gap-6 lg:col-start-1 lg:row-start-2">
         {watchBoxed ? <WatchLine c={c} setCase={setCase} /> : null}
+        {differs ? (
+          <p role="note" className="border border-dashed border-guide bg-sheet px-4 py-3 text-[15px] text-body">
+            {differs} The plan and the other setups use the parts list.
+          </p>
+        ) : null}
         {p.reasoning || p.key_factors?.length ? (
           <section aria-labelledby="why" className="biz-card p-7">
             <h2 id="why" className="text-base font-semibold">
@@ -245,7 +253,6 @@ function Answer({ c, setCase }: CaseCtx) {
           <Fold title={<Tech>How sure is calculated</Tech>} meta={originConfCaption(o)}>
             <p className="duo text-[13px] text-body">{o.calibrated ? copy.terms.calibrated.text : copy.terms.stated.text}</p>
             <p className="duo mt-2 text-[13px] text-dim">It answers on its own from {o.bar.toFixed(2)}; below that, a person checks it.</p>
-            {differs ? <p className="duo mt-2 text-[13px] text-body">{differs}</p> : null}
           </Fold>
           )}
           {!watchBoxed ? (
@@ -283,6 +290,8 @@ function Answer({ c, setCase }: CaseCtx) {
                 ? "Have a broker review this origin."
                 : regime
                   ? "Have a broker review this origin."
+                  : noPlan
+                    ? "Have a broker review this origin. To plan a move, add the product type."
                   : `Plan a move to ${planTarget(c) ?? "another country"}, or have a broker review this origin.`}
           </Next>
           <div className="ml-auto flex flex-wrap items-center gap-2.5">
@@ -290,6 +299,13 @@ function Answer({ c, setCase }: CaseCtx) {
               <ButtonLink href={`/cases/new?from=${encodeURIComponent(c.id ?? "")}`}>Add the tariff codes →</ButtonLink>
             ) : !us ? null : regime ? (
               <ButtonLink href={`/cases/${encodeURIComponent(c.id ?? "")}/draft`}>Draft for a broker →</ButtonLink>
+            ) : noPlan ? (
+              <>
+                <ButtonLink variant="ghost" href={`/cases/new?from=${encodeURIComponent(c.id ?? "")}`}>
+                  Add the product type
+                </ButtonLink>
+                <ButtonLink href={`/cases/${encodeURIComponent(c.id ?? "")}/draft`}>Draft for a broker →</ButtonLink>
+              </>
             ) : c.product?.plants?.length ? (
               <ButtonLink href={`/cases/${encodeURIComponent(c.id ?? "")}/plan${planTarget(c) ? `?target=${encodeURIComponent(planTarget(c)!)}` : ""}`}>
                 Plan a move{planTarget(c) ? <> to <Flag country={planTarget(c)} size={12} /> {planTarget(c)}</> : null} →
@@ -384,7 +400,9 @@ export function VerdictBand({ c }: { c: CaseResponse }) {
           <ButtonLink href={`/cases/${enc}/draft`}>Draft for a broker →</ButtonLink>
         ) : qs && !c.pinned ? (
           <ButtonLink href="#questions">Answer {qs === 1 ? "the question" : `${qs} questions`} →</ButtonLink>
-        ) : !us ? null : c.product?.plants?.length ? (
+        ) : !us ? null : c.product?.plants?.length && !canPlan(c) ? (
+          <ButtonLink href={`/cases/new?from=${enc}`}>Add the product type →</ButtonLink>
+        ) : c.product?.plants?.length ? (
           <ButtonLink href={`/cases/${enc}/plan${target ? `?target=${encodeURIComponent(target)}` : ""}`}>Plan a move{target ? ` to ${target}` : ""} →</ButtonLink>
         ) : (
           <ButtonLink href={`/cases/new?from=${enc}`}>Add parts and plants →</ButtonLink>

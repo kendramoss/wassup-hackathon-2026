@@ -209,3 +209,12 @@ export function csvText(v: unknown): string {
 export function csvNumber(v: unknown): string {
   return typeof v === "number" && Number.isFinite(v) ? String(v) : csvText(v);
 }
+
+// The short line under a result row (#1290): the error, or why a product is
+// not covered. The status column already says whether it needs a look; the
+// scoring behind it stays in the downloaded CSV.
+export function rowNote(r: { error?: string | null; out_of_scope?: boolean | null; reason?: string | null }): string {
+  if (r.error) return r.error;
+  if (r.out_of_scope && r.reason) return r.reason.replace(/^out of scope:\s*/i, "");
+  return "";
+}

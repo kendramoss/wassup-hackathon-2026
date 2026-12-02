@@ -16,6 +16,8 @@ import { OpsDetail, OpsScope, OpsUnknown } from "../ops-result";
 import { comparisonNetText, feasibilityText, figureText } from "../ops-view";
 import { opsActive } from "@/lib/ops";
 import { groupName } from "../plan-bits";
+import { hasPlanTemplate } from "@/lib/families";
+import { plantOption } from "@/lib/plant-label";
 import { ReviewNote } from "../review-note";
 import { exampleDrafts, initialDrafts, scenarioBody, type Draft } from "@/lib/scenario-drafts";
 import { engineLabel, highestNet, planCheckOf, planCheckWords, readsDiffer } from "@/lib/plan-check";
@@ -109,6 +111,19 @@ export function Scenarios({ id, c, setCase }: CaseCtx) {
   };
 
   const sc = c.scenarios ?? [];
+  // A parts list with no product type can't be moved: the run would be
+  // refused (#1281), so say what is missing instead of offering it.
+  if (product && sc.length === 0 && !hasPlanTemplate(c))
+    return (
+      <Main className="flex flex-col gap-4">
+        <p className="eyebrow">Optional</p>
+        <h1 className="text-[34px] font-medium leading-tight tracking-[-0.03em] sm:text-[40px]">Try other setups</h1>
+        <p className="read max-w-[760px] text-lg text-body">To try other setups, add the product type. This check doesn&apos;t have one.</p>
+        <div>
+          <ButtonLink href={`/cases/new?from=${encodeURIComponent(id)}`}>Add the product type →</ButtonLink>
+        </div>
+      </Main>
+    );
   return (
     <>
       <Main className="flex flex-col gap-8">
@@ -137,6 +152,7 @@ export function Scenarios({ id, c, setCase }: CaseCtx) {
               {sc.length ? "Run again" : "Predict the scenarios"}
             </Button>
             {busy && <Spinner label="Predicting each scenario…" />}
+            {c.pinned && !busy ? <span className="text-[13px] text-dim">This is an example, so your setups are not saved.</span> : null}
             {saving && <Spinner label="Saving money inputs…" />}
             <Button
               variant="ghost"
@@ -292,9 +308,9 @@ export function Editor({ drafts, setDrafts, c, groups }: { drafts: Draft[]; setD
                 To plant
               </label>
               <select id={`sp${i}`} className="mt-1.5 w-full rounded-[2px] border border-line bg-white px-2 py-2 text-sm" value={d.plant} onChange={(e) => set(i, { plant: e.target.value })}>
-                {c.product.plants?.map((p) => (
+                {c.product.plants?.map((p, _, all) => (
                   <option key={p.id} value={p.id}>
-                    {p.name || p.id} · {p.country}
+                    {plantOption(p, all)}
                   </option>
                 ))}
               </select>

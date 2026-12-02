@@ -5,12 +5,13 @@ import { useId, useRef, useState } from "react";
 import { ApiError, api, type BatchResponse } from "@/lib/api/client";
 import { originConf, originConfCaption, seconds } from "@/lib/format";
 import { marketOf } from "@/lib/market";
-import { MARKET_CODES, csvNumber, csvText, fileKind, fileProblem as checkFileProblem, inspectCsv, inspectXlsxRows, marketProblems, serverUnreadable, type Preview } from "@/lib/triage-csv";
+import { MARKET_CODES, csvNumber, csvText, fileKind, fileProblem as checkFileProblem, inspectCsv, inspectXlsxRows, marketProblems, rowNote, serverUnreadable, type Preview } from "@/lib/triage-csv";
 import { xlsxRows } from "@/lib/xlsx-rows";
 import { Elapsed, ErrorBox, Main } from "../chrome";
 import { Button, Chip, Country, ScrollX, StatusChip, cx } from "../ui";
 import { VIEWER_REASON, canCreate } from "@/lib/roles";
 import { useWorkspaceRole } from "@/lib/use-role";
+import { useSignedIn } from "../sign-in";
 
 // Portfolio triage (DESIGN.md, backend D47, locked 16 Oct, option 1 of
 // c-batch.html; frames p-batch-upload, p-batch-running, p-batch).
@@ -18,7 +19,6 @@ import { useWorkspaceRole } from "@/lib/use-role";
 type Row = BatchResponse["rows"][number];
 
 const MAX = 20;
-const OUT = /^out of scope:\s*/i;
 
 // What to do next first: more facts, expert review, out of scope, then auto;
 // failures last, in red.
@@ -33,6 +33,7 @@ const usd = (n: number | null | undefined) => (n == null ? "—" : `$${n.toFixed
 
 export function TriagePage() {
   const noCreate = !canCreate(useWorkspaceRole());
+  const signedIn = useSignedIn();
   const inputId = useId();
   const [file, setFile] = useState<File | null>(null);
   const [rows, setRows] = useState<Preview | null>(null);
@@ -146,6 +147,11 @@ export function TriagePage() {
           <p className="read mt-2 max-w-[70ch] text-lg text-body">
             Up to {MAX} products. Each one becomes a check with its likely country.
           </p>
+          {signedIn === false && (
+            <p role="note" className="mt-4 max-w-[70ch] border border-line bg-sheet px-4 py-3 text-[15px] text-body">
+              Sign in with Google to check these products. The button is at the top right. You can choose your file first.
+            </p>
+          )}
 
           {file && (
             <section className="mt-8 border border-edge bg-sheet shadow-[4px_4px_0_var(--shadow)]" aria-label="File to check">
@@ -432,7 +438,7 @@ function Results({ file, result, onAgain }: { file: File | null; result: BatchRe
                 <tr key={r.case_id ?? i} className={cx("border-b border-line align-top", r.error && "bg-fail-wash")}>
                   <td className="px-3.5 py-3">
                     <b className="font-medium">{r.name}</b>
-                    <p className={cx("duo mt-0.5 text-xs", r.error ? "text-fail" : "text-dim")}>{r.error ?? r.reason?.replace(OUT, "")}</p>
+                    {rowNote(r) ? <p className={cx("duo mt-0.5 text-xs", r.error ? "text-fail" : "text-dim")}>{rowNote(r)}</p> : null}
                   </td>
                   <td className="whitespace-nowrap px-3.5 py-3">
                     {r.predicted_origin ? (

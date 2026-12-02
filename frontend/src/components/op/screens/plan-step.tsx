@@ -19,7 +19,7 @@ import { isCostRejection, netText } from "../ops-view";
 import { PrefillBar } from "../money-prefill";
 import { PlanRuleChip, PlanRuleNote, planRuleCaption } from "../plan-rule";
 import { EconomicsEditor, MoveIncludes, PlantDiagram, TierChip, agreementWords, andList, backtestView, moveKey, movePhrase, movedParts, partsMoved, rejectionLabels, smallestSupported, type ActualChangeExtras, type BacktestView } from "../plan-bits";
-import { families, planTemplateVersion } from "@/lib/families";
+import { hasPlanTemplate, planTemplateVersion } from "@/lib/families";
 import { planTarget } from "../plan-target";
 import { ReviewNote } from "../review-note";
 import { backtestState, type DemoChangeLookup } from "../plan-bits";
@@ -44,12 +44,7 @@ function PlanScreen(ctx: CaseCtx) {
   return <PlanSearch {...ctx} />;
 }
 
-// The plan search needs a structured product and a family with a plan
-// template (backend planRequestFor, planner.ErrUnknownFamily). The families
-// list mirrors the backend's templates (scripts/families.test.mjs).
-export function hasPlanTemplate(c: Pick<CaseResponse, "product" | "family">): boolean {
-  return Boolean(c.product && c.family && families.some((f) => f.id === c.family));
-}
+export { hasPlanTemplate };
 
 // The backend's refusal for the same cases, for a case whose data the screen
 // could not judge (an older case, a family list behind the backend's).

@@ -116,10 +116,18 @@ test("origin: the Part 102 marking label is stated beside a Part 102 (USMCA labe
 });
 
 test("origin: existing controls and the next-step links are untouched", async () => {
-  const app = await screen(OriginStep, caseJson({ clarify: { questions: ["Where is it assembled?"] } }));
+  const app = await screen(OriginStep, caseJson({ family: "pcba_electronic_devices", clarify: { questions: ["Where is it assembled?"] } }));
   assert.ok(app.btn("re-run"), "answers re-run button");
   assert.match(all(app), /Plan a move/);
   assert.match(all(app), /Draft a ruling request/);
+});
+
+// #1281: no product type, so no plan: the next step is a broker, or adding the type.
+test("origin: a check with no product type offers no plan", async () => {
+  const app = await screen(OriginStep, caseJson());
+  assert.doesNotMatch(all(app), /Plan a move/);
+  assert.match(all(app), /Draft for a broker/);
+  assert.match(all(app), /Add the product type/);
 });
 
 // ---- plan -----------------------------------------------------------------
@@ -215,9 +223,16 @@ test("scenarios: saved scenarios show the scenario note and the scope line once;
 });
 
 test("scenarios: no saved scenarios, no note", async () => {
-  const app = await screen(ScenariosView, caseJson());
+  const app = await screen(ScenariosView, caseJson({ family: "pcba_electronic_devices" }));
   assert.equal(notes(app).length, 0);
   assert.ok(app.btn("Predict the scenarios"));
+});
+
+// #1281: a parts list with no product type can't be moved, so no Predict.
+test("scenarios: no product type, no Predict, a way to add it", async () => {
+  const app = await screen(ScenariosView, caseJson());
+  assert.ok(!app.btn("Predict the scenarios"));
+  assert.match(all(app), /add the product type/);
 });
 
 // ---- chrome ---------------------------------------------------------------
