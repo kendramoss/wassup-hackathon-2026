@@ -219,18 +219,24 @@ export function BusinessCheck() {
   // that was hidden for a moment (a real navigation) starts over.
   // The address is read here, before the old form's effects run again and
   // tidy ?only and ?fresh out of it.
+  // On a link inside the app, the first render comes before Next updates
+  // the address, so it still reads the page linked from (#1279). The layout
+  // effect sees the new address; when it differs, the form starts over.
+  const [firstSearch] = useState(() => (typeof window === "undefined" ? null : window.location.search));
   const [visit, setVisit] = useState<{ n: number; search: string | null }>({ n: 0, search: null });
   const hiddenAt = useRef<number | null>(null);
   useLayoutEffect(() => {
+    const search = window.location.search;
     if (hiddenAt.current !== null && Date.now() - hiddenAt.current > 50) {
-      const search = window.location.search;
       setVisit((v) => ({ n: v.n + 1, search }));
+    } else if (hiddenAt.current === null && firstSearch !== null && search !== firstSearch) {
+      setVisit((v) => (v.search === null ? { n: v.n + 1, search } : v));
     }
     hiddenAt.current = null;
     return () => {
       hiddenAt.current = Date.now();
     };
-  }, []);
+  }, [firstSearch]);
   if (!inBrowser)
     return (
       <div className="biz">
