@@ -269,3 +269,95 @@ func contains(a []string, s string) bool {
 	}
 	return false
 }
+
+// #1199: a note block above the table has three cells too. The header is the
+// candidate whose table covers the most rows, not the first row with three
+// cells.
+func TestTablesHeaderIsNotTheNoteBlockAboveIt(t *testing.T) {
+	rows := []row{mkRow(0, mk(100, "Shipper"), mk(700, "Family"), mk(1300, "Code")), mkRow(1, mk(20, "Parts"))}
+	for i, r := range synth(base, 4, nil) {
+		for j := range r.words {
+			r.words[j].top = 100 * (i + 2)
+		}
+		r.top, r.bot = float64(100*(i+2)), float64(100*(i+2)+th)
+		rows = append(rows, r)
+	}
+	tp := tablesOf(rows, 1, 1, nil, newProvBudget(1<<20))
+	if len(tp) != 1 || tp[0].Unanchored || len(tp[0].Bands) != 5 || len(tp[0].Lines) != 5 {
+		t.Fatalf("header not found below the note block: %+v", tp)
+	}
+	if tp[0].Bands[0].HeaderWords[0] != "H0" {
+		t.Fatalf("header words = %v", tp[0].Bands[0].HeaderWords)
+	}
+}
+
+// A cell that wraps prints a line with only that cell. It stays in the table
+// when it starts under a column; a sparse column (empty in most rows) is shown
+// by the rows that fill it, and a footer that starts off every column ends the
+// table.
+func TestTablesWrappedLinesAndSparseColumnsStayInTheTable(t *testing.T) {
+	rows := synth(base, 4, func(i int, ws []word) []word {
+		if i != 1 {
+			ws = ws[:4] // the last column is filled in one row only
+		}
+		return ws
+	})
+	rows = append(rows, mkRow(5, mk(base[1], "wrapped")))
+	rows = append(rows, mkRow(6, mk(base[0]-80, "footer")))
+	tp := tablesOf(rows, 1, 1, nil, newProvBudget(1<<20))
+	if len(tp) != 1 || tp[0].Unanchored {
+		t.Fatalf("table not anchored: %+v", tp)
+	}
+	if got := len(tp[0].Lines); got != 6 {
+		t.Fatalf("lines = %d, want header, 4 rows and the wrapped line", got)
+	}
+	if tp[0].Covered(7) {
+		t.Fatal("the footer was read as a table row")
+	}
+}
+
+// Text that starts inside a sparse band, not at its header, is a guess: the
+// page stays unanchored.
+func TestTablesSparseColumnWithRaggedStartsIsNotAnchored(t *testing.T) {
+	rows := synth(base, 4, func(i int, ws []word) []word {
+		if i == 1 {
+			ws[4] = mk(base[4]+120, "e")
+		} else {
+			ws = ws[:4]
+		}
+		return ws
+	})
+	tp := tablesOf(rows, 1, 1, nil, newProvBudget(1<<20))
+	if len(tp) != 1 || !tp[0].Unanchored {
+		t.Fatalf("ragged sparse column anchored: %+v", tp)
+	}
+}
+
+// A note block whose cells line up with some columns of the table below it
+// anchors too, with fewer and wider bands. It must not win over the real
+// header, which splits the same rows into more columns.
+func TestTablesAlignedNoteBlockDoesNotWinTheHeader(t *testing.T) {
+	rows := []row{mkRow(0, mk(base[0], "Shipper"), mk(base[2], "Family"), mk(base[4], "Code"))}
+	for i, r := range synth(base, 4, nil) {
+		for j := range r.words {
+			r.words[j].top = 100 * (i + 1)
+		}
+		r.top, r.bot = float64(100*(i+1)), float64(100*(i+1)+th)
+		rows = append(rows, r)
+	}
+	tp := tablesOf(rows, 1, 1, nil, newProvBudget(1<<20))
+	if len(tp) != 1 || tp[0].Unanchored || len(tp[0].Bands) != 5 {
+		t.Fatalf("the note block won the header: %+v", tp)
+	}
+}
+
+// A one-cell line under the first column is a footer or page number, not the
+// wrapped part of a cell: it ends the table.
+func TestTablesOneCellLineUnderTheFirstColumnEndsTheTable(t *testing.T) {
+	rows := synth(base, 3, nil)
+	rows = append(rows, mkRow(4, mk(base[0], "Page 2 of 3")))
+	tp := tablesOf(rows, 1, 1, nil, newProvBudget(1<<20))
+	if len(tp) != 1 || tp[0].Unanchored || tp[0].Covered(5) {
+		t.Fatalf("a first-column footer was read as a table row: %+v", tp)
+	}
+}

@@ -3,8 +3,12 @@ package httpapi
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential/txstore"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential/workflow"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/logsafe"
 	"net/http"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -12,6 +16,8 @@ import (
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential/enforce"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/store"
 )
+
+var unknownRequestField = regexp.MustCompile(`json: unknown field "([a-z][a-z0-9_]{0,63})"$`)
 
 type privacyBuffer struct {
 	header http.Header
@@ -116,6 +122,8 @@ func (a *api) flushPrivacyResponse(w http.ResponseWriter, r *http.Request, b *pr
 		msg := "the request could not be completed safely"
 		if m, _ := v["message"].(string); m == confidential.TabularPartyMessage {
 			msg = m
+		} else if f := unknownRequestField.FindStringSubmatch(m); f != nil && b.status == http.StatusBadRequest {
+			msg = "unknown field " + strconv.Quote(f[1])
 		}
 		writeError(w, b.status, code, msg, nil)
 		return
@@ -197,7 +205,7 @@ func (a *api) privacyResponseValue(r *http.Request, v any) (any, error) {
 					slots <- struct{}{}
 					go func(i int, row any) {
 						defer func() { <-slots; wg.Done() }()
-						views[i], errs[i] = a.privacyResponseValue(r.WithContext(withListRow(r.Context())), row)
+						views[i], errs[i] = a.privacyResponseValue(r.WithContext(txstore.WithReadMemo(withListRow(r.Context()))), row)
 					}(i, row)
 				}
 				wg.Wait()
@@ -222,7 +230,7 @@ func (a *api) privacyResponseValue(r *http.Request, v any) (any, error) {
 	op, has := enforce.OperationFrom(r.Context())
 	if has {
 		if headers, ok := a.d.Cases.(store.PrivacyHeaders); ok {
-			if _, e := headers.PrivacyHeader(r.Context(), op.Scope().Case); e == nil {
+			if _, e := workflow.MemoHeader(r.Context(), headers, op.Scope().Case); e == nil {
 				var err error
 				current, end, err = a.privacyView(r, op.Scope().Case)
 				if err != nil {
