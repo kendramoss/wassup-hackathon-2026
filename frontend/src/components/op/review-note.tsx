@@ -22,7 +22,8 @@ function lines(place: ReviewPlace, c: CaseResponse | undefined, best: boolean): 
       return [
         [
           R.origin,
-          J.originScope,
+          // The U.S.-only line belongs on U.S. cases (#1255).
+          ...((c?.jurisdiction ?? "us") === "us" ? [J.originScope] : []),
           ...(/^out of scope/i.test(c?.triage?.reason ?? "") ? [J.outOfScope] : []),
           ...(regimeOf(c)?.key === "usmca" ? [J.part102] : []),
         ],

@@ -107,6 +107,10 @@ type Config struct {
 	// model made. 0 (the default) always sends it to review.
 	FallbackFastPath float64
 	EngineTimeout    time.Duration
+	// ClarifyTimeout bounds the optional "what Customs may ask" review that
+	// runs after the answer (#1263): past it, the case is saved without
+	// questions instead of holding the answer back. 0 means no extra bound.
+	ClarifyTimeout time.Duration
 
 	// Model call behaviour.
 	LLMTimeout      time.Duration
@@ -476,6 +480,7 @@ func FromEnv(getenv func(string) string) (Config, error) {
 		EngineAttempts:         e.integer("ENGINE_ATTEMPTS", 0),
 		FallbackFastPath:       e.float("FALLBACK_FAST_PATH", 0),
 		EngineTimeout:          e.duration("ENGINE_TIMEOUT", 90*time.Second),
+		ClarifyTimeout:         e.duration("CLARIFY_TIMEOUT", 25*time.Second),
 		LLMTimeout:             e.duration("LLM_TIMEOUT", 30*time.Second), // per attempt; 4 attempts fit Cloud Run's 300 s (D54)
 		LLMMaxRetries:          e.integer("LLM_MAX_RETRIES", 3),
 		LLMCallGap:             e.duration("LLM_CALL_GAP", 0),
@@ -1098,6 +1103,9 @@ func (c Config) validate() error {
 	}
 	if c.EngineTimeout < 0 || c.EngineTimeout > 150*time.Second {
 		bad("ENGINE_TIMEOUT must be between 0 and 150s, got %s", c.EngineTimeout)
+	}
+	if c.ClarifyTimeout < 0 || c.ClarifyTimeout > 150*time.Second {
+		bad("CLARIFY_TIMEOUT must be between 0 and 150s, got %s", c.ClarifyTimeout)
 	}
 	if c.LLMCallGap < 0 {
 		bad("LLM_CALL_GAP must be zero or positive, got %s", c.LLMCallGap)

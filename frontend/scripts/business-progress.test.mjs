@@ -69,3 +69,19 @@ test("each check mounts its own timer, keeps elapsed seconds through stage updat
     Date.now = real;
   }
 });
+
+// #1244: a later step that ends first never shows done above an earlier one.
+test("steps finish in order: a step ending early waits for the ones before it", () => {
+  const Progress = new Function("React", "useState", "useEffect", "setInterval", "clearInterval", "STAGES", "marketName", "matchCountry", js + ";return CheckProgress;")(
+    React, React.useState, React.useEffect, () => 1, () => {}, [{ name: "router", text: "Rules" }, { name: "precedents", text: "Past" }, { name: "engine", text: "Compare" }], (s) => s, (s) => s,
+  );
+  const inst = instance(Progress, () => {});
+  inst.render({ stages: [{ name: "router", status: "started" }, { name: "precedents", status: "done", ms: 900 }], parts: [], runs: [] });
+  const classes = () => findAll(inst.tree, (e) => e.type === "li").map((e) => e.props.className);
+  assert.deepEqual(classes(), ["now", "todo", "todo"]);
+  assert.doesNotMatch(words(inst.tree), /0\.9 s/);
+  inst.render({ stages: [{ name: "router", status: "done", ms: 3000 }, { name: "precedents", status: "done", ms: 900 }], parts: [], runs: [] });
+  assert.deepEqual(classes(), ["done", "done", "now"]);
+  assert.match(words(inst.tree), /0\.9 s/);
+  for (const h of inst.hooks) h?.cleanup?.();
+});

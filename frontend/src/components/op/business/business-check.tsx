@@ -16,8 +16,8 @@
 // and each problem is shown beside its field (#933).
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type ClipboardEvent, type FormEvent, type KeyboardEvent } from "react";
-import { ApiError, unavailableMessage, streamPredict, type Component, type ImportResponse, type PredictRequest, type PredictStage } from "@/lib/api/client";
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ClipboardEvent, type FormEvent, type KeyboardEvent } from "react";
+import { api, ApiError, unavailableMessage, streamPredict, type Component, type ImportResponse, type PredictRequest, type PredictStage } from "@/lib/api/client";
 import { predictBody } from "@/lib/product-facts-reconcile";
 import { familyName } from "@/lib/families";
 import { isSigninRequired, canCreate } from "@/lib/roles";
@@ -25,7 +25,7 @@ import { useWorkspaceRole } from "@/lib/use-role";
 import type { MarketCode } from "@/lib/market";
 import { put } from "@/lib/page-cache";
 import { allCountries } from "@/lib/countries";
-import { matchCountry, suggestCountry } from "@/lib/country-match";
+import { matchCountry, matchedAs, severalCountries, suggestCountry } from "@/lib/country-match";
 import { pasteIntoParts, type PasteField } from "@/lib/paste-parts";
 import { BusinessBar } from "./business-bar";
 import { useSignedIn } from "../sign-in";
@@ -41,22 +41,22 @@ const regions: { name: string; items: Choice[] }[] = [
     name: "North America",
     items: [
       { code: "us", name: "United States", what: "Full check, with the import tax and changes that could lower it" },
-      { code: "ca", name: "Canada", what: "Rules check. Needs the tariff (HS) codes of the parts" },
-      { code: "mx", name: "Mexico", what: "Rules check. Needs the tariff (HS) codes of the parts" },
+      { code: "ca", name: "Canada", what: "Rules check. Add the tariff (HS) codes of the parts for a sure answer" },
+      { code: "mx", name: "Mexico", what: "Rules check. Add the tariff (HS) codes of the parts for a sure answer" },
     ],
   },
   {
     name: "Europe",
     items: [
-      { code: "eu", name: "European Union", what: "Rules check, some goods only. Needs tariff (HS) codes" },
-      { code: "uk", name: "United Kingdom", what: "Rules check, some goods only. Needs tariff (HS) codes" },
+      { code: "eu", name: "European Union", what: "Rules check, some goods only. Add tariff (HS) codes for a sure answer" },
+      { code: "uk", name: "United Kingdom", what: "Rules check, some goods only. Add tariff (HS) codes for a sure answer" },
     ],
   },
   {
     name: "Asia and Pacific",
     items: [
-      { code: "kr", name: "South Korea", what: "Rules check. Needs the tariff (HS) codes of the parts" },
-      { code: "au", name: "Australia", what: "Rules check. Needs the tariff (HS) codes of the parts" },
+      { code: "kr", name: "South Korea", what: "Rules check. Add the tariff (HS) codes of the parts for a sure answer" },
+      { code: "au", name: "Australia", what: "Rules check. Add the tariff (HS) codes of the parts for a sure answer" },
     ],
   },
 ];
@@ -75,6 +75,7 @@ const PARTS_MAX = 40;
 // The message for a country that is not on the list: a close typo names the
 // country it likely means (#1204).
 const notListed = (typed: string) => {
+  if (severalCountries(typed)) return "Pick one country. If the part comes from both, add it twice, one row per country.";
   const meant = suggestCountry(typed);
   return meant ? `Not on the list. Did you mean ${meant}?` : "Choose a country from the list.";
 };
@@ -94,7 +95,11 @@ type Part = { name: string; country: string; hs?: string };
 // A tariff (HS) code as the server takes it: a 4-digit heading up to a
 // 10-digit code, with or without dots (#1183).
 const HS_RE = /^[0-9]{4}(?:[. ]?[0-9]{2}){0,3}$/;
-const hsOk = (v: string | undefined) => !v?.trim() || HS_RE.test(v.trim());
+// "HS 8516.79" and "8516-79" are common ways to write a code (#1252).
+const hsClean = (v: string | undefined) => (v ?? "").trim().replace(/^hs\s*:?\s*/i, "").replace(/-/g, ".");
+const hsOk = (v: string | undefined) => !v?.trim() || HS_RE.test(hsClean(v));
+const hsProblem = (v: string | undefined, example: string) =>
+  hsClean(v).replace(/\D/g, "").length > 10 ? "A tariff code has at most 10 digits." : `Write the code as digits, for example ${example}.`;
 // An imported parts list: what the file gave, and the table it filled in.
 // While the table still matches, the check sends the file's own product.
 // familyGuessed: the server guessed the family (family_source "ai", #1159),
@@ -106,6 +111,34 @@ type Errors = Record<string, string>;
 const blank = (): Part => ({ name: "", country: "" });
 const today = () => new Date().toISOString().slice(0, 10);
 const DRAFT_KEY = "unde.business-check.draft";
+// A check that was sent and has not come back yet (#1248): kept apart from
+// the draft, so a refresh or a reloaded tab can find its saved answers
+// instead of losing them or running the check twice.
+const RUNNING_KEY = "unde.business-check.running";
+const RUNNING_MS = 3 * 60 * 1000;
+type Running = { startedAt: number; name: string; count: number };
+function readRunning(now = Date.now()): Running | null {
+  try {
+    const r = JSON.parse(sessionStorage.getItem(RUNNING_KEY) ?? "null") as Running | null;
+    if (!r || typeof r.startedAt !== "number" || typeof r.name !== "string") return null;
+    if (now - r.startedAt > RUNNING_MS) {
+      sessionStorage.removeItem(RUNNING_KEY);
+      return null;
+    }
+    return { startedAt: r.startedAt, name: r.name, count: Math.max(1, Number(r.count) || 1) };
+  } catch {
+    return null;
+  }
+}
+const startRunning = (name: string, count: number) => setRunning({ startedAt: Date.now(), name, count });
+const setRunning = (r: Running | null) => {
+  try {
+    if (r) sessionStorage.setItem(RUNNING_KEY, JSON.stringify(r));
+    else sessionStorage.removeItem(RUNNING_KEY);
+  } catch {
+    /* not kept */
+  }
+};
 
 function readDraft(): Draft | null {
   try {
@@ -116,8 +149,10 @@ function readDraft(): Draft | null {
     return {
       name: d.name.slice(0, NAME_MAX),
       markets: ordered(ms.filter((m): m is MarketCode => marketCodes.has(m))),
-      parts: d.parts.slice(0, PARTS_MAX).map((p) => ({ name: String(p?.name ?? "").slice(0, PART_MAX), country: String(p?.country ?? "").slice(0, PART_MAX) })),
+      // Typed tariff codes are kept too, or a refresh would drop them.
+      parts: d.parts.slice(0, PARTS_MAX).map((p) => ({ name: String(p?.name ?? "").slice(0, PART_MAX), country: String(p?.country ?? "").slice(0, PART_MAX), ...(typeof p?.hs === "string" && p.hs ? { hs: p.hs.slice(0, 16) } : {}) })),
       assembly: typeof d.assembly === "string" ? d.assembly.slice(0, PART_MAX) : "",
+      productHs: typeof d.productHs === "string" ? d.productHs.slice(0, 16) : "",
       bom: d.bom && Array.isArray(d.bom.product?.components) && Array.isArray(d.bom.parts) ? d.bom : null,
     };
   } catch {
@@ -146,6 +181,7 @@ const stepUrl = (step: 1 | 2) => {
   const q = new URLSearchParams(window.location.search);
   q.delete("only");
   q.delete("fresh");
+  q.delete("codes");
   q.delete("step");
   if (step === 2) q.set("step", "2");
   const search = q.toString();
@@ -157,6 +193,26 @@ const stepUrl = (step: 1 | 2) => {
 const noSubscribe = () => () => {};
 export function BusinessCheck() {
   const inBrowser = useSyncExternalStore(noSubscribe, () => true, () => false);
+  // Next keeps this page mounted but hidden after a link away (Activity), so
+  // coming back would show the old state: a finished "Checking" screen or
+  // the countries of the last check (#1258). Each time the page is shown
+  // again, the form starts over from the draft and the URL.
+  // React's development double run hides and shows at once, so only a page
+  // that was hidden for a moment (a real navigation) starts over.
+  // The address is read here, before the old form's effects run again and
+  // tidy ?only and ?fresh out of it.
+  const [visit, setVisit] = useState<{ n: number; search: string | null }>({ n: 0, search: null });
+  const hiddenAt = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (hiddenAt.current !== null && Date.now() - hiddenAt.current > 50) {
+      const search = window.location.search;
+      setVisit((v) => ({ n: v.n + 1, search }));
+    }
+    hiddenAt.current = null;
+    return () => {
+      hiddenAt.current = Date.now();
+    };
+  }, []);
   if (!inBrowser)
     return (
       <div className="biz">
@@ -168,25 +224,29 @@ export function BusinessCheck() {
   // From the answers page (#1185): "Check again" (?only=ca) re-checks only
   // the country that did not finish, on step 2 with the same parts; "another
   // country" (?fresh=1) keeps the parts but unticks the countries checked.
-  const q = new URLSearchParams(window.location.search);
-  const only = q.get("only");
-  let step: 1 | 2 = stepInUrl() === 2 && draft?.name.trim() ? 2 : 1;
-  if (draft && only && marketCodes.has(only)) {
-    draft.markets = [only as MarketCode];
+  const q = new URLSearchParams(visit.search ?? window.location.search);
+  const only = ordered((q.get("only") ?? "").split(",").filter((c): c is MarketCode => marketCodes.has(c)));
+  let step: 1 | 2 = q.get("step") === "2" && draft?.name.trim() ? 2 : 1;
+  if (draft && only.length) {
+    draft.markets = only;
     if (draft.name.trim() && draft.parts.some((p) => p.name.trim())) step = 2;
   } else if (draft && q.get("fresh") === "1") {
     draft.markets = [];
     step = 1;
   }
-  return <CheckForm draft={draft} initialStep={step} />;
+  // "Add the codes" on the answers page (#1255): step 2 with the tariff code
+  // fields of that country, the first empty one focused.
+  return <CheckForm key={visit.n} draft={draft} initialStep={step} focusCodes={step === 2 && q.get("codes") === "1"} />;
 }
 
-function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1 | 2 }) {
+function CheckForm({ draft, initialStep, focusCodes = false }: { draft: Draft | null; initialStep: 1 | 2; focusCodes?: boolean }) {
   const router = useRouter();
   const noCreate = !canCreate(useWorkspaceRole());
   const signedIn = useSignedIn();
   const id = useId();
-  const [step, setStep] = useState<1 | 2>(initialStep);
+  // A check sent before a refresh (#1248): wait for its saved answers.
+  const [waiting, setWaiting] = useState<Running | null>(() => (draft?.name.trim() ? readRunning() : null));
+  const [step, setStep] = useState<1 | 2>(waiting ? 2 : initialStep);
   const [name, setName] = useState(draft?.name ?? "");
   const [markets, setMarkets] = useState<MarketCode[]>(draft?.markets ?? ["us"]);
   const [runs, setRuns] = useState<Run[]>([]);
@@ -214,7 +274,7 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
   // between the steps.
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
-    if (q.has("only") || q.has("fresh") || (initialStep === 1 && stepInUrl() === 2)) {
+    if (q.has("only") || q.has("fresh") || q.has("codes") || stepInUrl() !== initialStep) {
       window.history.replaceState(window.history.state, "", stepUrl(initialStep));
     }
     const onPop = () => {
@@ -235,6 +295,15 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
     }
   }, [name, markets, parts, assembly, productHs, bom]);
 
+  useEffect(() => {
+    if (!focusCodes) return;
+    const t = setTimeout(() => {
+      const fields = [...document.querySelectorAll<HTMLInputElement>(`input[id^="${id}-p"][id$="-hs"]`)];
+      (fields.find((f) => !f.value) ?? fields[0])?.focus();
+    }, 0);
+    return () => clearTimeout(t);
+  }, [focusCodes, id]);
+
   // Focus the new step's heading after the user changes step (#928), not on
   // first load.
   useEffect(() => {
@@ -242,6 +311,62 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
     moved.current = false;
     heading.current?.focus();
   }, [step, busy]);
+
+  // After a refresh during a check: the server keeps running it and saves
+  // the answers. Look for them every few seconds and open them when all
+  // countries are in, instead of asking for a second check (#1248).
+  const routerRef = useRef(router);
+  useEffect(() => {
+    routerRef.current = router;
+  }, [router]);
+  useEffect(() => {
+    if (!waiting) return;
+    let stopped = false;
+    const look = async () => {
+      if (stopped) return;
+      // The check finished in this tab after all (the page was only hidden,
+      // not reloaded): that check opens its own answers.
+      const late = Date.now() - waiting.startedAt > RUNNING_MS;
+      if (!late && !readRunning()) {
+        setWaiting(null);
+        return;
+      }
+      let found: string[] = [];
+      try {
+        const { cases } = await api.listCases();
+        found = cases
+          .filter((c) => !c.pinned && (c.display_name === waiting.name || c.product_name === waiting.name) && Date.parse(c.updated_at) >= waiting.startedAt - 5000)
+          .sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at))
+          .slice(0, waiting.count)
+          .map((c) => c.id);
+      } catch {
+        /* try again on the next look */
+      }
+      if (stopped) return;
+      if (found.length >= waiting.count || (late && found.length)) {
+        setRunning(null);
+        routerRef.current.push(`/business/answers?${new URLSearchParams({ ids: found.join(",") })}`);
+        return;
+      }
+      if (late) {
+        setRunning(null);
+        setWaiting(null);
+        setProblem("Your last check did not come back. Your parts are kept. Check again.");
+        return;
+      }
+      timer = setTimeout(look, 5000);
+    };
+    let timer = setTimeout(look, 0);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [waiting]);
+  const stopWaiting = () => {
+    setRunning(null);
+    setWaiting(null);
+    moved.current = true;
+  };
 
   const goTo = (s: 1 | 2) => {
     moved.current = true;
@@ -254,7 +379,20 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
 
   // A parts list fills in the name (unless one was typed), the parts and the
   // assembly country, then shows them on step 2 to check.
+  // A file over parts typed by hand asks first (#1268): typed rows are
+  // never replaced unseen. Parts from an earlier, unchanged file are replaced.
+  const [pending, setPending] = useState<{ r: ImportResponse; file: string; count: number } | null>(null);
+  const typedRows = parts.filter((p) => p.name.trim()).length;
   const imported = (r: ImportResponse, file: string) => {
+    if (typedRows > 0 && !(bom && sameTable(bom, { parts, assembly }))) {
+      setPending({ r, file, count: Math.min(r.product.components.length, PARTS_MAX) });
+      if (name.trim()) goTo(2);
+      return;
+    }
+    fill(r, file);
+  };
+  const fill = (r: ImportResponse, file: string) => {
+    setPending(null);
     const t = fromImport(r);
     const n = name.trim() || r.product.name.slice(0, NAME_MAX);
     setName(n);
@@ -308,11 +446,12 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
       else seen.set(key, i);
       if (!p.country.trim()) errs[`${id}-p${i}-country`] = "Add the country that makes this part.";
       else if (!matchCountry(p.country)) errs[`${id}-p${i}-country`] = notListed(p.country);
-      if (needsCodes && !hsOk(p.hs)) errs[`${id}-p${i}-hs`] = "Write the code as digits, for example 8501.10.";
+      if (needsCodes && !hsOk(p.hs)) errs[`${id}-p${i}-hs`] = hsProblem(p.hs, "8501.10");
     }
     if (!assembly.trim()) errs[`${id}-assembly`] = "Add the country where the product is put together.";
+    else if (severalCountries(assembly)) errs[`${id}-assembly`] = "Pick one country: where the final assembly happens.";
     else if (!matchCountry(assembly)) errs[`${id}-assembly`] = notListed(assembly);
-    if (needsCodes && !hsOk(productHs)) errs[`${id}-product-hs`] = "Write the code as digits, for example 8419.89.";
+    if (needsCodes && !hsOk(productHs)) errs[`${id}-product-hs`] = hsProblem(productHs, "8419.89");
     return errs;
   };
 
@@ -335,6 +474,7 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
     sending.current = true;
     setProblem(null);
     setStages([]);
+    startRunning(name.trim(), ordered(markets).length);
     moved.current = true;
     setBusy(true);
     // The assembly country becomes one plant with one final assembly step,
@@ -344,9 +484,9 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
     // file's family and tariff code (as the full form keeps them after edits).
     const components: Component[] = parts
       .filter((p) => p.name.trim())
-      .map((p) => ({ name: p.name.trim(), made_in: matchCountry(p.country)!, ...(needsCodes && p.hs?.trim() ? { hts: p.hs.trim() } : {}) }));
+      .map((p) => ({ name: p.name.trim(), made_in: matchCountry(p.country)!, ...(needsCodes && p.hs?.trim() ? { hts: hsClean(p.hs) } : {}) }));
     // Codes typed here go on the file's own parts too, matched by name.
-    const typedHs = new Map(needsCodes ? parts.filter((p) => p.hs?.trim()).map((p) => [p.name.trim().toLowerCase(), p.hs!.trim()]) : []);
+    const typedHs = new Map(needsCodes ? parts.filter((p) => p.hs?.trim()).map((p) => [p.name.trim().toLowerCase(), hsClean(p.hs)]) : []);
     const product = fromFile
       ? { ...bom.product, name: name.trim(), components: bom.product.components.map((c) => (typedHs.has(c.name.trim().toLowerCase()) ? { ...c, hts: typedHs.get(c.name.trim().toLowerCase()) } : c)) }
       : {
@@ -355,7 +495,7 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
           components,
           operations: [{ name: "Final assembly", plant: "p1" }],
         };
-    const base = predictBody({ date: today(), tab: "parts", name, hts: (needsCodes && productHs.trim()) || bom?.product.hts || "", family: bom?.family ?? "", facts: "", product, extra: {} });
+    const base = predictBody({ date: today(), tab: "parts", name, hts: (needsCodes && hsClean(productHs)) || bom?.product.hts || "", family: bom?.family ?? "", facts: "", product, extra: {} });
     // One check per ticked country, all at the same time (#945). The steps
     // shown are the first country's; each country's state is listed below.
     const order = ordered(markets);
@@ -378,6 +518,7 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
         );
       }),
     );
+    setRunning(null);
     const ok = results.flatMap((r, i) => (r.status === "fulfilled" && r.value.id ? [{ code: order[i], id: r.value.id }] : []));
     // The answers page shows these at once, then reads the saved cases (#1182).
     for (const r of results) if (r.status === "fulfilled" && r.value.id) put(`case:${r.value.id}`, r.value);
@@ -401,6 +542,17 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
     const failed = order.filter((c) => !ok.some((x) => x.code === c));
     const q = new URLSearchParams({ ids: ok.map((x) => x.id).join(",") });
     if (failed.length) q.set("failed", failed.join(","));
+    // Why each one did not finish, so the answers page can say so (#1268):
+    // too many checks at once (429), or the connection dropped.
+    const why = (code: MarketCode) => {
+      const e = results[order.indexOf(code)];
+      const err = e?.status === "rejected" ? e.reason : null;
+      return err instanceof ApiError ? (err.status === 429 ? "busy" : err.code === "network" ? "network" : "") : "";
+    };
+    const busyCodes = failed.filter((c) => why(c) === "busy");
+    const droppedCodes = failed.filter((c) => why(c) === "network");
+    if (busyCodes.length) q.set("busy", busyCodes.join(","));
+    if (droppedCodes.length) q.set("dropped", droppedCodes.join(","));
     router.push(`/business/answers?${q}`);
   };
 
@@ -442,7 +594,8 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
     setPasteNote(null);
     setErrors({});
     setProblem(null);
-    setParts((xs) => xs.filter((_, j) => j !== i));
+    // The last row is cleared, not removed, so the table keeps one row (#1268).
+    setParts((xs) => (xs.length === 1 ? [blank()] : xs.filter((_, j) => j !== i)));
   };
 
   // Enter in the parts table moves to the next field, and on the last row
@@ -469,6 +622,12 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
       setPart(i, "country", country);
     }
     document.getElementById(fid)?.focus();
+  };
+  // What a typed country was matched to, when it reads differently
+  // ("Korea" → South Korea, "CN" → China), so nothing changes unseen (#1249).
+  const matchHint = (fid: string, typed: string) => {
+    const m = errors[fid] ? null : matchedAs(typed);
+    return m ? <span className="biz-help biz-matched">Read as {m}</span> : null;
   };
   const fieldError = (fid: string) => {
     const msg = errors[fid];
@@ -572,8 +731,8 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
                   <summary>Other countries: coming soon</summary>
                   <p>
                     The United States check uses past decisions by U.S. Customs (CBP) on similar products. The other countries here are
-                    checked against their own written origin rules, which need the tariff (HS) code of the product and its parts. This form does
-                    not ask for codes, so for these countries you add them on the answer page or use the full form. Countries not listed, such
+                    checked against their own written origin rules, which use the tariff (HS) codes of the product and its parts. You can add the
+                    codes on the next step. Countries not listed, such
                     as China, India or Vietnam, are not checked yet.
                   </p>
                 </details>
@@ -588,7 +747,7 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
             </form>
           </div>
           <div className="biz-side">
-            <BomDrop name={name} onImported={imported} />
+            <BomDrop id={`${id}-bom`} name={name} onImported={imported} />
           </div>
           </div>
         ) : (
@@ -598,15 +757,36 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
                 <p className="biz-eyebrow biz-eyebrow-name">
                   <span className="mono">2 of 2</span>Your parts · {name.trim()}
                 </p>
-                <h1 ref={heading} tabIndex={-1}>{busy ? "Checking your product" : "List the main parts"}</h1>
+                <h1 ref={heading} tabIndex={-1}>{waiting ? "Your last check is still running" : busy ? "Checking your product" : "List the main parts"}</h1>
                 <p className="biz-sub">
-                  {busy ? "This usually takes 30 to 60 seconds. Your parts are kept if you go back." : "For each part, say which country makes it. Start with the biggest parts."}
+                  {waiting
+                    ? "The page was reloaded during the check. The check goes on, and its answer opens here when it is saved."
+                    : busy
+                      ? "This usually takes about a minute. Your parts are kept if you go back."
+                      : "For each part, say which country makes it. Start with the biggest parts."}
                 </p>
               </div>
-              {busy ? (
+              {waiting ? (
+                <StillRunning since={waiting.startedAt} onStop={stopWaiting} />
+              ) : busy ? (
                 <CheckProgress stages={stages} parts={parts.filter((p) => p.name.trim())} runs={runs} />
               ) : (
                 <form className="biz-form" onSubmit={check} noValidate aria-busy={busy}>
+                  {pending && (
+                    <div role="alertdialog" aria-labelledby={`${id}-replace`} className="biz-filled biz-replace">
+                      <p id={`${id}-replace`}>
+                        Replace your {typedRows} part{typedRows === 1 ? "" : "s"} with the {pending.count} from {pending.file}? The country where it is put together changes too.
+                      </p>
+                      <span className="biz-replace-acts">
+                        <button type="button" className="biz-btn soft" onClick={() => fill(pending.r, pending.file)}>
+                          Replace
+                        </button>
+                        <button type="button" className="biz-link plain" onClick={() => setPending(null)}>
+                          Keep mine
+                        </button>
+                      </span>
+                    </div>
+                  )}
                   {bom && (
                     <p role="status" className="biz-filled">
                       {fromFile
@@ -640,21 +820,22 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
                         return (
                           <tr key={i}>
                             <td>
-                              <input id={nf} type="text" aria-label={`Part ${i + 1} name`} value={p.name} maxLength={PART_MAX} aria-invalid={err(nf) ? true : undefined} aria-describedby={described(nf)} onChange={(e) => setPart(i, "name", e.target.value)} onPaste={(e) => pasteRows(i, "name", e)} onKeyDown={onTableKey} placeholder={i === 0 ? "For example: Motor" : ""} autoComplete="off" />
+                              <input id={nf} type="text" aria-label={`Part ${i + 1} name`} value={p.name} maxLength={PART_MAX} aria-invalid={err(nf) ? true : undefined} aria-describedby={described(nf)} onChange={(e) => setPart(i, "name", e.target.value)} onPaste={(e) => pasteRows(i, "name", e)} onKeyDown={onTableKey} placeholder={i === 0 ? (needsCodes ? "Motor" : "For example: Motor") : ""} autoComplete="off" />
                               {fieldError(nf)}
                             </td>
                             <td>
-                              <input id={cf} type="text" aria-label={`Country that makes part ${i + 1}`} list={`${id}-countries`} value={p.country} maxLength={PART_MAX} aria-invalid={err(cf) ? true : undefined} aria-describedby={described(cf)} onChange={(e) => setPart(i, "country", e.target.value)} onPaste={(e) => pasteRows(i, "country", e)} onKeyDown={onTableKey} placeholder={i === 0 ? "For example: China" : ""} autoComplete="off" />
+                              <input id={cf} type="text" aria-label={`Country that makes part ${i + 1}`} list={`${id}-countries`} value={p.country} maxLength={PART_MAX} aria-invalid={err(cf) ? true : undefined} aria-describedby={described(cf)} onChange={(e) => setPart(i, "country", e.target.value)} onPaste={(e) => pasteRows(i, "country", e)} onKeyDown={onTableKey} placeholder={i === 0 ? (needsCodes ? "China" : "For example: China") : ""} autoComplete="off" />
                               {fieldError(cf)}
+                              {matchHint(cf, p.country)}
                             </td>
                             {needsCodes && (
                               <td>
-                                <input id={hf} type="text" inputMode="decimal" aria-label={`Tariff code (HS) of part ${i + 1}, optional`} value={p.hs ?? ""} maxLength={13} aria-invalid={err(hf) ? true : undefined} aria-describedby={described(hf) ?? `${id}-hs-help`} onChange={(e) => setPart(i, "hs", e.target.value)} onKeyDown={onTableKey} placeholder={i === 0 ? "For example: 8501.10" : ""} autoComplete="off" />
+                                <input id={hf} type="text" inputMode="decimal" aria-label={`Tariff code (HS) of part ${i + 1}, optional`} value={p.hs ?? ""} maxLength={16} aria-invalid={err(hf) ? true : undefined} aria-describedby={described(hf) ?? `${id}-hs-help`} onChange={(e) => setPart(i, "hs", e.target.value)} onKeyDown={onTableKey} placeholder={i === 0 ? "8501.10" : ""} autoComplete="off" />
                                 {fieldError(hf)}
                               </td>
                             )}
                             <td>
-                              <button type="button" className="biz-icon-btn" aria-label={`Remove part ${i + 1}`} disabled={parts.length === 1} onClick={() => removePart(i)}>
+                              <button type="button" className="biz-icon-btn" aria-label={parts.length === 1 ? `Clear part ${i + 1}` : `Remove part ${i + 1}`} title={parts.length === 1 ? "Clear this part" : "Remove this part"} disabled={parts.length === 1 && !p.name && !p.country && !p.hs} onClick={() => removePart(i)}>
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
                                   <path d="M18 6 6 18" />
                                   <path d="m6 6 12 12" />
@@ -673,7 +854,9 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
                     ) : (
                       <span className="biz-help">{PARTS_MAX} parts is the most here. For a longer list, use the full form.</span>
                     )}
-                    <span className="biz-help">Or drop a parts list file on the right.</span>
+                    <button type="button" className="biz-link plain" onClick={() => document.getElementById(`${id}-bom`)?.scrollIntoView?.({ block: "center" })}>
+                      Or use a parts list file
+                    </button>
                   </div>
                   <div className="biz-field">
                     <label htmlFor={`${id}-assembly`}>Where is the product put together?</label>
@@ -693,6 +876,7 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
                       autoComplete="off"
                     />
                     {fieldError(`${id}-assembly`)}
+                    {matchHint(`${id}-assembly`, assembly)}
                   </div>
                   {needsCodes && (
                     <div className="biz-field">
@@ -702,7 +886,7 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
                         type="text"
                         inputMode="decimal"
                         value={productHs}
-                        maxLength={13}
+                        maxLength={16}
                         aria-invalid={err(`${id}-product-hs`) ? true : undefined}
                         aria-describedby={described(`${id}-product-hs`) ?? `${id}-hs-help`}
                         onChange={(e) => {
@@ -714,7 +898,7 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
                       />
                       {fieldError(`${id}-product-hs`)}
                       <p id={`${id}-hs-help`} className="biz-help">
-                        {markets.filter((m) => m !== "us").map(marketName).join(", ")} {markets.filter((m) => m !== "us").length > 1 ? "check" : "checks"} origin with tariff (HS) codes. Add the codes of the product and its main parts if you know them. Without them, the answer for {markets.filter((m) => m !== "us").length > 1 ? "these countries" : "this country"} is NOT SURE. Your customs broker or supplier can give you the codes.
+                        {markets.filter((m) => m !== "us").map(marketName).join(", ")} {markets.filter((m) => m !== "us").length > 1 ? "check" : "checks"} origin with tariff (HS) codes. Add the codes of the product and its main parts if you know them. Without them, the answer for {markets.filter((m) => m !== "us").length > 1 ? "these countries" : "this country"} is “Not sure”. Your customs broker or supplier can give you the codes.
                       </p>
                     </div>
                   )}
@@ -727,8 +911,8 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
               )}
             </div>
             <div className="biz-side">
-            {!busy && <BomDrop name={name} onImported={imported} />}
-            {busy ? (
+            {!busy && !waiting && <BomDrop id={`${id}-bom`} name={name} onImported={imported} />}
+            {busy || waiting ? (
               <aside aria-label="Your answer, loading" aria-busy="true" className="biz-next biz-skel">
                 <h2>Your likely answer</h2>
                 <span className="sk stamp" />
@@ -744,7 +928,7 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
               <aside aria-label="What happens next" className="biz-next">
                 <h2>What happens next</h2>
                 <ol>
-                  <li><span className="mono">1</span>{markets.length > 1 ? `You see an answer for each of the ${markets.length} countries. It takes 30 to 60 seconds.` : "You see the likely country. It takes 30 to 60 seconds."}</li>
+                  <li><span className="mono">1</span>{markets.length > 1 ? `You see an answer for each of the ${markets.length} countries. It takes about a minute.` : "You see the likely country. It takes about a minute."}</li>
                   <li><span className="mono">2</span>UndeLabs may ask a few questions about how the parts are made. Answering is optional.</li>
                   <li><span className="mono">3</span>{markets.includes("us") ? "You see which production changes could lower the U.S. tax." : "Plans for production changes are for the United States only for now."}</li>
                 </ol>
@@ -759,6 +943,33 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
   );
 }
 
+// A check sent before the page was reloaded (#1248): the time since it was
+// sent, and a way out that keeps the parts (the old check may still be saved).
+function StillRunning({ since, onStop }: { since: number; onStop: () => void }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const secs = Math.max(0, Math.round((now - since) / 1000));
+  return (
+    <section aria-label="Progress" className="biz-form biz-progress">
+      <p role="status">
+        Looking for the answer<span className="biz-working" aria-hidden="true">{".".repeat((secs % 3) + 1)}</span>
+      </p>
+      <p className="biz-progress-foot">
+        <span className="mono">{secs} s</span>
+        <span>since the check was sent</span>
+      </p>
+      <div className="biz-form-actions ruled">
+        <button type="button" className="biz-link plain" onClick={onStop}>
+          Stop waiting and change the parts
+        </button>
+      </div>
+    </section>
+  );
+}
+
 // The check in progress (#930): the backend's steps as they stream, with
 // the seconds so far, and the parts that were sent.
 function CheckProgress({ stages, parts, runs }: { stages: PredictStage[]; parts: Part[]; runs: Run[] }) {
@@ -769,15 +980,13 @@ function CheckProgress({ stages, parts, runs }: { stages: PredictStage[]; parts:
     return () => clearInterval(t);
   }, []);
   const secs = Math.max(0, Math.round((now - since) / 1000));
-  // Before any step reports, the first step shows as under way.
-  const firstOpen = STAGES.findIndex((x) => stages.find((y) => y.name === x.name)?.status !== "done");
-  const anyStarted = stages.some((y) => y.status === "started");
-  const state = (name: PredictStage["name"], i: number) => {
-    const st = stages.find((x) => x.name === name);
-    if (st?.status === "done") return "done";
-    if (st) return "now";
-    return i === firstOpen && !anyStarted ? "now" : "todo";
-  };
+  // The steps finish in the order listed (#1244): a step shows as done only
+  // when every step before it is done, and the first open step is the one
+  // under way, so a later step that ends early never shows done above an
+  // earlier one still working.
+  const open = STAGES.findIndex((x) => stages.find((y) => y.name === x.name)?.status !== "done");
+  const firstOpen = open === -1 ? STAGES.length : open;
+  const state = (_name: PredictStage["name"], i: number) => (i < firstOpen ? "done" : i === firstOpen ? "now" : "todo");
   return (
     <>
       <section aria-label="Progress" className="biz-form biz-progress">
@@ -799,7 +1008,7 @@ function CheckProgress({ stages, parts, runs }: { stages: PredictStage[]; parts:
                   <span className="sr-only">{st === "done" ? " (done)" : st === "now" ? " (in progress)" : ""}</span>
                 </span>
                 <span className="mono ms">
-                  {st === "now" ? <span className="biz-working" aria-hidden="true">Working{".".repeat(secs % 3 + 1)}</span> : ms !== undefined ? `${(ms / 1000).toFixed(1)} s` : ""}
+                  {st === "now" ? <span className="biz-working" aria-hidden="true">Working{".".repeat(secs % 3 + 1)}</span> : st === "done" && ms !== undefined ? `${(ms / 1000).toFixed(1)} s` : ""}
                 </span>
               </li>
             );

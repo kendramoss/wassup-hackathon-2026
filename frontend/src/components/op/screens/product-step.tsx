@@ -611,7 +611,7 @@ export function ProductStep() {
           <p className="eyebrow">Check a product{demoTitle && <> · example: {demoTitle}</>}</p>
           <h1 className="mt-1 text-[34px] font-medium leading-tight tracking-[-0.03em] sm:text-[40px]">What are you making?</h1>
           <p className="read mt-2 max-w-[760px] text-lg text-body">
-            {japan ? copy.japan.scope : "A name, where it is sold, and its parts. The first answer comes in 30 to 60 seconds."}{" "}
+            {japan ? copy.japan.scope : "A name, where it is sold, and its parts. The first answer comes in about a minute."}{" "}
             {!demoId && (
               <Link href="/examples" className="text-base text-ok underline underline-offset-2">
                 Or open an example.

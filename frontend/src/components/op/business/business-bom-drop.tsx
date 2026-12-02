@@ -33,10 +33,12 @@ const plainError = (e: unknown) => {
 };
 
 export function BomDrop({
+  id: sectionId,
   name,
   disabled,
   onImported,
 }: {
+  id?: string;
   name: string;
   disabled?: boolean;
   onImported: (r: ImportResponse, file: string) => void;
@@ -106,6 +108,16 @@ export function BomDrop({
     }
   };
 
+  // A PDF can take one to two minutes to read (#1251): Cancel stops waiting
+  // for it, and the form keeps what it had (#1268).
+  const cancel = () => {
+    latest.current++;
+    inflight.current?.abort();
+    inflight.current = null;
+    setBusy(false);
+    setProblem("Stopped reading the file. Nothing in the form changed.");
+  };
+
   const pick = (list: FileList | null | undefined) => {
     const picked = Array.from(list ?? []);
     if (picked.length && !disabled) void upload(picked);
@@ -122,7 +134,7 @@ export function BomDrop({
   };
 
   return (
-    <section aria-labelledby={`${id}-h`} className="biz-bom">
+    <section id={sectionId} aria-labelledby={`${id}-h`} className="biz-bom">
       <h2 id={`${id}-h`}>Have a parts list?</h2>
       <label
         htmlFor={`${id}-file`}
@@ -179,6 +191,11 @@ export function BomDrop({
           }}
         />
       </label>
+      {busy && (
+        <button type="button" className="biz-link plain" onClick={cancel}>
+          Cancel
+        </button>
+      )}
       {problem && (
         <p role="alert" className="biz-problem">
           {problem}
