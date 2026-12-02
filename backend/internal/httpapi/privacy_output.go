@@ -172,7 +172,7 @@ func (a *api) flushPrivacyResponse(w http.ResponseWriter, r *http.Request, b *pr
 }
 
 // listViewWorkers bounds the case views a list builds at once.
-const listViewWorkers = 8
+const listViewWorkers = 32
 
 func (a *api) privacyResponseValue(r *http.Request, v any) (any, error) {
 	if m, ok := v.(map[string]any); ok {

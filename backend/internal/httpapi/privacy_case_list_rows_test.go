@@ -2,7 +2,9 @@ package httpapi
 
 import (
 	"context"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/store"
 )
@@ -119,5 +121,52 @@ func TestCaseListKeepsItsOrderWithParallelViews(t *testing.T) {
 			t.Fatalf("not newest first: %s after %s", at, prev)
 		}
 		prev = at
+	}
+}
+
+type slowHeaders struct {
+	*store.Memory
+	mu        sync.Mutex
+	open, max int
+}
+
+func (s *slowHeaders) PrivacyHeader(ctx context.Context, id string) (store.PrivacyHeader, error) {
+	s.mu.Lock()
+	s.open++
+	if s.open > s.max {
+		s.max = s.open
+	}
+	s.mu.Unlock()
+	time.Sleep(20 * time.Millisecond)
+	s.mu.Lock()
+	s.open--
+	s.mu.Unlock()
+	return s.Memory.PrivacyHeader(ctx, id)
+}
+
+// Live on undelabs.dev (#1157): 22 rows took 13 s because only 8 row views
+// ran at once, three waves of slow store reads.
+func TestCaseListBuildsATypicalListInOneWave(t *testing.T) {
+	slow := &slowHeaders{}
+	hs, _, _ := teamsHarness(t, func(d *Deps) {
+		d.StrictAuth, d.CaseOwnership = true, true
+		slow.Memory = d.Cases.(*store.Memory)
+		d.Cases = slow
+		enableWorkflowPrivacy(t, d)
+	})
+	const n = 22
+	for i := 0; i < n; i++ {
+		if code, out := hs.doAs(t, "POST", "/v1/cases/predict", heatGunBody(t), user("zoe")); code != 201 {
+			t.Fatalf("predict: %d %v", code, out)
+		}
+	}
+	slow.mu.Lock()
+	slow.max = 0
+	slow.mu.Unlock()
+	if code, out := hs.doAs(t, "GET", "/v1/cases", "", user("zoe")); code != 200 {
+		t.Fatalf("list: %d %v", code, out)
+	}
+	if slow.max < n {
+		t.Fatalf("at most %d row reads ran at once, want all %d", slow.max, n)
 	}
 }
