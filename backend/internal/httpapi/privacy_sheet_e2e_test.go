@@ -1,8 +1,15 @@
 package httpapi
 
 import (
+	"bytes"
+	"log/slog"
 	"os"
+	"strings"
 	"testing"
+
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/apikey"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/extract"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/llm"
 )
 
 // #1180, through the privacy workflow as production runs it: the heat gun
@@ -14,7 +21,28 @@ func TestSourceSheetKeepsItsGroupsThroughPrivacy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	hs, raw, keys := preserveHarness(t)
+	var logs bytes.Buffer
+	keys := apikey.New(apikey.NewMemory())
+	var raw *llm.Fake
+	hs := newHarnessWith(t, RegimeGeneral, func(d *Deps) {
+		d.APIKeys = keys
+		enableWorkflowPrivacy(t, d)
+		d.Logger = slog.New(slog.NewTextHandler(&logs, nil))
+		raw = llm.FakeText(preserveAnswer)
+		guarded := d.Privacy.GuardModel(raw, "preserve")
+		d.MediaExtractor = extract.New(guarded, "m")
+		d.Extractor = extract.New(guarded, "m")
+		d.Engine = &importCapture{m: guarded, base: &fakeEngine{conf: .97}}
+	})
+	defer func() {
+		if t.Failed() {
+			for _, l := range strings.Split(logs.String(), "\n") {
+				if strings.Contains(l, "sheet read by AI") {
+					t.Log(l)
+				}
+			}
+		}
+	}()
 	key := issueSourceKey(t, keys, "owner")
 	before := len(raw.Calls())
 	draft := draftOf(t, hs, key, []upload{{"heatgun-bom.csv", "text/csv", csv}}, map[string]string{"family": "motorised_tools_small_appliances"})

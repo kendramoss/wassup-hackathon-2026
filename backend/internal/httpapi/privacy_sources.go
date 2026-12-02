@@ -219,7 +219,10 @@ func (a *api) extractSource(w http.ResponseWriter, r *http.Request) {
 	// as /v1/products/import did: each part keeps the group and each plant
 	// the capabilities its own columns state (#1180), with no model call.
 	// Anything else (PDFs, photos, sheets that do not parse) is read by AI.
-	draft, fromSheet := sheetDraft(sf, name, family, tm)
+	draft, fromSheet, why := sheetDraftWhy(sf, name, family, tm)
+	if !fromSheet {
+		a.d.Logger.InfoContext(r.Context(), "source extract: sheet read by AI", "request_id", requestRef(r.Context()), "why", why)
+	}
 	if !fromSheet {
 		var err error
 		draft, err = a.d.Extractor.Extract(r.Context(), facts, name, tm)
@@ -478,18 +481,26 @@ func (a *api) guessSourceFamily(r *http.Request, name, facts string) (family, re
 // of them (#1180). The rows are the stored, privacy-projected cells, as
 // the AI reader would see them; the response is restored the same way.
 func sheetDraft(sf *extract.SheetFacts, name, family string, tm *planner.Template) (extract.Draft, bool) {
+	d, ok, _ := sheetDraftWhy(sf, name, family, tm)
+	return d, ok
+}
+
+// sheetDraftWhy is sheetDraft with a fixed, value-free reason when no sheet
+// was read by code, for the log.
+func sheetDraftWhy(sf *extract.SheetFacts, name, family string, tm *planner.Template) (extract.Draft, bool, string) {
 	if sf == nil || len(sf.Tables) == 0 {
-		return extract.Draft{}, false
+		return extract.Draft{}, false, "no_tables"
 	}
 	for _, t := range sf.Tables {
 		if t.Source != extract.TableSheet {
-			return extract.Draft{}, false
+			return extract.Draft{}, false, "not_a_sheet"
 		}
 	}
 	// A workbook may hold a cover or notes sheet too: the first sheet that
 	// reads as a parts list and states its parts' groups is the draft. A
 	// sheet with no group column is better read by AI, which assigns them.
-	for _, t := range sf.Tables {
+	why := ""
+	for i, t := range sf.Tables {
 		var rows [][]string
 		for _, rf := range t.Rows {
 			if rf.Kind == "" && len(rf.Cells) > 0 {
@@ -497,15 +508,47 @@ func sheetDraft(sf *extract.SheetFacts, name, family string, tm *planner.Templat
 			}
 		}
 		p, warnings, err := bom.Parse(rows, bom.Options{Name: name, Family: family, Template: tm})
-		if err != nil || !statesGroups(p) {
+		switch {
+		case len(rows) == 0:
+			why += fmt.Sprintf("sheet%d:no_rows(%d table rows) ", i+1, len(t.Rows))
+			continue
+		case err != nil:
+			why += fmt.Sprintf("sheet%d:parse_%s(%d rows) ", i+1, parseErrKind(err), len(rows))
+			continue
+		case !statesGroups(p):
+			n := 0
+			for _, c := range p.Components {
+				if c.Group == "" {
+					n++
+				}
+			}
+			why += fmt.Sprintf("sheet%d:no_group(%d of %d parts, %d warnings) ", i+1, n, len(p.Components), len(warnings))
 			continue
 		}
 		if warnings == nil {
 			warnings = []string{}
 		}
-		return extract.Draft{Source: "sheet", Product: p, Plants: []extract.Plant{}, Components: []extract.Row{}, Operations: []extract.Row{}, Warnings: warnings, Questions: []extract.Question{}}, true
+		return extract.Draft{Source: "sheet", Product: p, Plants: []extract.Plant{}, Components: []extract.Row{}, Operations: []extract.Row{}, Warnings: warnings, Questions: []extract.Question{}}, true, ""
 	}
-	return extract.Draft{}, false
+	return extract.Draft{}, false, strings.TrimSpace(why)
+}
+
+// parseErrKind names a bom.Parse error without any cell value.
+func parseErrKind(err error) string {
+	m := err.Error()
+	switch {
+	case strings.Contains(m, "header row needs"):
+		return "header"
+	case strings.Contains(m, "name and country are required"):
+		return "name_or_country"
+	case strings.Contains(m, "plant"):
+		return "plant"
+	case strings.Contains(m, "rows; the limit"):
+		return "too_many_rows"
+	case strings.Contains(m, "needs a header row"):
+		return "no_parts"
+	}
+	return "other"
 }
 
 // statesGroups is whether a parsed sheet has parts and gives every part a
