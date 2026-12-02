@@ -7,7 +7,14 @@ import { React, instance, findAll } from "./lib/hook-runtime.mjs";
 
 const source = await readFile(new URL("../src/components/op/business/business-check.tsx", import.meta.url), "utf8");
 const js = ts.transpileModule(source.slice(source.indexOf("function CheckProgress(")), { fileName: "progress.tsx", compilerOptions: { target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React } }).outputText;
+const css = await readFile(new URL("../src/components/op/business/business.css", import.meta.url), "utf8");
 const words = (n) => n == null || typeof n === "boolean" ? "" : Array.isArray(n) ? n.map(words).join("") : typeof n === "object" ? words(n.props?.children) : String(n);
+
+test("only the current marker spins under normal motion and working text keeps a fixed width", () => {
+  assert.match(css, /@media \(prefers-reduced-motion: no-preference\)\s*\{\s*\.biz-check \.biz-progress li\.now \.dot::after\s*\{[^}]*animation: biz-progress-spin/);
+  assert.match(css, /\.biz-check \.biz-working\s*\{[^}]*width: 10ch/);
+  assert.match(css, /\.biz-check \.biz-progress \.ms\s*\{[^}]*flex: 0 0 10ch/);
+});
 
 test("each check mounts its own timer, keeps elapsed seconds through stage updates, and cleans up", () => {
   assert.doesNotMatch(source, /setSince\(Date\.now\(\)\)/, "the parent must not capture the clock through its render closure");
@@ -19,20 +26,37 @@ test("each check mounts its own timer, keeps elapsed seconds through stage updat
   Date.now = () => now;
   try {
     const Progress = new Function("React", "useState", "useEffect", "setInterval", "clearInterval", "STAGES", "marketName", "matchCountry", js + ";return CheckProgress;")(
-      React, React.useState, React.useEffect, (fn, ms) => { assert.equal(ms, 1000); callback = fn; return 42; }, (id) => { assert.equal(id, 42); cleaned++; }, [{ name: "router", text: "Checking which rules apply" }], (s) => s, (s) => s,
+      React, React.useState, React.useEffect, (fn, ms) => { assert.equal(ms, 1000); callback = fn; return 42; }, (id) => { assert.equal(id, 42); cleaned++; }, [{ name: "router", text: "Checking which rules apply" }, { name: "precedents", text: "Finding past decisions" }], (s) => s, (s) => s,
     );
     const props = { stages: [], parts: [], runs: [] };
     const inst = instance(Progress, () => {});
     inst.render(props);
     assert.match(words(inst.tree), /0 s/);
     assert.match(words(inst.tree), /in progress/);
-    now += 76000;
+    const working = () => findAll(inst.tree, (e) => e.props.className === "biz-working");
+    const accessible = () => findAll(inst.tree, (e) => e.props.className === "sr-only").map(words).join("");
+    const label = accessible();
+    assert.equal(working().length, 1);
+    assert.equal(working()[0].props["aria-hidden"], "true");
+    for (const dots of [".", "..", "...", "."]) {
+      assert.equal(words(working()[0]), `Working${dots}`);
+      assert.equal(accessible(), label, "timer ticks must not change announced progress");
+      now += 1000;
+      callback();
+      inst.render(props);
+    }
+    now = 176000;
     callback();
     inst.render({ ...props, stages: [{ name: "router", status: "done", ms: 1250 }] });
     assert.match(words(inst.tree), /76 s/);
     assert.match(words(inst.tree), /1\.3 s/);
     assert.match(words(inst.tree), /Taking longer than usual/);
     assert.equal(findAll(inst.tree, (e) => e.type === "li")[0].props.className, "done");
+    assert.equal(working().length, 1, "working moves to the next real stage");
+    assert.equal(findAll(inst.tree, (e) => e.type === "li")[1].props.className, "now");
+    inst.render({ ...props, stages: [{ name: "router", status: "done", ms: 1250 }, { name: "precedents", status: "done", ms: 2000 }] });
+    assert.equal(working().length, 0, "completed stages retain ticks, not working text");
+    assert.equal(findAll(inst.tree, (e) => e.type === "svg").length, 2);
     inst.mounted = false;
     for (const h of inst.hooks) h?.cleanup?.();
     assert.equal(cleaned, 1);
