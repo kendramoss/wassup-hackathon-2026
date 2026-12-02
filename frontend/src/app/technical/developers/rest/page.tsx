@@ -7,8 +7,8 @@ export default function Page() {
   return (
     <>
       <div className="dev-head wide">
-        <h1>What each endpoint does</h1>
-        <p className="dev-sub">For your own code. Send HTTP requests with your API key.</p>
+        <h1>The main endpoints</h1>
+        <p className="dev-sub">For your own code. Send HTTP requests with your API key. The full list is in the OpenAPI spec.</p>
       </div>
       <RestPicker />
     </>

@@ -45,16 +45,16 @@ export const restEndpoints: Endpoint[] = [
   { method: "POST", path: "/v1/products/import", group: "Products", rate: "light", summary: "Turn a CSV or Excel parts list into a product." },
   { method: "POST", path: "/v1/products/parts-hts-suggest", group: "Products", rate: "light", tool: "suggest_part_hts", summary: "Suggest up to 3 tariff codes for each part." },
 
-  { method: "GET", path: "/v1/rulings", group: "Decisions and tax", rate: "lookup", tool: "search_rulings", needsKey: false, body: { q: "heat gun", before: "2026-06-01", limit: 3 }, summary: "Search past U.S. Customs (CBP) decisions by keyword." },
-  { method: "GET", path: "/v1/rulings/{id}", group: "Decisions and tax", rate: "basic", tool: "get_ruling", needsKey: false, body: {}, summary: "Read one past decision, with its public link." },
+  { method: "GET", path: "/v1/rulings", group: "Decisions and tax", rate: "lookup", tool: "search_rulings", body: { q: "heat gun", before: "2026-06-01", limit: 3 }, summary: "Search past U.S. Customs (CBP) decisions by keyword." },
+  { method: "GET", path: "/v1/rulings/{id}", group: "Decisions and tax", rate: "basic", tool: "get_ruling", body: {}, summary: "Read one past decision, with its public link." },
   { method: "GET", path: "/v1/duty-rates", group: "Decisions and tax", rate: "basic", tool: "get_duty_rates", needsKey: false, body: { hts: "8516.79.0000" }, summary: "Get the U.S. import tax rates for a tariff code." },
   { method: "GET", path: "/v1/jurisdictions", group: "Decisions and tax", rate: "basic", summary: "List the markets a case can name, and which ones get a full answer." },
 
   { method: "POST", path: "/v1/rules/eu-origin", group: "Rules checks", rate: "basic", tool: "check_eu_origin", summary: "Check the EU origin rules. No model call." },
   { method: "POST", path: "/v1/rules/uk-origin", group: "Rules checks", rate: "basic", tool: "check_uk_origin", summary: "Check the UK origin rules. No model call." },
   { method: "POST", path: "/v1/rules/canada-marking", group: "Rules checks", rate: "basic", tool: "check_canada_marking", summary: "Check Canada’s “made in” marking rules. No model call." },
-  { method: "POST", path: "/v1/usmca/check", group: "Rules checks", rate: "basic", tool: "check_usmca_origin_rule", needsKey: false, summary: "Check the USMCA trade deal rule. No model call." },
-  { method: "POST", path: "/v1/rcep/check", group: "Rules checks", rate: "basic", tool: "check_rcep_preference", needsKey: false, summary: "Check the RCEP trade deal rule. No model call." },
+  { method: "POST", path: "/v1/usmca/check", group: "Rules checks", rate: "basic", tool: "check_usmca_origin_rule", summary: "Check the USMCA trade deal rule. No model call." },
+  { method: "POST", path: "/v1/rcep/check", group: "Rules checks", rate: "basic", tool: "check_rcep_preference", summary: "Check the RCEP trade deal rule. No model call." },
   { method: "POST", path: "/v1/atiga/check", group: "Rules checks", rate: "basic", tool: "check_atiga_preference", summary: "Check the ATIGA (ASEAN) trade deal rule. No model call." },
 
   { method: "POST", path: "/v1/api-keys", group: "Account", rate: "basic", summary: "Make an API key. Needs a signed-in Google account, not a key." },

@@ -29,6 +29,7 @@ var invalidRules = []struct {
 	{regexp.MustCompile(`jurisdiction|market`), "jurisdiction:invalid"},
 	{regexp.MustCompile(`^facts`), "facts:invalid"},
 	{regexp.MustCompile(`^date`), "date:invalid"},
+	{regexp.MustCompile(`^no country column`), "country:missing"},
 }
 
 const maxInvalidProblems = 8

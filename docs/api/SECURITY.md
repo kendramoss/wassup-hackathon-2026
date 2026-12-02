@@ -15,19 +15,19 @@ The code defaults are permissive so local UI work works without credentials. "As
 | Switch | Code default | Deployed value | Live evidence / why |
 |---|---|---|---|
 | Cloud Run IAM on backend | n/a (platform) | only the frontend service account may invoke | direct `https://backend-88903435351.us-central1.run.app/health` → **403**; public proxy is the only path |
-| `CASE_OWNERSHIP` | off | **on** | `curl https://undelabs.dev/api/v1/cases` shows the six pinned demos and no visitor cases |
+| `CASE_OWNERSHIP` | off | **on** | scopes cases per visitor where strict auth is off; with `STRICT_AUTH=on` `curl https://undelabs.dev/api/v1/cases` is **401** and the pinned demos are at `/api/v1/demos` |
 | `TEAMS` / `TEAMS_AUDIENCE` | off / empty | **on** / `88903435351-…apps.googleusercontent.com` | Google ID tokens verified on every request |
 | `API_KEYS` | off | **on** | unknown/disabled keys get 401, never anonymous fallback |
 | `DAILY_SPEND_CAP_USD` | 0 (uncapped) | **25** | new model calls stop with 503 `budget_reached` past the cap |
 | `PARTS_HTS_SUGGEST` | **on** | on (code default, not set by the deploy) | `POST /v1/products/parts-hts-suggest` calls the router model once per request; light rate class, in-flight cap, daily spend cap and the client's share apply (D380). Answers are cached in memory for a day, only for the same caller (workspace, else user, API key, visitor ID or client address) and the same part, origin, product name and description; one caller's answer is never served to another (D410, #577). `off` removes the route |
 | `ADMIN_TOKEN` | empty | **set from Secret Manager** | needed to pin demos and issue keys; never sent from the browser |
-| `STRICT_AUTH` | off | **on** | `curl https://undelabs.dev/api/v1/cases` with no credentials → **401**; pinned demos and `/v1/demos*` stay open (200). Private case operations need a verified user, API key or admin token |
+| `STRICT_AUTH` | off | **on** | `curl https://undelabs.dev/api/v1/cases` with no credentials → **401**; pinned demos, `/v1/demos*`, `/v1/eval/summary` and `/v1/duty-rates` stay open (200). Predict, case routes and ruling search and fetch need a verified user, API key or admin token (401 `unauthenticated` without) |
 | `REQUIRE_BEARER` | off | **on** | Cloud Run passes the frontend's `Authorization: Bearer` to the container: `curl https://undelabs.dev/api/v1/demos` → **200** after the flag was enabled. Defence in depth behind IAM, not the primary boundary |
 | `USMCA_RULES_EXT` | off | **on** (27 Nov, #910) | USMCA rules check uses the GN 11(o) rows, de minimis and the parts route (D930, D932) |
 | `ATIGA_CHECK` | off | **on** (27 Nov, #910) | `POST /v1/atiga/check` and the `check_atiga_preference` tool are served; no accuracy figure (D927) |
 | `AKFTA_CHECK` | off | **off** | `POST /v1/akfta/check` and the `check_akfta_preference` tool are served (ASEAN-Korea preferential origin); no accuracy figure (D949, D950) |
 | `ACFTA_CHECK` | off | **off** | `POST /v1/acfta/check` and the `check_acfta_preference` tool are served (ASEAN-China preferential origin, HS 2017 table); no accuracy figure (D949, D950) |
-| `ADCVD_CHECK` | off | **off** (stays off until the D940 figure is reviewed) | `POST /v1/adcvd/check`, the `check_adcvd_exposure` tool and `adcvd_check` on a case are served; display only, never changes an origin answer or a duty figure (D939, D940) |
+| `ADCVD_CHECK` / `ADCVD_SCOPE_READER` | off / off | **on** / **on** | `POST /v1/adcvd/check` answers (400 on `{}`), the `check_adcvd_exposure` tool is listed and `adcvd_check` is on a case; with the scope reader the route is in the light class and its model calls are metered under the daily spend cap; display only, never changes an origin answer or a duty figure (D939, D940, D959) |
 | `BROKER_WORKFLOW` | off | **on** (27 Nov, #910) | review queue, case discussion, sign-offs and the eRulings filing package are served (D925) |
 | `ERP_IMPORT` | off | **on** (27 Nov, #910) | `POST /v1/products/erp-import` is served (D926) |
 | `USAGE_METERING` | off | **on** (27 Nov, #910) | per-workspace monthly usage is counted; no budget is set until a workspace admin sets one (D926) |

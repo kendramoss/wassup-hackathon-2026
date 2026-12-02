@@ -25,6 +25,8 @@ export function structuredFacts(p: Shape & { name: string }): string {
   const where = (id?: string) => {
     const pl = id ? plants.find((x) => x.id === id) : undefined;
     if (!pl) return "";
+    // An unnamed plant is its country: "in Vietnam", never an invented name (#1283).
+    if (!pl.name?.trim() && pl.country) return ` in ${pl.country}`;
     const label = [pl.name, pl.country].filter(Boolean).join(", ");
     return label ? ` at ${label}` : "";
   };

@@ -161,6 +161,12 @@ export const tools = [
     summary: "Check whether a good can use the ATIGA (ASEAN) trade deal’s lower tax. No model call.",
     useWhen: "The goods move between ASEAN countries.",
   },
+  {
+    name: "check_adcvd_exposure", group: "tariff", rate: "light", rest: "POST /v1/adcvd/check",
+    summary: "See whether parts may fall under a U.S. antidumping or countervailing duty order. Nothing is saved.",
+    useWhen: "A part comes from a country with such orders, like steel or aluminium parts from China.",
+    required: ["parts"],
+  },
 ] as const satisfies readonly Tool[];
 
 export type ToolName = (typeof tools)[number]["name"];

@@ -14,9 +14,9 @@ func TestPrivacyErrorNamesAnUnknownRequestField(t *testing.T) {
 		want    string
 	}{
 		"snake field":     {400, `invalid input: request body: json: unknown field "source_expires_at"`, `unknown field "source_expires_at"`},
-		"free text field": {400, `invalid input: request body: json: unknown field "Jane Doe"`, "the request could not be completed safely"},
+		"free text field": {400, `invalid input: request body: json: unknown field "Jane Doe"`, "invalid input: body:unknown_field"},
 		"not a 400":       {422, `json: unknown field "source_expires_at"`, "the request could not be completed safely"},
-		"other message":   {400, "invalid input: Tarquin Oddleigh", "the request could not be completed safely"},
+		"other message":   {400, "invalid input: Tarquin Oddleigh", "invalid input"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {

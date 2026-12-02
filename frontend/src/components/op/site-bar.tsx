@@ -10,6 +10,7 @@ import { usePathname } from "next/navigation";
 import { Suspense, ViewTransition, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { LogoMark } from "@/components/op/logo";
 import { SignIn } from "@/components/op/sign-in";
+import { tools } from "@/app/technical/developers/catalog";
 import { copy } from "@/lib/copy";
 import { api, type DemoList } from "@/lib/api/client";
 import { load, peek } from "@/lib/page-cache";
@@ -21,7 +22,7 @@ export const devSections = [
   { href: "/technical/developers/quickstart", title: "Quickstart", line: "", group: "Get started" },
   { href: "/technical/developers/mcp", title: "MCP server", line: "Connect your AI agent", group: "Connect" },
   { href: "/technical/developers/rest", title: "REST API", line: "Call it from code", group: "Connect" },
-  { href: "/technical/developers/tools", title: "Pick a tool", line: "Browse all 21 tools", group: "Reference" },
+  { href: "/technical/developers/tools", title: "Pick a tool", line: `Browse all ${tools.length} tools`, group: "Reference" },
 ] as const;
 
 const references = [

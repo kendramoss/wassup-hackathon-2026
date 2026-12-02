@@ -449,7 +449,7 @@ export const copy = {
     scaleHead: "A · how often it is right",
     squaresHead: "B · every ruling, as a square",
     claimAccuracy: "right. A simple rule is right 63.4% of the time.",
-    claimAuto: "right when it is sure (79.6% of cases). The rest go to a person.",
+    claimAuto: "right when it is sure (79.6% of cases, calibrated confidence 0.90 or more; the model's own 0.92). The rest go to a person.",
     // fig.3 row C (judge panel round 4): docs/NUMBERS.md, "Precedent check,
     // D170 + addendum (18 pairs), starting origin given", served as
     // planner_post_combined_known-a_* by GET /v1/eval/summary.

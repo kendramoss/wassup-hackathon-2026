@@ -4,6 +4,7 @@
 // #932 direction R1 "stacked"). /business/answers?ids=a,b,c lists the cases
 // the check made, in the order they were ticked (the United States first);
 // &failed=ca,mx names countries whose check did not finish.
+import { canPlan, hasPlanTemplate } from "@/lib/families";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -195,9 +196,9 @@ export function BusinessAnswers() {
                     </div>
                     <p>
                       {basis(c)}
-                      {us && c.product?.family ? " The changes open in the detailed view." : ""}
+                      {us && canPlan(c) ? " The changes open in the detailed view." : ""}
                     </p>
-                    {us && c.product?.family ? (
+                    {us && canPlan(c) ? (
                       <Link
                         href={`/cases/${encodeURIComponent(id)}/plan`}
                         className="biz-btn ink biz-band-go"
@@ -220,7 +221,8 @@ export function BusinessAnswers() {
                           <span className="biz-help">
                             {/* #1178: no product type, no plan: say so here, not on a dead-end page. */}
                             To see changes that lower the tax, check the product in the{" "}
-                            <Link href="/cases/new?via=business" className="biz-link">full form</Link> and pick its product type.
+                            <Link href="/cases/new?via=business" className="biz-link">full form</Link>{" "}
+                            {hasPlanTemplate(c) ? "and say which production step each part belongs to." : "and pick its product type."}
                           </span>
                         )}
                       </span>

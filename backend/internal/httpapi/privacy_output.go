@@ -128,16 +128,24 @@ func (a *api) flushPrivacyResponse(w http.ResponseWriter, r *http.Request, b *pr
 		var v map[string]any
 		_ = json.Unmarshal(b.body.Bytes(), &v)
 		code, _ := v["code"].(string)
-		if code == "" {
+		if code == "" && b.status == http.StatusNotFound {
+			code = "not_found"
+		} else if code == "" {
 			code = "privacy_blocked"
 		}
 		msg := "the request could not be completed safely"
+		var details any
 		if m, _ := v["message"].(string); m == confidential.TabularPartyMessage || isPrivacyBlockMessage(m) {
 			msg = m
 		} else if f := unknownRequestField.FindStringSubmatch(m); f != nil && b.status == http.StatusBadRequest {
 			msg = "unknown field " + strconv.Quote(f[1])
+		} else if fixed, d := fixedErrorText(b.status, code, m); fixed != "" {
+			msg = fixed
+			if d != nil {
+				details = d
+			}
 		}
-		writeError(w, b.status, code, msg, nil)
+		writeError(w, b.status, code, msg, details)
 		return
 	}
 	if b.status == http.StatusNoContent {

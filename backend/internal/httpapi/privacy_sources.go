@@ -228,6 +228,10 @@ func (a *api) extractSource(w http.ResponseWriter, r *http.Request) {
 	// the capabilities its own columns state (#1180), with no model call.
 	// Anything else (PDFs, photos, sheets that do not parse) is read by AI.
 	draft, fromSheet, why := sheetDraftWhy(sf, name, family, tm)
+	if !fromSheet && sheetMissesCountry(sf) {
+		a.fail(w, r, fmt.Errorf("%w: no country column", domain.ErrInvalid))
+		return
+	}
 	if !fromSheet {
 		a.d.Logger.InfoContext(r.Context(), "source extract: sheet read by AI", "request_id", requestRef(r.Context()), "why", why)
 	}
@@ -536,6 +540,7 @@ func sheetDraftWhy(sf *extract.SheetFacts, name, family string, tm *planner.Temp
 			why += fmt.Sprintf("+s%d:%s:%d", i+1, parseErrKind(err), len(rows))
 			continue
 		}
+		assemblyAsOperation(&p, tm)
 		statedGroups := false
 		for _, h := range rows[0] {
 			if strings.Contains(strings.ToLower(h), "group") {
@@ -564,6 +569,92 @@ func sheetDraftWhy(sf *extract.SheetFacts, name, family string, tm *planner.Temp
 	}
 	return extract.Draft{}, false, strings.TrimPrefix(why, "+")
 }
+
+// assemblyRow is a parts-list row that says where the product is put
+// together ("Final assembly", "Assembled in"), not a part (#1282). A
+// subassembly such as "Motor-fan assembly" is a part and does not match.
+var assemblyRow = regexp.MustCompile(`(?i)^\s*(final\s+assembly|assembly|assembled(\s+in)?|assembly\s+(plant|site|location|country))(\s*(and|&|/|,)\s*[a-z][a-z ]*)?\s*$`)
+
+// assemblyAsOperation turns the assembly rows of a sheet that states no
+// steps of its own into the product's final assembly at that country's
+// plant, as the AI reader did, so the assembly country is filled in.
+func assemblyAsOperation(p *domain.Product, tm *planner.Template) {
+	if len(p.Operations) > 0 || len(p.Components) < 2 {
+		return
+	}
+	group := ""
+	if tm != nil {
+		if _, ok := tm.Group("final_assembly"); ok {
+			group = "final_assembly"
+		}
+	}
+	var keep []domain.Component
+	var ops []domain.Operation
+	for _, c := range p.Components {
+		plant := c.Plant
+		if plant == "" {
+			for _, pl := range p.Plants {
+				if pl.Country != "" && strings.EqualFold(pl.Country, c.MadeIn) {
+					plant = pl.ID
+				}
+			}
+		}
+		if !assemblyRow.MatchString(c.Name) || plant == "" || (c.Group != "" && c.Group != "final_assembly") {
+			keep = append(keep, c)
+			continue
+		}
+		ops = append(ops, domain.Operation{Name: strings.TrimSpace(c.Name), Plant: plant, Group: group})
+	}
+	if len(ops) == 0 || len(keep) == 0 {
+		return
+	}
+	p.Components, p.Operations = keep, ops
+}
+
+// sheetMissesCountry reports a parts sheet whose header has no column that
+// could say where a part is made (#1262): nothing, model or not, can fill
+// the countries in, so the request is refused at once with a fixed reason.
+func sheetMissesCountry(sf *extract.SheetFacts) bool {
+	if sf == nil || len(sf.Tables) == 0 {
+		return false
+	}
+	for _, t := range sf.Tables {
+		if t.Source != extract.TableSheet {
+			return false
+		}
+		var rows [][]string
+		for _, rf := range t.Rows {
+			if rf.Kind == "" && len(rf.Cells) > 0 {
+				rows = append(rows, rf.Cells)
+			}
+		}
+		// Only a plain table: a full header row of a few columns, then rows
+		// of the same width. Titles, notes or merged cells go to the reader.
+		if len(rows) < 2 || len(rows[0]) < 2 || len(rows[0]) > 4 {
+			return false
+		}
+		for _, row := range rows {
+			if len(row) != len(rows[0]) {
+				return false
+			}
+		}
+		for _, h := range rows[0] {
+			if strings.TrimSpace(h) == "" || countryHeader.MatchString(h) {
+				return false
+			}
+		}
+		for _, row := range rows[1:] {
+			for _, v := range row {
+				if _, ok := domain.KnownCountry(strings.TrimSpace(v)); ok {
+					return false
+				}
+			}
+		}
+	}
+	return true
+}
+
+var countryHeader = regexp.MustCompile(`(?i)countr|origin|made|from|where|source|supplier|locat|plant|site|factory|descri|detail|note|text|comment|\[`)
 
 // maskToken is one privacy token, such as [PERSON_l7s7iflf3pwk].
 var maskToken = regexp.MustCompile(`\[[A-Z]+(?:_[A-Z]+)*_[a-z0-9]+\]`)

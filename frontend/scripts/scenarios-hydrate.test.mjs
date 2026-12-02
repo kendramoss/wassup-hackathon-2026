@@ -42,7 +42,7 @@ const saved = () => [
 ];
 const caseOf = (scenarios) => ({
   id: "c1", display_name: "Heat gun", date: "2026-01-01", facts: "Heat gun made in China.", pinned: false,
-  product: product(), prediction: { origin_country: "CN", confidence: 0.8 }, scenarios,
+  family: "motorised_tools_small_appliances", product: product(), prediction: { origin_country: "CN", confidence: 0.8 }, scenarios,
 });
 const freeze = (o) => (Object.values(o).forEach((v) => v && typeof v === "object" && freeze(v)), Object.freeze(o));
 const find = (el, pred) => {

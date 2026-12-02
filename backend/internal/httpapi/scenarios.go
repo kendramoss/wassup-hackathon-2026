@@ -133,7 +133,7 @@ func (a *api) scenarios(w http.ResponseWriter, r *http.Request) {
 	if a.demoReadOnly(r, sc) {
 		sc.Scenarios, sc.UpdatedAt = out, now
 		record(r.Context(), &sc, ev)
-		a.respond(w, http.StatusOK, a.caseFields(r, sc))
+		a.respond(w, http.StatusOK, a.unsavedScenarioFields(r, sc))
 		return
 	}
 	saved, err := a.d.Cases.Update(r.Context(), sc.ID, func(latest *store.Case) error {
@@ -157,6 +157,15 @@ func (a *api) scenarios(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.respond(w, http.StatusOK, a.caseFields(r, saved))
+}
+
+// unsavedScenarioFields answers a run on an example, which is not saved
+// (#1291). The case view can be read back from the store, which still holds
+// the example's own scenarios, so this run's scenarios are put back.
+func (a *api) unsavedScenarioFields(r *http.Request, sc store.Case) map[string]any {
+	f := a.caseFields(r, sc)
+	f["scenarios"] = a.scenarioFields(sc, a.calibratedScenarios(a.currentScenarios(sc, r.Context())))
+	return f
 }
 
 // scenarioFacts is a scenario's facts text: given directly, or rendered from

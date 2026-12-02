@@ -12,7 +12,7 @@ import { caseReadOnly } from "@/lib/roles";
 import { caseTitle, useCase } from "@/lib/use-case";
 import { ActionSlotProvider } from "./action-bar";
 import { GroupingProvider } from "./grouping";
-import { planTemplateVersion } from "@/lib/families";
+import { canPlan, planTemplateVersion } from "@/lib/families";
 import { AskDrawer } from "./ask-drawer";
 import { BrokerReviewStatus } from "./broker-reviews";
 import { RulingAlertsBanner } from "./ruling-alerts";
@@ -59,7 +59,7 @@ export function CaseShell({ tab, children }: { tab: CaseTab; children: (ctx: Cas
   );
   return (
     <ActionSlotProvider>
-      <CaseTabs caseId={gone ? undefined : id} current={tab} reached={Math.max(reached, step)} title={title} onAsk={data?.prediction?.origin_country && hasFollowUps(data) ? () => setAsking(true) : undefined} followUps={data ? hasFollowUps(data) : true} />
+      <CaseTabs caseId={gone ? undefined : id} current={tab} reached={Math.max(reached, step)} title={title} onAsk={data?.prediction?.origin_country && hasFollowUps(data) ? () => setAsking(true) : undefined} followUps={data ? hasFollowUps(data) : true} noPlan={data ? !canPlan(data) : false} />
       {gone ? (
         // A deleted case or a mistyped link: say so and offer the way back (#88).
         <Main className="flex flex-col gap-3">

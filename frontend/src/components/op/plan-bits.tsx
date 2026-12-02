@@ -1,5 +1,6 @@
 "use client";
 
+import { plantName } from "@/lib/plant-label";
 import { useId } from "react";
 import { DutyBreakdown, DutySources } from "./duty-breakdown";
 import { EstimateCosts } from "./money-prefill";
@@ -276,7 +277,7 @@ export function PlantDiagram({ product, plan, below }: { product: Product; plan:
           <div key={pl.id} className="min-w-[180px] flex-1">
             <h3 className="mb-2 flex items-center gap-1.5 text-[13px] font-medium">
               <Country name={pl.country} />
-              <span className="font-normal text-dim">· {pl.name || pl.id}</span>
+              {plantName(pl) ? <span className="font-normal text-dim">· {plantName(pl)}</span> : null}
             </h3>
             <ul className="flex flex-col gap-1.5">
               {incoming.map((g) => (
