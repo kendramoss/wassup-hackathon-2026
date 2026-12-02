@@ -5399,10 +5399,12 @@ export interface operations {
                         /** @description The template the draft was grouped by, when there is one */
                         family?: string;
                         /**
-                         * @description given: the user's choice; file: the sheet's family column; default: a non-binding hint the rows were grouped by
+                         * @description given: the user's choice; file: the sheet's family column; default: a non-binding hint the rows were grouped by; ai: none of these, so the family check guessed it from the name and document (#1159). A guess, never the file's own
                          * @enum {string}
                          */
-                        family_source?: "given" | "file" | "default";
+                        family_source?: "given" | "file" | "default" | "ai";
+                        /** @description The family check's reason, when family_source is ai */
+                        family_reason?: string;
                         /**
                          * @description Absent when the user's own name was kept
                          * @enum {string}

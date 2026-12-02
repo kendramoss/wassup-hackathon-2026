@@ -14,7 +14,9 @@ import (
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential/workflow"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/domain"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/extract"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/familycheck"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/jurisdiction"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/logsafe"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/media"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/planner"
 )
@@ -189,6 +191,16 @@ func (a *api) extractSource(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	familyReason := ""
+	if family == "" {
+		// No family chosen, in the file or as a hint (#1159): guess one from
+		// the name and the document, so the parts get groups and the plan has
+		// something to move. It is marked "ai", never presented as the file's.
+		family, familyReason = a.guessSourceFamily(r, name, facts)
+		if family != "" {
+			familySource = "ai"
+		}
+	}
 	var tm *planner.Template
 	if family != "" {
 		t, known := a.d.Templates[family]
@@ -212,7 +224,10 @@ func (a *api) extractSource(w http.ResponseWriter, r *http.Request) {
 	}
 	draft.NameSource = nameSource
 	if tm != nil {
-		draft.Family, draft.FamilySource = family, familySource
+		draft.Family, draft.FamilySource, draft.FamilyReason = family, familySource, familyReason
+		if familySource == "ai" {
+			draft.Warnings = append(draft.Warnings, fmt.Sprintf("UndeLabs guessed the product family: %s. Each part's group comes from this guess. Check them, and pick another family if it is wrong.", tm.Name))
+		}
 	}
 	sf.Apply(&draft)
 	draft.SourceFacts, draft.SourceFactsCut = sf.FactsBlock(facts)
@@ -404,4 +419,47 @@ func asProduct(v any) *domain.Product {
 		return nil
 	}
 	return &p
+}
+
+// sourceFamilyText is how much of a document the family guess reads.
+const sourceFamilyText = 1800
+
+// guessSourceFamily asks the family check which template a source belongs
+// to, from its product name and the start of its text (#1159). Only a sure
+// match (>= 0.6, as for a sheet import) is returned; no checker, no text, a
+// failed check or "none" leave the family empty.
+func (a *api) guessSourceFamily(r *http.Request, name, facts string) (family, reason string) {
+	if a.d.Family == nil {
+		return "", ""
+	}
+	doc := strings.TrimSpace(facts)
+	if rs := []rune(doc); len(rs) > sourceFamilyText {
+		doc = string(rs[:sourceFamilyText])
+	}
+	if doc == "" && name == "" {
+		return "", ""
+	}
+	text := "Document: " + doc
+	if name != "" {
+		text = "Product name: " + name + "\n" + text
+	}
+	if a.d.Privacy != nil {
+		clean, err := a.privacyPrepared(r.Context(), text)
+		if err != nil {
+			return "", ""
+		}
+		text = clean.(string)
+	}
+	res, err := a.d.Family.Check(r.Context(), text)
+	if err != nil {
+		a.d.Logger.WarnContext(r.Context(), "source extract: family check failed; parts left without groups", "request_id", requestRef(r.Context()), "err", logsafe.Err(err))
+		return "", ""
+	}
+	if res.Family == familycheck.None || res.Confidence < 0.6 {
+		return "", ""
+	}
+	if _, known := a.d.Templates[res.Family]; !known {
+		return "", ""
+	}
+	return res.Family, res.Reason
 }

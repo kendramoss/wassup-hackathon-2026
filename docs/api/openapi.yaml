@@ -162,7 +162,8 @@ paths:
                   simulated: { type: boolean }
                   trace: { type: object }
                   family: { type: string, description: "The template the draft was grouped by, when there is one" }
-                  family_source: { type: string, enum: [given, file, default], description: "given: the user's choice; file: the sheet's family column; default: a non-binding hint the rows were grouped by" }
+                  family_source: { type: string, enum: [given, file, default, ai], description: "given: the user's choice; file: the sheet's family column; default: a non-binding hint the rows were grouped by; ai: none of these, so the family check guessed it from the name and document (#1159). A guess, never the file's own" }
+                  family_reason: { type: string, description: "The family check's reason, when family_source is ai" }
                   name_source: { type: string, enum: [file, ai], description: "Absent when the user's own name was kept" }
                   source_facts_cut: { type: array, items: { type: string }, description: "What did not fit in source_facts; absent when complete" }
                   source_facts: { type: string, description: "The document's own facts (quantity, unit, unit cost, tariff code and edition as written, what is empty or unclear, and a PDF or photo's local reading). A prediction carries them only when the server finds the product unchanged from this draft; a client cannot supply them." }

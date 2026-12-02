@@ -89,7 +89,8 @@ type Draft struct {
 	// Set by a source draft: where the name and family came from, the money
 	// and tariff code the file states, and the part facts it states.
 	Family           string             `json:"family,omitempty"`
-	FamilySource     string             `json:"family_source,omitempty"` // given | file
+	FamilySource     string             `json:"family_source,omitempty"` // given | file | default | ai
+	FamilyReason     string             `json:"family_reason,omitempty"` // why the family check chose it (ai only)
 	NameSource       string             `json:"name_source,omitempty"`   // file | ai (absent: the user's own)
 	Economics        *planner.Economics `json:"economics,omitempty"`
 	EconomicsSources map[string]string  `json:"economics_sources,omitempty"`
