@@ -201,6 +201,10 @@ func (a *api) extractSource(w http.ResponseWriter, r *http.Request) {
 	}
 	_, structuredSheet, _ := sheetDraftWhy(sf, structuredName, family, nil)
 	_, structuredOCR := ocrDraft(sf, structuredName, family, nil)
+	if !structuredSheet && !structuredOCR && sheetMissesCountry(sf) {
+		a.fail(w, r, fmt.Errorf("%w: no country column", domain.ErrInvalid))
+		return
+	}
 	if family == "" && !structuredSheet && !structuredOCR {
 		// No family chosen, in the file or as a hint (#1159): guess one from
 		// the name and the document, so the parts get groups and the plan has

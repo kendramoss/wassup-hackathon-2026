@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/apikey"
@@ -86,6 +88,7 @@ func TestAssemblyRowMatchesOnlyTheAssembly(t *testing.T) {
 // once with a fixed reason, never sent to a model.
 func TestSheetWithNoCountryColumnIsRefusedAtOnce(t *testing.T) {
 	keys := apikey.New(apikey.NewMemory())
+	family := &fakeFamily{}
 	raw := llm.FakeText(preserveAnswer)
 	hs := newHarnessWith(t, RegimeGeneral, func(d *Deps) {
 		d.APIKeys = keys
@@ -93,15 +96,15 @@ func TestSheetWithNoCountryColumnIsRefusedAtOnce(t *testing.T) {
 		guarded := d.Privacy.GuardModel(raw, "issue-1262")
 		d.MediaExtractor = extract.New(guarded, "test")
 		d.Extractor = extract.New(guarded, "test")
-		d.Family = &fakeFamily{}
+		d.Family = family
 	})
 	key := issueSourceKey(t, keys, "owner")
 	code, out := extractStatus(t, hs, key, []upload{{"parts.csv", "text/csv", []byte("name,qty\nMotor,1\nFan,2\n")}})
 	if code != 400 || out["message"] != "invalid input: country:missing" {
 		t.Fatalf("got %d %v", code, out)
 	}
-	if len(raw.Calls()) != 0 {
-		t.Fatalf("%d model calls", len(raw.Calls()))
+	if len(raw.Calls()) != 0 || family.got != "" {
+		t.Fatalf("%d model calls, family check %q", len(raw.Calls()), family.got)
 	}
 }
 
@@ -114,4 +117,34 @@ func extractStatus(t *testing.T, hs harness, key string, files []upload) (int, m
 		t.Fatalf("upload %d %v", code, up)
 	}
 	return hs.doAs(t, "POST", "/v1/sources/"+up["source_id"].(string)+"/extract", `{}`, map[string]string{"X-API-Key": key})
+}
+
+// #1262: a 100-row name,country file is read by code, all 100 parts, with
+// no model call, so the page can say how many parts the file has.
+func TestHundredRowSheetIsReadByCode(t *testing.T) {
+	keys := apikey.New(apikey.NewMemory())
+	family := &fakeFamily{}
+	raw := llm.FakeText(preserveAnswer)
+	hs := newHarnessWith(t, RegimeGeneral, func(d *Deps) {
+		d.APIKeys = keys
+		enableWorkflowPrivacy(t, d)
+		guarded := d.Privacy.GuardModel(raw, "issue-1262")
+		d.MediaExtractor = extract.New(guarded, "test")
+		d.Extractor = extract.New(guarded, "test")
+		d.Family = family
+	})
+	key := issueSourceKey(t, keys, "owner")
+	var b strings.Builder
+	b.WriteString("name,country\n")
+	for i := 1; i <= 100; i++ {
+		fmt.Fprintf(&b, "Part %d,China\n", i)
+	}
+	got := draftOf(t, hs, key, []upload{{"big.csv", "text/csv", []byte(b.String())}}, nil)
+	if n := len(raw.Calls()); n != 0 || family.got != "" {
+		t.Fatalf("model calls %d, family %q", n, family.got)
+	}
+	p, _ := got["product"].(map[string]any)
+	if parts, _ := p["components"].([]any); got["source"] != "sheet" || len(parts) != 100 {
+		t.Fatalf("source %v, %d parts", got["source"], len(parts))
+	}
 }

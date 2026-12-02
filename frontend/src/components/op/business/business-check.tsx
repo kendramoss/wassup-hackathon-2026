@@ -21,6 +21,7 @@ import { api, ApiError, unavailableMessage, streamPredict, type Component, type 
 import { predictBody } from "@/lib/product-facts-reconcile";
 import { nameFromFile } from "@/lib/product-name";
 import { families, familyName } from "@/lib/families";
+import { partGroup, partSteps } from "@/lib/part-groups";
 import { isSigninRequired, canCreate } from "@/lib/roles";
 import { useWorkspaceRole } from "@/lib/use-role";
 import type { MarketCode } from "@/lib/market";
@@ -92,7 +93,9 @@ const STAGES: { name: PredictStage["name"]; text: string }[] = [
   { name: "clarify", text: "Checking what Customs may ask about" },
 ];
 
-type Part = { name: string; country: string; hs?: string };
+// group: the production step picked by hand; "" is "not sure", absent
+// is the step the part's name points to (#1243).
+type Part = { name: string; country: string; hs?: string; group?: string };
 // A tariff (HS) code as the server takes it: a 4-digit heading up to a
 // 10-digit code, with or without dots (#1183).
 const HS_RE = /^[0-9]{4}(?:[. ]?[0-9]{2}){0,3}$/;
@@ -285,6 +288,9 @@ function CheckForm({ draft, initialStep, focusCodes = false }: { draft: Draft | 
   const [family, setFamily] = useState(draft?.family ?? "");
   const needsCodes = markets.some((m) => m !== "us");
   const fromFile = bom !== null && sameTable(bom, { parts, assembly });
+  const planFamily = bom?.family || family;
+  const steps = partSteps(planFamily);
+  const stepOf = (p: Part) => (p.group !== undefined && steps.some((g) => g.id === p.group) ? p.group : p.group === "" ? "" : partGroup(p.name, planFamily));
   const [busy, setBusy] = useState(false);
   // A parts list file is being read: the form is locked until it is in (4 Dec).
   const [reading, setReading] = useState(false);
@@ -515,11 +521,17 @@ function CheckForm({ draft, initialStep, focusCodes = false }: { draft: Draft | 
     // file's family and tariff code (as the full form keeps them after edits).
     const components: Component[] = parts
       .filter((p) => p.name.trim())
-      .map((p) => ({ name: p.name.trim(), made_in: matchCountry(p.country)!, ...(needsCodes && p.hs?.trim() ? { hts: hsClean(p.hs) } : {}) }));
+      .map((p) => {
+        const group = stepOf(p);
+        return { name: p.name.trim(), made_in: matchCountry(p.country)!, ...(group ? { group } : {}), ...(needsCodes && p.hs?.trim() ? { hts: hsClean(p.hs) } : {}) };
+      });
     // Codes typed here go on the file's own parts too, matched by name.
     const typedHs = new Map(needsCodes ? parts.filter((p) => p.hs?.trim()).map((p) => [p.name.trim().toLowerCase(), hsClean(p.hs)]) : []);
     const product = fromFile
-      ? { ...bom.product, name: name.trim(), ...(!bom.family && family ? { family } : {}), components: bom.product.components.map((c) => (typedHs.has(c.name.trim().toLowerCase()) ? { ...c, hts: typedHs.get(c.name.trim().toLowerCase()) } : c)) }
+      ? { ...bom.product, name: name.trim(), ...(!bom.family && family ? { family } : {}), components: bom.product.components.map((c) => {
+          const group = c.group || partGroup(c.name, planFamily);
+          return { ...c, ...(group ? { group } : {}), ...(typedHs.has(c.name.trim().toLowerCase()) ? { hts: typedHs.get(c.name.trim().toLowerCase()) } : {}) };
+        }) }
       : {
           name: name.trim(),
           family: bom?.family || family || undefined,
@@ -880,6 +892,12 @@ function CheckForm({ draft, initialStep, focusCodes = false }: { draft: Draft | 
                             <td>
                               <input id={nf} type="text" aria-label={`Part ${i + 1} name`} value={p.name} maxLength={PART_MAX} aria-invalid={err(nf) ? true : undefined} aria-describedby={described(nf)} onChange={(e) => setPart(i, "name", e.target.value)} onPaste={(e) => pasteRows(i, "name", e)} onKeyDown={onTableKey} placeholder={i === 0 ? (needsCodes ? "Motor" : "For example: Motor") : ""} autoComplete="off" />
                               {fieldError(nf)}
+                              {steps.length > 0 && !fromFile && p.name.trim() && (
+                                <select className="biz-step" aria-label={`Production step of part ${i + 1}`} value={stepOf(p)} onChange={(e) => setPart(i, "group", e.target.value)}>
+                                  <option value="">Step: not sure</option>
+                                  {steps.map((g) => <option key={g.id} value={g.id}>Step: {g.name}</option>)}
+                                </select>
+                              )}
                             </td>
                             <td>
                               <input id={cf} type="text" aria-label={`Country that makes part ${i + 1}`} list={`${id}-countries`} value={p.country} maxLength={PART_MAX} aria-invalid={err(cf) ? true : undefined} aria-describedby={described(cf)} onChange={(e) => setPart(i, "country", e.target.value)} onPaste={(e) => pasteRows(i, "country", e)} onKeyDown={onTableKey} placeholder={i === 0 ? (needsCodes ? "China" : "For example: China") : ""} autoComplete="off" />

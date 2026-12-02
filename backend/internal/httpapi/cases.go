@@ -1034,7 +1034,11 @@ func (a *api) caseFieldsBase(r *http.Request, c store.Case) map[string]any {
 	}
 	// Parts that may be subject to an AD or CVD order (D939), only with the
 	// check on and a part code given. Information only.
-	if ac := a.adcvdCaseCheck(c, r.Context()); ac != nil {
+	actx := r.Context()
+	if p := a.principalOf(r); !p.HasKey && !p.Admin && r.Header.Get("X-API-Key") == "" && !confidential.ModelAudience(actx) {
+		actx = context.WithValue(actx, adcvdPageReadKey{}, true)
+	}
+	if ac := a.adcvdCaseCheck(c, actx); ac != nil {
 		f["adcvd_check"] = ac
 	}
 	// Facts supplied to the EU or UK check (D801), only when there are some.

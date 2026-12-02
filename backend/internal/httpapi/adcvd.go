@@ -37,6 +37,9 @@ const (
 var (
 	// adcvdCaseWait is how long a case read waits for a check in progress.
 	adcvdCaseWait = 2500 * time.Millisecond
+	// adcvdPageWait is that wait for a signed-in page read: the pages do not
+	// show the check, so the read does not hold the answer for it (#1259).
+	adcvdPageWait = 25 * time.Millisecond
 	// adcvdCaseWithin is the time budget of one background check.
 	adcvdCaseWithin = 120 * time.Second
 	// adcvdCaseRetry is how long an answer with unread parts is served before
@@ -203,7 +206,11 @@ func (a *api) adcvdPrivacyScopeFirst(ctx context.Context, in adcvd.Input) *adcvd
 		return &res
 	}
 	key := caseScopeKey(in)
-	waitCtx, cancel := context.WithTimeout(ctx, adcvdCaseWait)
+	wait := adcvdCaseWait
+	if pageRead, _ := ctx.Value(adcvdPageReadKey{}).(bool); pageRead {
+		wait = adcvdPageWait
+	}
+	waitCtx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	body, _, err := a.flights.do(waitCtx, "adcvd:"+key, key, false, func(runCtx context.Context) (map[string]any, error) {
 		// Without a detached lease of its own the run would be the request's
@@ -224,6 +231,8 @@ func (a *api) adcvdPrivacyScopeFirst(ctx context.Context, in adcvd.Input) *adcvd
 	res.Parts = append([]adcvd.PartResult(nil), res.Parts...)
 	return &res
 }
+
+type adcvdPageReadKey struct{}
 
 // adcvdPrivacyFill is the run of a privacy flight. ctx carries the flight's
 // own operation; the request's privacy state is dropped from it.
