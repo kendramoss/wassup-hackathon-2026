@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/domain"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/planner"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/store"
 )
 
@@ -168,5 +170,20 @@ func TestCaseListBuildsATypicalListInOneWave(t *testing.T) {
 	}
 	if slow.max < n {
 		t.Fatalf("at most %d row reads ran at once, want all %d", slow.max, n)
+	}
+}
+
+// #1157: each list row compiled the whole case, plan included, for one line.
+// 22 rows took 13 s live.
+func TestListRowViewCompilesOnlyWhatTheRowShows(t *testing.T) {
+	c := store.Case{ID: "case_row000000001", DisplayName: "Gas grill", Facts: "Long facts naming Tarquin Oddleigh.",
+		Product: &domain.Product{Name: "Gas grill", Description: "Made by Quillfeather Holdings"},
+		Plan:    &planner.Result{}, Chat: []store.ChatTurn{{}}}
+	got := listRowCase(c)
+	if got.Plan != nil || got.Chat != nil || got.Facts != "" || got.Product.Description != "" {
+		t.Fatalf("list row compiles more than it shows: %+v", got)
+	}
+	if got.Product.Name != "Gas grill" || got.DisplayName != "Gas grill" || got.ID != c.ID {
+		t.Fatalf("list row lost what it shows: %+v", got)
 	}
 }

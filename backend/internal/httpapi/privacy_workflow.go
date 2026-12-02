@@ -225,7 +225,11 @@ func (a *api) beginPrivacy(r *http.Request, body any) (*http.Request, func(), an
 	}
 	input := map[string]any{"body": body}
 	if raw != nil {
-		v, err := workflow.JSONValue(*raw)
+		compiled := *raw
+		if isListRow(r.Context()) {
+			compiled = listRowCase(*raw)
+		}
+		v, err := workflow.JSONValue(compiled)
 		if err != nil {
 			return r, nil, nil, err
 		}
@@ -473,4 +477,27 @@ func (a *api) privacyPrepared(ctx context.Context, v any) (any, error) {
 		return nil, err
 	}
 	return workflow.PrepareValue(ctx, a.d.Privacy, a.privacyGroups(), j)
+}
+
+type listRowKey struct{}
+
+func withListRow(ctx context.Context) context.Context {
+	return context.WithValue(ctx, listRowKey{}, true)
+}
+
+func isListRow(ctx context.Context) bool { v, _ := ctx.Value(listRowKey{}).(bool); return v }
+
+// listRowCase is the part of a case a list row shows. A list row's view
+// compiles only this, not the whole case and its plan (#1157).
+func listRowCase(c store.Case) store.Case {
+	out := store.Case{ID: c.ID, Date: c.Date, Owner: c.Owner, Workspace: c.Workspace, Pinned: c.Pinned, DataRegion: c.DataRegion,
+		DisplayName: c.DisplayName, PrivacySourceVersion: c.PrivacySourceVersion, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt}
+	if c.Product != nil {
+		out.Product = &domain.Product{Name: c.Product.Name}
+	} else {
+		out.Facts = firstWords(c.Facts, 8)
+	}
+	out.Prediction.Origin = c.Prediction.Origin
+	out.Triage.Route = c.Triage.Route
+	return out
 }
