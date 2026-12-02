@@ -219,6 +219,7 @@ func newHarnessWith(t *testing.T, regime string, adjust func(*Deps)) harness {
 	// Plan-flight sharing needs a scope function; the harness keys by the caller's
 	// own key (production scoping is rt.FlightKey, tested in package enforce).
 	d.FlightKey = func(_ context.Context, key string) (string, bool) { return key, true }
+	d.AnswerChecksOff = true // fake answers cite a Vietnam ruling and a motor for any input
 	if adjust != nil {
 		adjust(&d)
 	}

@@ -134,9 +134,12 @@ type Deps struct {
 	// leaves POST /v1/products/extract-media unregistered.
 	MediaExtractor MediaExtractor
 	Precedents     PrecedentStore
-	Rulings        RulingSource
-	Cases          store.Cases
-	Templates      map[string]planner.Template
+	// AnswerChecksOff turns off the answer post-checks (checkAnswer); tests
+	// whose fake answers are not grounded in their input set it.
+	AnswerChecksOff bool
+	Rulings         RulingSource
+	Cases           store.Cases
+	Templates       map[string]planner.Template
 	// Jurisdictions are the markets with an origin authority (D680); nil
 	// is the United States only.
 	Jurisdictions *jurisdiction.Registry
