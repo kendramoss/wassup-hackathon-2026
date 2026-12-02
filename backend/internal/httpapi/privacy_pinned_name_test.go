@@ -4,7 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/apikey"
+	"net/http"
+	"net/http/httptest"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -59,5 +63,33 @@ func TestTitleFromUploadedFileFacts(t *testing.T) {
 		if got := titleWords(in, 8); got != want {
 			t.Errorf("%q: got %q, want %q", in, got, want)
 		}
+	}
+}
+
+// A signed-out browser reading a pinned example compiles no projection: it
+// is public, and compiling it took 3-9 s per example on undelabs.dev.
+func TestSignedOutPinnedReadSkipsTheProjection(t *testing.T) {
+	keys := apikey.New(apikey.NewMemory())
+	hs, _, mem := teamsHarness(t, func(d *Deps) {
+		d.StrictAuth, d.CaseOwnership = true, true
+		d.APIKeys = keys
+		enableWorkflowPrivacy(t, d)
+	})
+	c := store.Case{ID: "case_fastpin", Date: "2026-01-01", Pinned: true, Facts: "Contact: Tarquin Oddleigh. Cotton from Vietnam woven in Thailand.", CreatedAt: time.Now(), UpdatedAt: time.Now()}
+	if err := mem.Put(context.Background(), c); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/v1/cases/case_fastpin", nil)
+	rec := httptest.NewRecorder()
+	hs.h.ServeHTTP(rec, req)
+	if rec.Code != 200 || rec.Header().Get("X-Unde-Privacy-View") != "human" || !strings.Contains(rec.Body.String(), "Oddleigh") {
+		t.Fatalf("%d %q %.200s", rec.Code, rec.Header().Get("X-Unde-Privacy-View"), rec.Body)
+	}
+	req = httptest.NewRequest(http.MethodGet, "/v1/cases/case_fastpin", nil)
+	req.Header.Set("X-API-Key", issueSourceKey(t, keys, "reader"))
+	rec = httptest.NewRecorder()
+	hs.h.ServeHTTP(rec, req)
+	if strings.Contains(rec.Body.String(), "Oddleigh") {
+		t.Fatalf("an API key read the example as written: %d", rec.Code)
 	}
 }
