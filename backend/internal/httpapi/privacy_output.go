@@ -132,12 +132,15 @@ func (a *api) flushPrivacyResponse(w http.ResponseWriter, r *http.Request, b *pr
 			code = "privacy_blocked"
 		}
 		msg := "the request could not be completed safely"
+		var details any
 		if m, _ := v["message"].(string); m == confidential.TabularPartyMessage || isPrivacyBlockMessage(m) {
 			msg = m
 		} else if f := unknownRequestField.FindStringSubmatch(m); f != nil && b.status == http.StatusBadRequest {
 			msg = "unknown field " + strconv.Quote(f[1])
+		} else if fixed, d := fixedErrorMessage(b.status, code, m); fixed != "" {
+			msg, details = fixed, d
 		}
-		writeError(w, b.status, code, msg, nil)
+		writeError(w, b.status, code, msg, details)
 		return
 	}
 	if b.status == http.StatusNoContent {
@@ -344,4 +347,29 @@ func (a *api) flushPrivacyStream(w http.ResponseWriter, r *http.Request, b *priv
 	b.header.Set("X-Unde-Privacy-View", "model")
 	copyPrivacyResponse(w, b)
 	return nil
+}
+
+// fixedErrorMessage says what went wrong without the handler's own message,
+// which can quote what the user sent (#1286). It is built only from the
+// status, the error code and the fixed field codes of invalidReason, so no
+// request text reaches the response. "" keeps the generic message.
+func fixedErrorMessage(status int, code, msg string) (string, any) {
+	switch {
+	case status == http.StatusBadRequest && code == "invalid_input":
+		r := invalidReason(msg)
+		fields := strings.Split(r, "+")
+		for _, f := range fields {
+			if f == "other" {
+				return "", nil
+			}
+		}
+		return "invalid input: " + strings.Join(fields, "; "), map[string]any{"fields": fields}
+	case status == http.StatusUnauthorized && (code == "unauthenticated" || code == "unauthorized"):
+		return "sign in, or send a valid API key as Authorization: Bearer op_...; a wrong, revoked or turned-off key gets this answer", nil
+	case status == http.StatusForbidden && code == "forbidden":
+		return "your role or API key does not allow this request", nil
+	case status == http.StatusNotFound && strings.HasSuffix(code, "not_found"):
+		return "not found: no such route, or no such record that you can open", nil
+	}
+	return "", nil
 }
