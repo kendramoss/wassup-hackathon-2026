@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { useId, useRef, useState } from "react";
-import { api, type BatchResponse } from "@/lib/api/client";
+import { ApiError, api, type BatchResponse } from "@/lib/api/client";
 import { originConf, originConfCaption, seconds } from "@/lib/format";
-import { csvNumber, csvText, preview, type Preview } from "@/lib/triage-csv";
+import { csvNumber, csvText, preview, previewProblem, type Preview } from "@/lib/triage-csv";
 import { Elapsed, ErrorBox, Main } from "../chrome";
 import { Button, Chip, Country, ScrollX, StatusChip, cx } from "../ui";
 import { VIEWER_REASON, canCreate } from "@/lib/roles";
@@ -38,13 +38,30 @@ export function TriagePage() {
   const [since, setSince] = useState<number | null>(null);
   const [result, setResult] = useState<BatchResponse | null>(null);
   const [error, setError] = useState<unknown>(null);
+  // A file that cannot be checked, in plain words (#1206).
+  const [fileProblem, setFileProblem] = useState<string | null>(null);
   const abort = useRef<AbortController | null>(null);
 
   const pick = async (f: File) => {
     setError(null);
     setResult(null);
+    const csv = /\.csv$/i.test(f.name) || f.type === "text/csv";
+    if (!csv && !/\.xlsx$/i.test(f.name)) {
+      setFile(null);
+      setRows(null);
+      setFileProblem(`${f.name} is not a CSV or Excel file. Save your product list as .csv or .xlsx and choose it again.`);
+      return;
+    }
+    if (f.size === 0) {
+      setFile(null);
+      setRows(null);
+      setFileProblem(`${f.name} is empty. Add one row per product below a header row.`);
+      return;
+    }
     setFile(f);
-    setRows(/\.csv$/i.test(f.name) || f.type === "text/csv" ? preview(await f.text()) : null);
+    const text = csv ? await f.text() : "";
+    setFileProblem(csv ? previewProblem(text) : null);
+    setRows(csv ? preview(text) : null);
   };
 
   const loadSample = async () => {
@@ -69,13 +86,21 @@ export function TriagePage() {
         : await api.batch(file, abort.current.signal);
       setResult(result);
     } catch (e) {
-      if (!(e instanceof DOMException && e.name === "AbortError")) setError(e);
+      if (e instanceof DOMException && e.name === "AbortError") return;
+      // The server could not read the file: say what to check, not the
+      // privacy layer's wording (#1206).
+      if (e instanceof ApiError && (e.code === "invalid_input" || e.status === 400)) {
+        setFileProblem("We could not read the products in this file. Check that it is a CSV or Excel file with a description column (see the column format below), or download the template.");
+        return;
+      }
+      setError(e);
     } finally {
       setSince(null);
     }
   };
 
   const reset = () => {
+    setFileProblem(null);
     setFile(null);
     setRows(null);
     setResult(null);
@@ -137,6 +162,11 @@ export function TriagePage() {
                   : "About 1 to 2 minutes and $0.07 for five products · each becomes a check"}
               </span>
             </div>
+          )}
+          {fileProblem && (
+            <p role="alert" className="mt-5 border border-fail/40 bg-fail-wash px-4 py-3 text-[14px] text-fail">
+              {fileProblem}
+            </p>
           )}
           {error ? (
             <div className="mt-5">

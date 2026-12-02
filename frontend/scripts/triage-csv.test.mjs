@@ -55,3 +55,12 @@ test("preview keeps a market column so a CSV sends it like a file does", () => {
   const rows = preview("name,facts,market\nWidget,Made in Thailand,CA");
   assert.deepEqual(rows, [{ name: "Widget", facts: "Made in Thailand", date: "", market: "ca" }]);
 });
+
+// #1206: a CSV with no products says why, in plain words.
+test("previewProblem names what is missing", async () => {
+  const { previewProblem } = await import("../src/lib/triage-csv.ts");
+  assert.match(previewProblem(""), /empty/);
+  assert.match(previewProblem("product,stuff\nKettle,motor\n"), /No description column.*This file has: product, stuff/);
+  assert.match(previewProblem("name,description\n"), /No products below the header row/);
+  assert.equal(previewProblem("name,description\nKettle,steel body\n"), null);
+});

@@ -35,6 +35,21 @@ export function parseCsv(text: string): string[][] {
   return rows;
 }
 
+// Why a CSV gives no products, in plain words, or null when it gives some
+// (#1206): an empty file, no description column (naming the columns it
+// has), or nothing below the header row.
+export function previewProblem(text: string): string | null {
+  const [head, ...body] = parseCsv(text);
+  if (!head) return "This file is empty. Add one row per product below a header row.";
+  const h = head.map((c) => c.trim().toLowerCase());
+  if (!h.some((c) => ["facts", "description", "product description"].includes(c))) {
+    const has = head.map((c) => c.trim()).filter(Boolean).slice(0, 6).join(", ");
+    return `No description column. The first row needs a column named "description" (what the product is and what it is made of)${has ? `. This file has: ${has}` : ""}. See the column format below, or download the template.`;
+  }
+  if (body.length === 0) return "No products below the header row. Add one row per product.";
+  return null;
+}
+
 export function preview(text: string): Preview {
   const [head, ...body] = parseCsv(text);
   if (!head) return [];
