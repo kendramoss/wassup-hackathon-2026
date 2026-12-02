@@ -189,7 +189,7 @@ test("every tab set fades its panel on change", async () => {
     "../src/components/op/screens/product-step.tsx": /useFadeOnChange\("step1-panel", tab\)/,
     "../src/components/op/method-architecture.tsx": /useFadeOnChange\(inspector, active\)/,
     "../src/components/op/money-drawer.tsx": /useFadeOnChange\(`\$\{id\}-cost-panel`, mode\)/,
-    "../src/components/op/landing/judge-tabs.tsx": /useFadeOnChange\(`\$\{id\}-panel-\$\{selected\}`, selected\)/,
+    "../src/components/op/landing/judge-tabs.tsx": /useFadeOnChange\(`\$\{id\}-panel-\$\{selected\}`, selected(, \{ box: "parent" \})?\)/,
   };
   for (const [f, re] of Object.entries(files)) assert.match(await read(f), re, f);
 });
