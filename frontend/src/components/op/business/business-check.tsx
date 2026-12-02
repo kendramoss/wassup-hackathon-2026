@@ -24,7 +24,9 @@ import { isSigninRequired, canCreate } from "@/lib/roles";
 import { useWorkspaceRole } from "@/lib/use-role";
 import type { MarketCode } from "@/lib/market";
 import { put } from "@/lib/page-cache";
-import { allCountries, countryCodes } from "@/lib/countries";
+import { allCountries } from "@/lib/countries";
+import { matchCountry } from "@/lib/country-match";
+import { CountrySuggestion } from "./country-suggestion";
 import { BusinessBar } from "./business-bar";
 import { useSignedIn } from "../sign-in";
 import { BomDrop } from "./business-bom-drop";
@@ -64,33 +66,15 @@ export const marketName = (code: string) => choices.find((m) => m.code === code)
 // Ticked countries in the list's order, the United States first.
 const ordered = (xs: MarketCode[]) => choices.map((m) => m.code).filter((c) => xs.includes(c));
 
+const NOT_LISTED = "Choose a country from the list.";
+
 // Limits (#935): the API takes a display name up to 200 characters; parts
 // have no API cap, so 40 keeps the page and the request reasonable.
 const NAME_MAX = 120;
 const PART_MAX = 120;
 const PARTS_MAX = 40;
 
-// Country names people type, matched to the list's own names (#933). The
-// list's names, its aliases (USA, UK, Viet Nam), and a few common others.
-const byLower = new Map<string, string>();
-for (const [n] of allCountries) byLower.set(n.toLowerCase(), n);
-const nameOfCode = new Map(allCountries.map(([n, c]) => [c, n]));
-for (const [alias, code] of Object.entries(countryCodes)) {
-  const n = nameOfCode.get(code);
-  if (n && !byLower.has(alias.toLowerCase())) byLower.set(alias.toLowerCase(), n);
-}
-for (const [alias, code] of [
-  ["us", "us"], ["u.s.", "us"], ["u.s.a.", "us"], ["america", "us"], ["united states of america", "us"],
-  ["prc", "cn"], ["mainland china", "cn"], ["people's republic of china", "cn"],
-  ["korea", "kr"], ["republic of korea", "kr"], ["great britain", "gb"], ["england", "gb"], ["holland", "nl"],
-] as const) {
-  const n = nameOfCode.get(code);
-  if (n) byLower.set(alias, n);
-}
-export function matchCountry(typed: string): string | null {
-  const t = typed.trim().replace(/\s+/g, " ").toLowerCase();
-  return t ? (byLower.get(t) ?? null) : null;
-}
+export { matchCountry };
 
 // The backend's steps (D71) in plain words, in the order they run (#930).
 const STAGES: { name: PredictStage["name"]; text: string }[] = [
@@ -201,7 +185,6 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
   const fromFile = bom !== null && sameTable(bom, { parts, assembly });
   const [busy, setBusy] = useState(false);
   const [stages, setStages] = useState<PredictStage[]>([]);
-  const [since, setSince] = useState(0);
   // Set before the request starts, so clicks in the same moment can't send
   // a second check before the button re-renders as disabled (#936).
   const sending = useRef(false);
@@ -307,11 +290,11 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
       else if (seen.has(key)) errs[`${id}-p${i}-name`] = `This part is already on row ${seen.get(key)! + 1}.`;
       else seen.set(key, i);
       if (!p.country.trim()) errs[`${id}-p${i}-country`] = "Add the country that makes this part.";
-      else if (!matchCountry(p.country)) errs[`${id}-p${i}-country`] = "Choose a country from the list.";
+      else if (!matchCountry(p.country)) errs[`${id}-p${i}-country`] = NOT_LISTED;
       if (needsCodes && !hsOk(p.hs)) errs[`${id}-p${i}-hs`] = "Write the code as digits, for example 8501.10.";
     }
     if (!assembly.trim()) errs[`${id}-assembly`] = "Add the country where the product is put together.";
-    else if (!matchCountry(assembly)) errs[`${id}-assembly`] = "Choose a country from the list.";
+    else if (!matchCountry(assembly)) errs[`${id}-assembly`] = NOT_LISTED;
     if (needsCodes && !hsOk(productHs)) errs[`${id}-product-hs`] = "Write the code as digits, for example 8419.89.";
     return errs;
   };
@@ -335,7 +318,6 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
     sending.current = true;
     setProblem(null);
     setStages([]);
-    setSince(Date.now());
     moved.current = true;
     setBusy(true);
     // The assembly country becomes one plant with one final assembly step,
@@ -446,6 +428,20 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
 
   const err = (fid: string) => errors[fid];
   const described = (fid: string) => (errors[fid] ? `${fid}-err` : undefined);
+  const countryError = (fid: string, typed: string, set: (n: string) => void) =>
+    errors[fid] === NOT_LISTED ? (
+      <CountrySuggestion
+        id={`${fid}-err`}
+        typed={typed}
+        onPick={(n) => {
+          set(n);
+          clear(fid);
+          focusField(fid);
+        }}
+      />
+    ) : (
+      fieldError(fid)
+    );
   const fieldError = (fid: string) => (errors[fid] ? <span id={`${fid}-err`} className="biz-field-error">{errors[fid]}</span> : null);
 
   return (
@@ -563,7 +559,7 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
                 </p>
               </div>
               {busy ? (
-                <CheckProgress stages={stages} since={since} parts={parts.filter((p) => p.name.trim())} runs={runs} />
+                <CheckProgress stages={stages} parts={parts.filter((p) => p.name.trim())} runs={runs} />
               ) : (
                 <form className="biz-form" onSubmit={check} noValidate aria-busy={busy}>
                   {bom && (
@@ -604,7 +600,7 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
                             </td>
                             <td>
                               <input id={cf} type="text" aria-label={`Country that makes part ${i + 1}`} list={`${id}-countries`} value={p.country} maxLength={PART_MAX} aria-invalid={err(cf) ? true : undefined} aria-describedby={described(cf)} onChange={(e) => setPart(i, "country", e.target.value)} onKeyDown={onTableKey} placeholder={i === 0 ? "For example: China" : ""} autoComplete="off" />
-                              {fieldError(cf)}
+                              {countryError(cf, p.country, (n) => setPart(i, "country", n))}
                             </td>
                             {needsCodes && (
                               <td>
@@ -650,7 +646,7 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
                       placeholder="For example: Thailand"
                       autoComplete="off"
                     />
-                    {fieldError(`${id}-assembly`)}
+                    {countryError(`${id}-assembly`, assembly, setAssembly)}
                   </div>
                   {needsCodes && (
                     <div className="biz-field">
@@ -719,8 +715,10 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
 
 // The check in progress (#930): the backend's steps as they stream, with
 // the seconds so far, and the parts that were sent.
-function CheckProgress({ stages, since, parts, runs }: { stages: PredictStage[]; since: number; parts: Part[]; runs: Run[] }) {
-  const [now, setNow] = useState(() => Date.now());
+function CheckProgress({ stages, parts, runs }: { stages: PredictStage[]; parts: Part[]; runs: Run[] }) {
+  // Mounted when the check starts, so the count runs from there.
+  const [since] = useState(() => Date.now());
+  const [now, setNow] = useState(since);
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
