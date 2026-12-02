@@ -17,8 +17,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent } from "react";
-import { ApiError, streamPredict, type Component, type ImportResponse, type PredictRequest, type PredictStage } from "@/lib/api/client";
+import { ApiError, unavailableMessage, streamPredict, type Component, type ImportResponse, type PredictRequest, type PredictStage } from "@/lib/api/client";
 import { predictBody } from "@/lib/product-facts-reconcile";
+import { familyName } from "@/lib/families";
 import { isSigninRequired, canCreate } from "@/lib/roles";
 import { useWorkspaceRole } from "@/lib/use-role";
 import type { MarketCode } from "@/lib/market";
@@ -100,7 +101,9 @@ const STAGES: { name: PredictStage["name"]; text: string }[] = [
 type Part = { name: string; country: string };
 // An imported parts list: what the file gave, and the table it filled in.
 // While the table still matches, the check sends the file's own product.
-type Bom = { source_id?: string; expires_at?: string; file: string; product: ImportResponse["product"]; family: string; economics?: ImportResponse["economics"]; parts: Part[]; assembly: string };
+// familyGuessed: the server guessed the family (family_source "ai", #1159),
+// so the page says it is a guess.
+type Bom = { source_id?: string; expires_at?: string; file: string; product: ImportResponse["product"]; family: string; familyGuessed?: boolean; economics?: ImportResponse["economics"]; parts: Part[]; assembly: string };
 type Draft = { name: string; markets: MarketCode[]; parts: Part[]; assembly: string; bom?: Bom | null };
 type Run = { code: MarketCode; state: "checking" | "done" | "failed" };
 type Errors = Record<string, string>;
@@ -232,7 +235,7 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
     setName(n);
     setParts(t.parts.length ? t.parts : [blank()]);
     setAssembly(t.assembly);
-    setBom({ source_id: r.source_id, expires_at: r.expires_at, file, product: r.product, family: r.family, economics: r.economics, ...t });
+    setBom({ source_id: r.source_id, expires_at: r.expires_at, file, product: r.product, family: r.family, familyGuessed: r.family_source === "ai" && !!r.family, economics: r.economics, ...t });
     setErrors({});
     setProblem(null);
     if (step === 1 && n.trim()) goTo(2);
@@ -349,7 +352,7 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
           ? "Sign in with Google to check a product. The button is at the top right."
           : err instanceof ApiError && err.code === "privacy_blocked"
             ? err.message
-            : "The check did not finish. Nothing is lost. Try again in a moment.",
+            : unavailableMessage(err) ?? "The check did not finish. Nothing is lost. Try again in a moment.",
       );
       return;
     }
@@ -523,6 +526,15 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
                       {fromFile
                         ? `Filled in from ${bom.file}: ${bom.parts.length} parts. Check them and change anything. The check uses the whole file, with its plants and steps.`
                         : `You changed the list from ${bom.file}, so the check uses this table, not the file.`}
+                    </p>
+                  )}
+                  {bom?.familyGuessed && (
+                    <p className="biz-filled">
+                      UndeLabs guessed the product type: {familyName(bom.family)}. It is a guess, not from your file. The plan uses it to group the parts. If it is wrong,{" "}
+                      <Link href="/cases/new?via=business" className="biz-link">
+                        pick the product type in the full form
+                      </Link>
+                      .
                     </p>
                   )}
                   <table className="biz-ptable">

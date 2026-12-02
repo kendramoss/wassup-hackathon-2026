@@ -197,7 +197,7 @@ func (a *api) privacyResponseValue(r *http.Request, v any) (any, error) {
 					slots <- struct{}{}
 					go func(i int, row any) {
 						defer func() { <-slots; wg.Done() }()
-						views[i], errs[i] = a.privacyResponseValue(r, row)
+						views[i], errs[i] = a.privacyResponseValue(r.WithContext(withListRow(r.Context())), row)
 					}(i, row)
 				}
 				wg.Wait()

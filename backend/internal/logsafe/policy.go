@@ -184,7 +184,7 @@ var knownMessages = []string{
 	"hts reasons failed; candidates without reasons", "hts suggest on",
 	"parts hts reasons failed; ruling candidates without reasons", "parts hts suggest on",
 	"parts hts suggest off: index not loaded", "placement guard on", "parts hts suggest: no product index, so no code for the good",
-	"import: family check failed; family left as given", "internal error", "listening", "live MFN duty rates on",
+	"import: family check failed; family left as given", "source extract: family check failed; parts left without groups", "internal error", "listening", "live MFN duty rates on",
 	"live MFN lookup failed", "live MFN lookup failed; no rate filled", "llm call failed", "llm call",
 	"llm call sizes", "list row without a safe view", "local OCR ready", "local OCR unavailable; image and PDF import will refuse", "media not prepared", "model bad response", "model calls paced", "model unavailable",
 	"money prefill: hts suggestion failed; no duty filled", "near-miss advice on", "pharma engine on",
