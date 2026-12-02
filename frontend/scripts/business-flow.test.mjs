@@ -298,7 +298,8 @@ for (const edited of [false, true]) {
         assert.equal(sent.length, 1);
         assert.equal(sent[0].source_id, undefined);
         assert.equal(sent[0].source_expires_at, undefined);
-        assert.deepEqual(h.routes, ["/business/answers?ids=case-fresh"]);
+        // One country goes straight to its answer step (4 Dec).
+        assert.deepEqual(h.routes, ["/cases/case-fresh/origin"]);
       } else {
         assert.equal(sent.length, 0);
         const message = textOf(h.app.find((e) => e.props.role === "alert")[0]);

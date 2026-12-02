@@ -41,15 +41,24 @@ export function BomDrop({
   name,
   disabled,
   onImported,
+  onBusy,
 }: {
   id?: string;
   name: string;
   disabled?: boolean;
   onImported: (r: ImportResponse, file: string) => void;
+  // Told while a file is being read, so the form can be locked (4 Dec).
+  onBusy?: (busy: boolean) => void;
 }) {
   const id = useId();
   const [drag, setDrag] = useState(false);
   const [busy, setBusy] = useState(false);
+  const onBusyRef = useRef(onBusy);
+  useEffect(() => {
+    onBusyRef.current = onBusy;
+  });
+  useEffect(() => onBusyRef.current?.(busy), [busy]);
+  useEffect(() => () => onBusyRef.current?.(false), []);
   const [problem, setProblem] = useState<ReactNode>(null);
   // Only the newest file fills the form (as in the full form, #346).
   const latest = useRef(0);
@@ -170,6 +179,9 @@ export function BomDrop({
           pick(e.dataTransfer.files);
         }}
       >
+        {busy ? (
+          <span className="biz-drop-spin" aria-hidden="true" />
+        ) : (
         <svg
           width="24"
           height="24"
@@ -184,6 +196,7 @@ export function BomDrop({
           <path d="M12 16V4M7 9l5-5 5 5" />
           <path d="M4 16v4h16v-4" />
         </svg>
+        )}
         <b>
           {busy
             ? "Reading your file…"
