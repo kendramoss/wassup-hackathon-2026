@@ -428,6 +428,17 @@ export function onceLimited<T>(max: number) {
   };
 }
 
+export type ExampleSummary = Omit<CaseSummary, "step"> & { step?: CaseSummary["step"] };
+
+export function publicDemoRow(d: NonNullable<DemoList["demos"]>[number]): ExampleSummary {
+  return {
+    id: d.pinned_case_id!, display_name: d.title ?? "", product_name: d.title ?? "",
+    date: "", updated_at: "", predicted_origin: null, triage_route: null,
+    confidence: null, calibrated_confidence: null, watch_status: null,
+    scenario_count: 0, pinned: true, demo_id: d.id, can_write: false,
+  };
+}
+
 const exampleLoads = onceLimited<CaseResponse>(4);
 
 export const api = {
@@ -439,61 +450,15 @@ export const api = {
     if (r.signin_required) throw await toError(Response.json(r.signin_required, { status: 401 }));
     return r;
   },
-  // The pinned demo cases as list rows, for a signed-out visitor. Under
-  // STRICT_AUTH /cases answers "sign in" to a visitor, but /demos is public
-  // and names each demo's pinned case, and pinned cases open without
-  // sign-in (#888). Without this the landing's demo button and /cases
-  // showed only a sign-in wall.
-  // onRows (#1079): called as each case arrives, in demo order, so the page
-  // can draw the cards that are ready instead of waiting for the slowest one.
-  publicDemoCases: async (onRows?: (rows: CaseSummary[]) => void): Promise<CaseSummary[]> => {
-    const { demos } = await call<DemoList>("/demos");
-    const got: (CaseSummary | null | undefined)[] = [];
-    const ready = () => got.filter((r): r is CaseSummary => Boolean(r));
-    const rows = await Promise.all(
-      (demos ?? [])
-        .filter((d) => d.pinned_case_id)
-        .map(async (d, i): Promise<CaseSummary | null> => {
-          const row = await (async (): Promise<CaseSummary | null> => {
-            try {
-              const c = (await api.exampleCase(d.pinned_case_id!)) as CaseResponse & {
-                prediction?: { origin_country?: string; confidence?: number; calibrated_confidence?: number };
-                triage?: { route?: CaseSummary["triage_route"] };
-                updated_at?: string;
-                step?: CaseSummary["step"];
-                scenarios?: unknown[];
-              };
-              return {
-                id: c.id ?? d.pinned_case_id!,
-                product_name: c.product?.name ?? d.title ?? "",
-                display_name: c.display_name ?? d.title ?? "",
-                date: c.date ?? "",
-                predicted_origin: c.prediction?.origin_country ?? null,
-                triage_route: c.triage?.route ?? null,
-                confidence: c.prediction?.confidence ?? null,
-                calibrated_confidence: c.prediction?.calibrated_confidence ?? null,
-                step: c.step ?? "origin",
-                updated_at: c.updated_at ?? "",
-                watch_status: null,
-                scenario_count: c.scenarios?.length ?? 0,
-                pinned: true,
-                demo_id: d.id,
-                can_write: false,
-              };
-            } catch {
-              return null;
-            }
-          })();
-          got[i] = row;
-          onRows?.(ready());
-          return row;
-        }),
-    );
-    return rows.filter((r): r is CaseSummary => r !== null);
+  // Public list identity only: recorded results are not current case results.
+  publicDemoCases: async (onRows?: (rows: ExampleSummary[]) => void): Promise<ExampleSummary[]> => {
+    const { demos } = await api.demos();
+    const rows = (demos ?? []).filter((d) => d.pinned_case_id).map(publicDemoRow);
+    onRows?.(rows);
+    return rows;
   },
   getCase: (id: string) => call<CaseResponse>(`/cases/${enc(id)}`),
-  // An example's case for the Cases page: fetched once per page load and at
-  // most four at a time, shared by the list and the cards (#1079).
+  // Explicit example details: fetched once per page load, at most four at a time.
   exampleCase: (id: string) => exampleLoads(id, () => call<CaseResponse>(`/cases/${enc(id)}`)),
   predict: (body: PredictRequest) => post<CaseResponse>("/cases/predict", wireRequest(body)),
   uploadSource: (body: PredictRequest) => post<S["UploadedSource"]>("/sources", wireRequest(body)),

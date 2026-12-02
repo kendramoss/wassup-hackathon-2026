@@ -575,13 +575,7 @@ export const copy = {
       tab: "Data privacy",
       title: "Data privacy",
       heading: "Your data",
-      status: "Set for the whole app",
-      lead: "We do not keep your files or questions with our AI provider.",
-      points: [
-        "Google Vertex AI data caching is off for this app.",
-        "Google does not cache the files and questions we send to its AI model, Gemini.",
-        "This is set for the whole app, not for each person. You do not need to change anything.",
-      ],
+      lead: "Google Vertex AI data caching is off for this app. Abuse-monitoring prompt logging is still on.",
     },
   },
   developers: {
