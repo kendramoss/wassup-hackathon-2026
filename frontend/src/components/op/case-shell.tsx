@@ -2,8 +2,8 @@
 
 import { MarketTag } from "./market-picker";
 import { hasFollowUps } from "@/lib/market";
-import { useParams } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { useParams, useRouter } from "next/navigation";
+import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ApiError, type CaseResponse } from "@/lib/api/client";
 import { formatDate, stepIndex } from "@/lib/format";
@@ -19,6 +19,7 @@ import { RulingAlertsBanner } from "./ruling-alerts";
 import { CaseTabs, ErrorBox, Main, tabStep, type CaseTab } from "./chrome";
 import { DemoTour } from "./demo-tour";
 import { CaseSkeleton } from "./skeletons";
+import { prefetchSteps } from "./case-prefetch";
 
 export type CaseCtx = {
   id: string;
@@ -42,6 +43,14 @@ export function CaseShell({ tab, children }: { tab: CaseTab; children: (ctx: Cas
   const { id } = useParams<{ id: string }>();
   const { data, error, reload, setData } = useCase(id);
   const [asking, setAsking] = useState(false);
+  // Once the case is in, the other steps load behind it (4 Dec).
+  const router = useRouter();
+  const loadedId = data?.id;
+  useEffect(() => {
+    if (data && loadedId) prefetchSteps(data, (href) => router.prefetch(href));
+    // Once per case: later edits to the case need no new prefetch.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadedId, router]);
   const step = tabStep[tab];
   const gone = error instanceof ApiError && error.status === 404;
   const reached = data ? (stepIndex[data.step ?? "origin"] ?? 2) : step;

@@ -99,6 +99,8 @@ export const caseJson = (extra = {}) => ({
 // request is recorded.
 export function makeMount(live) {
   return async function mount(Step, c, serve = () => null) {
+    // Each mount reads its own case, not the copy an earlier mount kept (4 Dec).
+    (await import("../../src/lib/page-cache.ts")).forget();
     const state = { current: c };
     const calls = [];
     globalThis.fetch = async (url, init = {}) => {

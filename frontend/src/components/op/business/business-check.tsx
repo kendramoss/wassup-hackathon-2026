@@ -286,6 +286,8 @@ function CheckForm({ draft, initialStep, focusCodes = false }: { draft: Draft | 
   const needsCodes = markets.some((m) => m !== "us");
   const fromFile = bom !== null && sameTable(bom, { parts, assembly });
   const [busy, setBusy] = useState(false);
+  // A parts list file is being read: the form is locked until it is in (4 Dec).
+  const [reading, setReading] = useState(false);
   const [stages, setStages] = useState<PredictStage[]>([]);
   // Set before the request starts, so clicks in the same moment can't send
   // a second check before the button re-renders as disabled (#936).
@@ -372,7 +374,7 @@ function CheckForm({ draft, initialStep, focusCodes = false }: { draft: Draft | 
       if (stopped) return;
       if (found.length >= waiting.count || (late && found.length)) {
         setRunning(null);
-        routerRef.current.push(`/business/answers?${new URLSearchParams({ ids: found.join(",") })}`);
+        routerRef.current.push(waiting.count === 1 && found.length === 1 ? `/cases/${encodeURIComponent(found[0])}/origin` : `/business/answers?${new URLSearchParams({ ids: found.join(",") })}`);
         return;
       }
       if (late) {
@@ -593,6 +595,13 @@ function CheckForm({ draft, initialStep, focusCodes = false }: { draft: Draft | 
     const droppedCodes = failed.filter((c) => why(c) === "network");
     if (busyCodes.length) q.set("busy", busyCodes.join(","));
     if (droppedCodes.length) q.set("dropped", droppedCodes.join(","));
+    // One country, all done: straight to its answer, where the changes
+    // that could lower the tax sit under the likely origin (4 Dec). Several
+    // countries keep the answers page, one row each.
+    if (order.length === 1 && ok.length === 1) {
+      router.push(`/cases/${encodeURIComponent(ok[0].id)}/origin`);
+      return;
+    }
     router.push(`/business/answers?${q}`);
   };
 
@@ -711,7 +720,7 @@ function CheckForm({ draft, initialStep, focusCodes = false }: { draft: Draft | 
                 <p className="biz-filled">Sign in with Google to run the check. The button is at the top right. You can fill this in first: it is kept.</p>
               )}
             </div>
-            <form className="biz-form" onSubmit={next} noValidate>
+            <form className="biz-form" onSubmit={next} noValidate inert={reading} aria-busy={reading}>
               <div className="biz-field">
                 <label htmlFor={`${id}-name`}>What is the product?</label>
                 <input
@@ -796,7 +805,7 @@ function CheckForm({ draft, initialStep, focusCodes = false }: { draft: Draft | 
             </form>
           </div>
           <div className="biz-side">
-            <BomDrop id={`${id}-bom`} name={name} onImported={imported} />
+            <BomDrop id={`${id}-bom`} name={name} onImported={imported} onBusy={setReading} />
           </div>
           </div>
         ) : (
@@ -820,7 +829,7 @@ function CheckForm({ draft, initialStep, focusCodes = false }: { draft: Draft | 
               ) : busy ? (
                 <CheckProgress stages={stages} parts={parts.filter((p) => p.name.trim())} runs={runs} />
               ) : (
-                <form className="biz-form" onSubmit={check} noValidate aria-busy={busy}>
+                <form className="biz-form" onSubmit={check} noValidate aria-busy={busy || reading} inert={reading}>
                   {pending && (
                     <div role="alertdialog" aria-labelledby={`${id}-replace`} className="biz-filled biz-replace">
                       <p id={`${id}-replace`}>
@@ -960,7 +969,7 @@ function CheckForm({ draft, initialStep, focusCodes = false }: { draft: Draft | 
               )}
             </div>
             <div className="biz-side">
-            {!busy && !waiting && <BomDrop id={`${id}-bom`} name={name} onImported={imported} />}
+            {!busy && !waiting && <BomDrop id={`${id}-bom`} name={name} onImported={imported} onBusy={setReading} />}
             {busy || waiting ? (
               <aside aria-label="Your answer, loading" aria-busy="true" className="biz-next biz-skel">
                 <h2>Your likely answer</h2>
