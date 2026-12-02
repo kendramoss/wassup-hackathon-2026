@@ -22,19 +22,21 @@ type Shape = { components?: Part[]; operations?: Op[]; plants?: Plant[]; descrip
 // nothing from the old narrative.
 export function structuredFacts(p: Shape & { name: string }): string {
   const plants = p.plants ?? [];
-  const where = (id?: string) => {
+  // A plant with no name of its own, or named only by its country, is its country (#1283).
+  const countryOnly = (pl: Plant) => !!pl.country && (!pl.name?.trim() || pl.name.trim().toLowerCase() === pl.country.trim().toLowerCase());
+  const label = (pl: Plant) => (countryOnly(pl) ? pl.country! : [pl.name, pl.country].filter(Boolean).join(", "));
+  const where = (id?: string, madeIn?: string) => {
     const pl = id ? plants.find((x) => x.id === id) : undefined;
     if (!pl) return "";
-    // An unnamed plant is its country: "in Vietnam", never an invented name (#1283).
-    if (!pl.name?.trim() && pl.country) return ` in ${pl.country}`;
-    const label = [pl.name, pl.country].filter(Boolean).join(", ");
-    return label ? ` at ${label}` : "";
+    if (countryOnly(pl)) return madeIn?.trim().toLowerCase() === pl.country!.trim().toLowerCase() ? "" : ` in ${pl.country}`;
+    const l = label(pl);
+    return l ? ` at ${l}` : "";
   };
   const lines: string[] = [`Product: ${p.name.trim()}.`];
   if (p.description?.trim()) lines.push(p.description.trim());
   if ((p.components ?? []).length) {
     lines.push("", "Parts:");
-    for (const c of p.components ?? []) lines.push(`- ${c.name}${c.made_in ? `: made in ${c.made_in}` : ""}${where(c.plant)}`);
+    for (const c of p.components ?? []) lines.push(`- ${c.name}${c.made_in ? `: made in ${c.made_in}` : ""}${where(c.plant, c.made_in)}`);
   }
   if ((p.operations ?? []).length) {
     lines.push("", "Operations:");
@@ -44,7 +46,7 @@ export function structuredFacts(p: Shape & { name: string }): string {
     lines.push("", "Plants:");
     for (const pl of plants) {
       const caps = pl.capabilities?.length ? `; capabilities: ${pl.capabilities.join(", ")}` : "";
-      lines.push(`- ${[pl.name, pl.country].filter(Boolean).join(", ") || pl.id}${caps}`);
+      lines.push(`- ${label(pl) || pl.id}${caps}`);
     }
   }
   return lines.join("\n") + "\n";

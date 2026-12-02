@@ -299,7 +299,16 @@ func ProductFingerprint(p domain.Product) string {
 // nothing else. A request whose facts equal this text for its own product, with
 // the draft's own description, carries no narrative of its own.
 func StructuredFacts(p domain.Product) string {
+	// A plant with no name of its own, or named only by its country, is its
+	// country (#1283), as in the frontend.
+	countryOnly := func(pl domain.Plant) bool {
+		n := strings.TrimSpace(pl.Name)
+		return pl.Country != "" && (n == "" || strings.EqualFold(n, strings.TrimSpace(pl.Country)))
+	}
 	label := func(pl domain.Plant) string {
+		if countryOnly(pl) {
+			return pl.Country
+		}
 		var parts []string
 		for _, s := range []string{pl.Name, pl.Country} {
 			if s != "" {
@@ -308,14 +317,16 @@ func StructuredFacts(p domain.Product) string {
 		}
 		return strings.Join(parts, ", ")
 	}
-	where := func(id string) string {
+	where := func(id, madeIn string) string {
 		if id == "" {
 			return ""
 		}
 		for _, pl := range p.Plants {
 			if pl.ID == id {
-				// An unnamed plant is its country (#1283), as in the frontend.
-				if strings.TrimSpace(pl.Name) == "" && pl.Country != "" {
+				if countryOnly(pl) {
+					if strings.EqualFold(strings.TrimSpace(madeIn), strings.TrimSpace(pl.Country)) {
+						return ""
+					}
 					return " in " + pl.Country
 				}
 				if l := label(pl); l != "" {
@@ -338,13 +349,13 @@ func StructuredFacts(p domain.Product) string {
 			if c.MadeIn != "" {
 				b.WriteString(": made in " + c.MadeIn)
 			}
-			b.WriteString(where(c.Plant) + "\n")
+			b.WriteString(where(c.Plant, c.MadeIn) + "\n")
 		}
 	}
 	if len(p.Operations) > 0 {
 		b.WriteString("\nOperations:\n")
 		for _, o := range p.Operations {
-			b.WriteString("- " + o.Name + where(o.Plant) + "\n")
+			b.WriteString("- " + o.Name + where(o.Plant, "") + "\n")
 		}
 	}
 	if len(p.Plants) > 0 {

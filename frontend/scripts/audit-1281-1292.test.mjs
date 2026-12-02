@@ -112,3 +112,13 @@ test("plan: no tooltip text inline in the search intro", () => {
 test("parts list: a missing country column has a plain message", () => {
   assert.match(read("../src/components/op/business/business-bom-drop.tsx"), /This file has no country column\./);
 });
+
+// #1283: a parts-list plant named by its country is written once.
+test("a plant named by its country reads once", () => {
+  const f = structuredFacts({ name: "Hairdryer", components: [{ name: "Motor", made_in: "China", plant: "cn" }, { name: "Cord", made_in: "Malaysia", plant: "th" }], operations: [{ name: "Final assembly", plant: "th" }], plants: [{ id: "cn", name: "China", country: "China" }, { id: "th", name: "thailand", country: "Thailand" }] });
+  assert.match(f, /- Motor: made in China\n/);
+  assert.match(f, /- Cord: made in Malaysia in Thailand\n/);
+  assert.match(f, /- Final assembly in Thailand\n/);
+  assert.match(f, /Plants:\n- China\n- Thailand\n/);
+  assert.doesNotMatch(f, /China, China| at /);
+});
