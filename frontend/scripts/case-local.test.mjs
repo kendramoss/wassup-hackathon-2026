@@ -85,3 +85,12 @@ for (const [name, Step] of [
     assert.match(await screen(Step), /Two inputs, two answers/);
   });
 }
+
+// #1284: the line sits under the answer, not inside the closed "How sure is
+// calculated" fold where nobody saw it.
+test("origin: the two-inputs line is outside the folds", () => {
+  const src = readFileSync(new URL("../src/components/op/screens/origin-step.tsx", import.meta.url), "utf8");
+  const fold = src.slice(src.indexOf("<Tech>How sure is calculated</Tech>"), src.indexOf("</Fold>", src.indexOf("<Tech>How sure is calculated</Tech>")));
+  assert.doesNotMatch(fold, /differs/);
+  assert.match(src, /role="note"[^>]*>\s*\{differs\} The plan and the other setups use the parts list\./);
+});

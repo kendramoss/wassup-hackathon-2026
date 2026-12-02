@@ -191,6 +191,14 @@ function Answer({ c, setCase }: CaseCtx) {
         <VerdictBand c={c} />
         <div className="flex min-w-0 flex-col gap-6 lg:col-start-1 lg:row-start-2">
         {watchBoxed ? <WatchLine c={c} setCase={setCase} /> : null}
+        {/* When the parts list reads differently from the text this answer
+            came from, say so here, not inside a closed fold: the plan and
+            scenarios read the parts list (#1284). */}
+        {differs ? (
+          <p role="note" className="border border-dashed border-guide bg-sheet px-4 py-3 text-[15px] text-body">
+            {differs} The plan and the other setups use the parts list.
+          </p>
+        ) : null}
         {p.reasoning || p.key_factors?.length ? (
           <section aria-labelledby="why" className="biz-card p-7">
             <h2 id="why" className="text-base font-semibold">
@@ -246,7 +254,6 @@ function Answer({ c, setCase }: CaseCtx) {
           <Fold title={<Tech>How sure is calculated</Tech>} meta={originConfCaption(o)}>
             <p className="duo text-[13px] text-body">{o.calibrated ? copy.terms.calibrated.text : copy.terms.stated.text}</p>
             <p className="duo mt-2 text-[13px] text-dim">It answers on its own from {o.bar.toFixed(2)}; below that, a person checks it.</p>
-            {differs ? <p className="duo mt-2 text-[13px] text-body">{differs}</p> : null}
           </Fold>
           )}
           {!watchBoxed ? (
