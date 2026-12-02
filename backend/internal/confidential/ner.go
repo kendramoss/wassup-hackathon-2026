@@ -140,7 +140,8 @@ func init() {
 		origin declaration schedule tariff duty classification heading subheading chapter section note notes product products goods
 		material materials finished raw knit woven dyed cutting sewing weaving spinning moulding molding casting machining welding
 		lithium cell cells module modules panel panels frame frames housing cover lining sole upper insole shirt shirts trousers
-		garment garments apparel footwear furniture machinery equipment tool tools fastener fasteners bolt bolts screw screws`) {
+		garment garments apparel footwear furniture machinery equipment tool tools fastener fasteners bolt bolts screw screws
+		circuit circuits board boards printed pcb pcba pca smt led leds lamp lamps light lights lens lenses assemblies harnesses sealing seal seals variant`) {
 		tradeWords[w] = true
 	}
 }
@@ -186,6 +187,15 @@ func wordKinds(s string) (product, origin, country, other int) {
 }
 
 var originWords = map[string]bool{"origin": true, "origins": true, "produced": true, "made": true, "manufactured": true, "assembled": true}
+
+// demonyms are origin adjectives ("Chinese-origin PCBA"); they mark origin
+// like the word "origin" does.
+func init() {
+	for _, w := range strings.Fields(`chinese thai vietnamese korean japanese taiwanese malaysian indonesian indian mexican cambodian
+		filipino singaporean turkish german italian french spanish polish czech hungarian brazilian canadian american`) {
+		originWords[w] = true
+	}
+}
 
 // isCountryWord reports whether w is one of the words of a country name.
 func isCountryWord(w string) bool {
