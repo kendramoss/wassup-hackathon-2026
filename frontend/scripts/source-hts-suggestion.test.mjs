@@ -55,6 +55,7 @@ function instance(Component, onDirty, strict = false) {
     useId() {
       return `:id${inst.i++}`;
     },
+    useLayoutEffect() {},
     useEffect(fn, deps) {
       const h = (inst.hooks[inst.i++] ??= { deps: undefined, first: true });
       const changed = h.first || !deps || !h.deps || deps.some((d, k) => !Object.is(d, h.deps[k]));
