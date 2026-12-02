@@ -410,13 +410,13 @@ func allOCR(tables []any) bool {
 	return len(tables) > 0
 }
 
-// publicExampleCase is a signed-out browser (no API key, no model) reading a
-// pinned case. A signed-in reader also gets the case's clone reference, which
-// only the privacy workflow mints.
+// publicExampleCase is a browser (no API key, no model) reading a pinned case.
+// A copy is made by sending the shown case as a new request, which the
+// privacy workflow projects like any other.
 func (a *api) publicExampleCase(r *http.Request) bool {
 	id := r.PathValue("id")
 	p := a.principalOf(r)
-	if r.Method != http.MethodGet || r.Pattern != "GET /v1/cases/{id}" || id == "" || confidential.ModelAudience(r.Context()) || p.HasKey || p.signedIn() || r.Header.Get("X-API-Key") != "" {
+	if r.Method != http.MethodGet || r.Pattern != "GET /v1/cases/{id}" || id == "" || confidential.ModelAudience(r.Context()) || p.HasKey || r.Header.Get("X-API-Key") != "" {
 		return false
 	}
 	headers, ok := a.d.Cases.(store.PrivacyHeaders)

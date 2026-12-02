@@ -85,6 +85,10 @@ func TestSignedOutPinnedReadSkipsTheProjection(t *testing.T) {
 	if rec.Code != 200 || rec.Header().Get("X-Unde-Privacy-View") != "human" || !strings.Contains(rec.Body.String(), "Oddleigh") {
 		t.Fatalf("%d %q %.200s", rec.Code, rec.Header().Get("X-Unde-Privacy-View"), rec.Body)
 	}
+	code, out := hs.doAs(t, "GET", "/v1/cases/case_fastpin", "", user("signed-in-reader"))
+	if code != 200 || !strings.Contains(stringMustJSON(out), "Oddleigh") {
+		t.Fatalf("signed-in read %d", code)
+	}
 	req = httptest.NewRequest(http.MethodGet, "/v1/cases/case_fastpin", nil)
 	req.Header.Set("X-API-Key", issueSourceKey(t, keys, "reader"))
 	rec = httptest.NewRecorder()
