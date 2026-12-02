@@ -47,7 +47,6 @@ func LogPolicy(models ...string) *logsafe.Policy {
 		classes = append(classes, string(c))
 	}
 	p.Allow("class", logsafe.OneOf(classes...))
-	p.AllowMessage("privacy blocked")
 	p.Allow("privacy_reason", logsafe.OneOf(privacyBlockReasons()...))
 	return p
 }
