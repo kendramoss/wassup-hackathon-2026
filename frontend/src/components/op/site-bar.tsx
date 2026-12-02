@@ -11,6 +11,8 @@ import { Suspense, ViewTransition, useEffect, useLayoutEffect, useRef, useState 
 import { LogoMark } from "@/components/op/logo";
 import { SignIn } from "@/components/op/sign-in";
 import { copy } from "@/lib/copy";
+import { api, type DemoList } from "@/lib/api/client";
+import { load, peek } from "@/lib/page-cache";
 
 const repo = copy.landing.repo;
 
@@ -54,7 +56,23 @@ export function SiteBar(props: BarProps) {
 }
 
 function BarAtPath(props: BarProps) {
-  return <Bar {...props} pathname={usePathname() ?? ""} />;
+  const pathname = usePathname() ?? "";
+  const caseId = /^\/cases\/([^/]+)(?:\/|$)/.exec(pathname)?.[1];
+  const needsIdentity = props.active === undefined && !!caseId && caseId !== "new";
+  const [demos, setDemos] = useState<DemoList["demos"]>(() => peek<DemoList["demos"]>("examples:demos"));
+  useEffect(() => {
+    if (!needsIdentity) return;
+    const kept = peek<DemoList["demos"]>("examples:demos");
+    let live = true;
+    const rows = kept ? Promise.resolve(kept) : load("examples:demos", () => api.demos().then((r) => r.demos ?? []));
+    rows.then(
+      (rows) => { if (live) setDemos(rows); },
+      () => {},
+    );
+    return () => { live = false; };
+  }, [needsIdentity]);
+  const pinned = needsIdentity && demos?.some((d) => d.pinned_case_id && encodeURIComponent(d.pinned_case_id) === caseId);
+  return <Bar {...props} active={pinned ? "cases" : props.active} pathname={pathname} />;
 }
 
 function Bar({ active, sticky = false, pathname }: BarProps & { pathname: string }) {
