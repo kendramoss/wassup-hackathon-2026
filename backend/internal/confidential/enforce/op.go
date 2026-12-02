@@ -130,6 +130,11 @@ func (o *Operation) End() {
 	_ = o.rt.svc.ReleaseLease(ctx, o.principal, id)
 }
 
+// Prepared extends the operation to the context a Service.Prepare of its own
+// scope returned, so later reads under it (precedent search) know the values
+// that call tokenized.
+func (o *Operation) Prepared(p confidential.Prepared) { o.setRef(p.Context) }
+
 func (o *Operation) setRef(r confidential.ContextRef) {
 	o.mu.Lock()
 	if r.Scope == o.ref.Scope && r.Entries > o.ref.Entries {
