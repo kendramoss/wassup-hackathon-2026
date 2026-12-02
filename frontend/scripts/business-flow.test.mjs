@@ -10,6 +10,7 @@ const { isSigninRequired } = await import("../src/lib/roles.ts");
 const { matchCountry, suggestCountry, severalCountries, matchedAs } = await import("../src/lib/country-match.ts");
 const { predictBody } = await import("../src/lib/product-facts-reconcile.ts");
 const { families } = await import("../src/lib/families.ts");
+const { partGroup, partSteps } = await import("../src/lib/part-groups.ts");
 const { nameFromFile } = await import("../src/components/op/screens/product-step.tsx");
 
 const source = await readFile(new URL("../src/components/op/business/business-check.tsx", import.meta.url), "utf8");
@@ -46,7 +47,7 @@ function setup({ url = "/business/check", retained = null, running = null, linke
     useLayoutEffect: (fn, deps) => React.useLayoutEffect(() => { committed = true; return fn(); }, deps), api, useId: React.useId, useSyncExternalStore: () => true,
     useRouter: () => ({ push: (url) => routes.push(url) }), canCreate: () => true, useWorkspaceRole: () => "owner", useSignedIn: () => true,
     ApiError, unavailableMessage, streamPredict, isSigninRequired, matchCountry, suggestCountry, severalCountries, matchedAs, predictBody,
-    allCountries: [], families, nameFromFile, familyName: (s) => s, pasteIntoParts: () => null, put: (...args) => cached.push(args),
+    allCountries: [], families, partGroup, partSteps, nameFromFile, familyName: (s) => s, pasteIntoParts: () => null, put: (...args) => cached.push(args),
     BusinessBar: () => null, BomDrop: () => null, Link: ({ children }) => children,
   };
   const { BusinessCheck } = new Function(...Object.keys(context), js + ";return {BusinessCheck};")(...Object.values(context));
@@ -510,4 +511,32 @@ test("?only can name several countries: step 2 with just those ticked", async ()
     assert.ok(h.app.btn("Back"), "step 2");
     assert.deepEqual(h.saved().markets, ["us", "ca"]);
   } finally { h.app.unmount(); }
+});
+
+// #1243: typed parts go to the steps their names point to, so the plan has
+// something to move; a part can be set back to "not sure" by hand.
+test("typed parts are put in the product type's steps and can be changed", async () => {
+  const parts = [{ name: "Brushless motor", country: "China" }, { name: "Lithium battery pack", country: "Vietnam" }, { name: "Gearbox and chuck", country: "Taiwan" }];
+  const h = setup({ url: "/business/check?step=2", retained: { ...draft(), name: "Cordless drill", markets: ["us"], parts, assembly: "Malaysia", family: "motorised_tools_small_appliances" } });
+  const original = globalThis.fetch;
+  const sent = [];
+  globalThis.fetch = async (_, init) => {
+    sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ id: "case-drill" }), { headers: { "content-type": "application/json" } });
+  };
+  try {
+    const steps = () => h.app.find((e) => e.type === "select" && e.props.className === "biz-step");
+    assert.deepEqual(steps().map((s) => s.props.value), ["motor_fan_assembly", "", ""]);
+    steps()[2].props.onChange({ target: { value: "switch_cord_minor_parts" } });
+    await h.app.flush();
+    assert.equal(h.saved().parts[2].group, "switch_cord_minor_parts");
+    steps()[0].props.onChange({ target: { value: "" } });
+    await h.app.flush();
+    assert.equal(steps()[0].props.value, "");
+    steps()[0].props.onChange({ target: { value: "motor_fan_assembly" } });
+    await h.app.flush();
+    await h.form().props.onSubmit(event);
+    await h.app.flush();
+    assert.deepEqual(sent[0].product.components.map((p) => p.group ?? ""), ["motor_fan_assembly", "", "switch_cord_minor_parts"]);
+  } finally { h.app.unmount(); globalThis.fetch = original; }
 });

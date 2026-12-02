@@ -248,7 +248,7 @@ func (a *api) privacyResponseValue(r *http.Request, v any) (any, error) {
 	current := r
 	var end func()
 	op, has := enforce.OperationFrom(r.Context())
-	if has {
+	if has && !a.sameCaseRead(r, op) {
 		if headers, ok := a.d.Cases.(store.PrivacyHeaders); ok {
 			if _, e := workflow.MemoHeader(r.Context(), headers, op.Scope().Case); e == nil {
 				var err error
@@ -300,6 +300,14 @@ func (a *api) privacyResponseValue(r *http.Request, v any) (any, error) {
 		clean, err = a.d.Privacy.Service().RestoreValue(current.Context(), op.Principal(), op.Scope().Case, confidential.PurposeHuman, clean)
 	}
 	return clean, err
+}
+
+// sameCaseRead is a plain case read whose own operation, compiled for this
+// case's current version, already covers its answer: a GET writes nothing,
+// so a second view of the same case would compile the same vocabulary (#1259).
+func (a *api) sameCaseRead(r *http.Request, op *enforce.Operation) bool {
+	state := privacyStateOf(r.Context())
+	return r.Method == http.MethodGet && r.Pattern == "GET /v1/cases/{id}" && state != nil && state.snapshot != nil && state.op == op && state.caseID == op.Scope().Case && op.Scope().Case == r.PathValue("id")
 }
 func withoutCapabilities(v any) any {
 	switch x := v.(type) {
