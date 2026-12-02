@@ -40,6 +40,7 @@ function mount(initial) {
       slots[i] = { v: fn(), deps };
       return slots[i].v;
     },
+    useLayoutEffect() {},
     useEffect(fn, deps) {
       const i = cursor++;
       const s = slots[i];

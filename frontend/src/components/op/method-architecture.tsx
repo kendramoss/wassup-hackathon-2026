@@ -3,6 +3,7 @@
 import { useRef, useState, type KeyboardEvent } from "react";
 import { blob, decisionHref } from "@/lib/method";
 import { kobaltSources, methodExperiments, methodStages } from "@/lib/method-inspector";
+import { useFadeOnChange } from "./motion";
 import { Term } from "./term";
 
 // Plain names first; the API field name is one hover or tap away (#685).
@@ -46,6 +47,7 @@ export function MethodArchitecture() {
   const nodes = useRef<Array<HTMLButtonElement | null>>([]);
   const inspector = useRef<HTMLDivElement | null>(null);
   const stage = methodStages[active];
+  useFadeOnChange(inspector, active);
 
   function moveFocus(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     const last = methodStages.length - 1;

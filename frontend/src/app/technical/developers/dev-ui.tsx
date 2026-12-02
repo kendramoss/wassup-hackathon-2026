@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { slideIn } from "@/components/op/motion";
+import { useFadeOnChange } from "@/components/op/motion";
 
 // A dark code block. `marks` puts a numbered label beside a line (0-based
 // line index → number); the same numbers are explained in a <Legend>.
@@ -106,19 +106,14 @@ export function Tabs<K extends string>({ label, id, items, active, onSelect }: {
     onSelect(items[next].key);
     document.getElementById(`${id}-${items[next].key}-tab`)?.focus();
   }
-  // Canvas "Tab switching" C (1 Dec): the white pill slides to the picked tab
-  // and the panel slides in from the side you moved towards.
+  // The white pill slides to the picked tab; the panel fades in.
   const row = useRef<HTMLDivElement>(null);
   const [pill, setPill] = useState<{ left: number; width: number } | null>(null);
-  const was = useRef(active);
   useLayoutEffect(() => {
     const b = row.current?.querySelector<HTMLElement>(`#${CSS.escape(`${id}-${active}-tab`)}`);
     if (b) setPill({ left: b.offsetLeft, width: b.offsetWidth });
-    const from = items.findIndex((i) => i.key === was.current);
-    const to = items.findIndex((i) => i.key === active);
-    if (was.current !== active) slideIn(document.getElementById(`${id}-panel`), to > from ? "fwd" : "back");
-    was.current = active;
   }, [active, id, items]);
+  useFadeOnChange(`${id}-panel`, active);
   return (
     <div ref={row} role="tablist" aria-label={label} className="dev-tabs">
       {pill ? <span aria-hidden="true" className="tab-pill" style={{ left: pill.left, width: pill.width }} /> : null}

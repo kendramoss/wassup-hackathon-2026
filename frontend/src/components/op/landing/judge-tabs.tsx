@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useFadeOnChange } from "../motion";
 import { RulingLink } from "../ui";
 import "./judge-tabs.css";
 
@@ -25,6 +26,7 @@ export function JudgeTabs({
 }) {
   const id = useId();
   const [selected, setSelected] = useState(0);
+  useFadeOnChange(`${id}-panel-${selected}`, selected);
   const vertical = orientation === "vertical";
 
   function moveFocus(event: KeyboardEvent<HTMLButtonElement>, current: number) {

@@ -31,6 +31,7 @@ function mount(props) {
     useRef(init) {
       return (inst.hooks[inst.i++] ??= { current: init });
     },
+    useLayoutEffect() {},
     useEffect(fn, deps) {
       const h = (inst.hooks[inst.i++] ??= { deps: undefined, first: true });
       const changed = h.first || !deps || !h.deps || deps.some((d, k) => !Object.is(d, h.deps[k]));

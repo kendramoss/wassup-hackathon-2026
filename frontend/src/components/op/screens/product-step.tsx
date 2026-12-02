@@ -27,6 +27,7 @@ import { CaseTabs, Elapsed, ErrorBox, Footer, Main, Next } from "../chrome";
 import { MoneyDrawer, hasAnyMoney, hasMoney, moneySummary, productGroups } from "../money-drawer";
 import { opsErrorText } from "../operational-fields";
 import { MarketPicker } from "../market-picker";
+import { useFadeOnChange } from "../motion";
 import type { MarketCode } from "@/lib/market";
 import { Combobox, countryOptions, type ComboOption } from "../combobox";
 import { HtsField } from "../hts-field";
@@ -298,6 +299,7 @@ export function ProductStep() {
 
   // Upload first: the photo or file read is the quickest way in (canvas 12).
   const [tab, setTab] = useState<Tab>("bom");
+  useFadeOnChange("step1-panel", tab);
   // The name the import filled in, so a later answer replaces it but never
   // what the user typed.
   const autoName = useRef("");

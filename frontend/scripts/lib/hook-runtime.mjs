@@ -61,6 +61,9 @@ export function instance(Component, onDirty) {
       const changed = !h.ran || !deps || !same(h.deps, deps);
       if (changed) inst.effects.push({ h, fn, deps });
     },
+    useLayoutEffect(fn, deps) {
+      return inst.dispatcher.useEffect(fn, deps);
+    },
     useContext() {
       return undefined;
     },
