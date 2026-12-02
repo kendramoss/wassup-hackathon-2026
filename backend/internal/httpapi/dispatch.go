@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential/enforce"
 	"log/slog"
 	"strings"
 
@@ -80,6 +81,9 @@ type Dispatch struct {
 	// Authority is the registered non-U.S. market whose engine answered (""
 	// for the U.S. dispatch).
 	Authority string
+	// Hidden is set when privacy replaced at least one value in this case
+	// before any model saw it.
+	Hidden bool
 }
 
 // Regime is the regime whose engine actually produced Result.
@@ -144,6 +148,16 @@ func isSpecialist(regime string) bool {
 // only if the specialist fails (provisional answer). A general error is
 // returned only when nothing else can answer. st may be nil.
 func (a *api) dispatch(ctx context.Context, c domain.Case, st *stages, pin *pinned) (Dispatch, error) {
+	d, err := a.dispatchRun(ctx, c, st, pin)
+	if err == nil {
+		if op, ok := enforce.OperationFrom(ctx); ok && op.Ref().Entries > 0 {
+			d.Hidden = true
+		}
+	}
+	return d, err
+}
+
+func (a *api) dispatchRun(ctx context.Context, c domain.Case, st *stages, pin *pinned) (Dispatch, error) {
 	if a.d.Privacy != nil {
 		clean, err := a.privacyPrepared(ctx, c)
 		if err != nil {
@@ -291,6 +305,12 @@ func (a *api) dispatch(ctx context.Context, c domain.Case, st *stages, pin *pinn
 	return d, nil
 }
 
+// PrivacyFastPath is the auto-accept bar on stated confidence when privacy
+// hid a value from the model. At the normal bar, hidden names raised
+// confidence on a few wrong answers in all three paired development runs;
+// at 0.96 none remained (#999).
+const PrivacyFastPath = 0.96
+
 // decide is the single triage policy site. inScope is false when clarify
 // must not run (out of scope, specialist regimes, scope unavailable).
 // Family bars and the fallback-model check keep their existing order.
@@ -305,6 +325,9 @@ func (a *api) decide(d Dispatch) (domain.Triage, bool) {
 		return marketTriage(d.Result.Prediction, auth), false
 	}
 	tr, inScope := a.decideUS(d)
+	if d.Hidden && tr.Route == domain.RouteAuto && d.Result.Prediction.Confidence < PrivacyFastPath {
+		tr = domain.Triage{Route: domain.RouteNeedsReview, Reason: fmt.Sprintf("confidence %.2f below %.2f: names were hidden from the model", d.Result.Prediction.Confidence, PrivacyFastPath)}
+	}
 	// A market the caller did not choose can still send a U.S. case to
 	// review (D680): U.S. and non-U.S. cues of equal weight, or a weak
 	// non-U.S. hint on a case the router could not label.
