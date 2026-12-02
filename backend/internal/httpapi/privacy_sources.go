@@ -473,26 +473,51 @@ func (a *api) guessSourceFamily(r *http.Request, name, facts string) (family, re
 	return res.Family, res.Reason
 }
 
-// sheetDraft builds a draft from the stored rows of one uploaded spreadsheet,
-// when there is exactly one sheet table and bom.Parse reads at least one
-// part from it (#1180). The rows are the stored, privacy-projected cells, as
+// sheetDraft builds a draft from the stored rows of an uploaded spreadsheet,
+// when every table is a sheet and bom.Parse reads at least one part from one
+// of them (#1180). The rows are the stored, privacy-projected cells, as
 // the AI reader would see them; the response is restored the same way.
 func sheetDraft(sf *extract.SheetFacts, name, family string, tm *planner.Template) (extract.Draft, bool) {
-	if sf == nil || len(sf.Tables) != 1 || sf.Tables[0].Source != extract.TableSheet {
+	if sf == nil || len(sf.Tables) == 0 {
 		return extract.Draft{}, false
 	}
-	var rows [][]string
-	for _, rf := range sf.Tables[0].Rows {
-		if rf.Kind == "" && len(rf.Cells) > 0 {
-			rows = append(rows, rf.Cells)
+	for _, t := range sf.Tables {
+		if t.Source != extract.TableSheet {
+			return extract.Draft{}, false
 		}
 	}
-	p, warnings, err := bom.Parse(rows, bom.Options{Name: name, Family: family, Template: tm})
-	if err != nil || len(p.Components) == 0 {
-		return extract.Draft{}, false
+	// A workbook may hold a cover or notes sheet too: the first sheet that
+	// reads as a parts list and states its parts' groups is the draft. A
+	// sheet with no group column is better read by AI, which assigns them.
+	for _, t := range sf.Tables {
+		var rows [][]string
+		for _, rf := range t.Rows {
+			if rf.Kind == "" && len(rf.Cells) > 0 {
+				rows = append(rows, rf.Cells)
+			}
+		}
+		p, warnings, err := bom.Parse(rows, bom.Options{Name: name, Family: family, Template: tm})
+		if err != nil || !statesGroups(p) {
+			continue
+		}
+		if warnings == nil {
+			warnings = []string{}
+		}
+		return extract.Draft{Source: "sheet", Product: p, Plants: []extract.Plant{}, Components: []extract.Row{}, Operations: []extract.Row{}, Warnings: warnings, Questions: []extract.Question{}}, true
 	}
-	if warnings == nil {
-		warnings = []string{}
+	return extract.Draft{}, false
+}
+
+// statesGroups is whether a parsed sheet has parts and gives every part a
+// group of the template (#1180).
+func statesGroups(p domain.Product) bool {
+	if len(p.Components) == 0 {
+		return false
 	}
-	return extract.Draft{Source: "sheet", Product: p, Plants: []extract.Plant{}, Components: []extract.Row{}, Operations: []extract.Row{}, Warnings: warnings, Questions: []extract.Question{}}, true
+	for _, c := range p.Components {
+		if c.Group == "" {
+			return false
+		}
+	}
+	return true
 }

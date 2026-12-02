@@ -13,10 +13,12 @@ import (
 	"strings"
 
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/apikey"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/bom"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential/enforce"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential/workflow"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/domain"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/extract"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/store"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/teams"
 )
@@ -322,7 +324,8 @@ func (a *api) beginPrivacy(r *http.Request, body any) (*http.Request, func(), an
 
 // withoutHandlerTables drops the rows of the projected typed tables from the
 // body an extraction handler reads, keeping each table's file, part, source and
-// fixed reasons (the draft warns from those). The facts were already
+// fixed reasons (the draft warns from those), except a small spreadsheet,
+// whose sheets keep their rows for the code parser (#1180). The facts were already
 // regenerated from the rows, the draft never carries them, and they would
 // double the body the handler's size limit counts, halving the size of
 // document that can be extracted.
@@ -339,6 +342,21 @@ func withoutHandlerTables(source string, body any) any {
 	if !ok {
 		return body
 	}
+	// Spreadsheet sheets small enough to be a parts list keep their rows: the
+	// handler reads it with code (sheetDraft), keeping the file's own groups
+	// and plant capabilities (#1180). Without them it fell back to the AI
+	// reader every time. bom.Parse refuses more than bom.MaxRows rows anyway.
+	keepRows, total := len(tables) > 0, 0
+	for _, t := range tables {
+		tm, ok := t.(map[string]any)
+		rows, hasRows := tm["rows"].([]any)
+		if !ok || !hasRows || tm["source"] != extract.TableSheet {
+			keepRows = false
+			break
+		}
+		total += len(rows)
+	}
+	keepRows = keepRows && total <= bom.MaxRows+20
 	slim := make([]any, 0, len(tables))
 	for _, t := range tables {
 		tm, ok := t.(map[string]any)
@@ -346,6 +364,9 @@ func withoutHandlerTables(source string, body any) any {
 			return body
 		}
 		keep := map[string]any{}
+		if keepRows {
+			keep["rows"] = tm["rows"]
+		}
 		for _, k := range []string{"file", "part", "source", "reason"} {
 			if v, has := tm[k]; has {
 				keep[k] = v
