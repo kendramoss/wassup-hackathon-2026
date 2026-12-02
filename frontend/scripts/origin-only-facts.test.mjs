@@ -56,3 +56,11 @@ test("edited baseline with no family still reconciles to structured facts", () =
 test("paste tab is unchanged", () => {
   assert.equal(predictBody(input({ tab: "paste", facts: "pasted" })).facts, "pasted");
 });
+
+// #1283: a plant with no name is written as its country, never a made-up name.
+test("an unnamed plant reads 'in <country>'", () => {
+  const f = structuredFacts({ name: "Kettle", components: [{ name: "Heating element", made_in: "China" }], operations: [{ name: "Final assembly", plant: "p1" }], plants: [{ id: "p1", name: "", country: "Vietnam" }] });
+  assert.match(f, /- Final assembly in Vietnam\n/);
+  assert.match(f, /Plants:\n- Vietnam\n/);
+  assert.doesNotMatch(f, /plant,/i);
+});

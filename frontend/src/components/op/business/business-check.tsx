@@ -521,7 +521,8 @@ function CheckForm({ draft, initialStep, focusCodes = false }: { draft: Draft | 
       : {
           name: name.trim(),
           family: bom?.family ?? (family || undefined),
-          plants: [{ id: "p1", name: "Assembly plant", country: matchCountry(assembly)! }],
+          // No plant name: the visitor gave none, and the letter must not invent one (#1283).
+          plants: [{ id: "p1", name: "", country: matchCountry(assembly)! }],
           components,
           operations: [{ name: "Final assembly", plant: "p1" }],
         };

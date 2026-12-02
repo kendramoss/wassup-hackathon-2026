@@ -25,6 +25,9 @@ export function structuredFacts(p: Shape & { name: string }): string {
   const where = (id?: string) => {
     const pl = id ? plants.find((x) => x.id === id) : undefined;
     if (!pl) return "";
+    // A plant with no name is a country only: "in Vietnam", not a made-up
+    // plant (#1283). Keep in step with backend extract.StructuredFacts.
+    if (!pl.name && pl.country) return ` in ${pl.country}`;
     const label = [pl.name, pl.country].filter(Boolean).join(", ");
     return label ? ` at ${label}` : "";
   };
