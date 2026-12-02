@@ -507,13 +507,19 @@ func sheetDraftWhy(sf *extract.SheetFacts, name, family string, tm *planner.Temp
 				rows = append(rows, rf.Cells)
 			}
 		}
-		p, warnings, err := bom.Parse(rows, bom.Options{Name: name, Family: family, Template: tm})
+		n := name
+		if n == "" {
+			// A sheet sent without a product name: a stand-in the draft shows
+			// for the user to change, so the rows are still read by code.
+			n = "Your product"
+		}
+		p, warnings, err := bom.Parse(rows, bom.Options{Name: n, Family: family, Template: tm})
 		switch {
 		case len(rows) == 0:
-			why += fmt.Sprintf("sheet%d:no_rows(%d table rows) ", i+1, len(t.Rows))
+			why += fmt.Sprintf("+s%d:no_rows:%d", i+1, len(t.Rows))
 			continue
 		case err != nil:
-			why += fmt.Sprintf("sheet%d:parse_%s(%d rows) ", i+1, parseErrKind(err), len(rows))
+			why += fmt.Sprintf("+s%d:%s:%d", i+1, parseErrKind(err), len(rows))
 			continue
 		case !statesGroups(p):
 			n := 0
@@ -522,7 +528,7 @@ func sheetDraftWhy(sf *extract.SheetFacts, name, family string, tm *planner.Temp
 					n++
 				}
 			}
-			why += fmt.Sprintf("sheet%d:no_group(%d of %d parts, %d warnings) ", i+1, n, len(p.Components), len(warnings))
+			why += fmt.Sprintf("+s%d:no_group:%d/%d", i+1, n, len(p.Components))
 			continue
 		}
 		if warnings == nil {
@@ -530,13 +536,19 @@ func sheetDraftWhy(sf *extract.SheetFacts, name, family string, tm *planner.Temp
 		}
 		return extract.Draft{Source: "sheet", Product: p, Plants: []extract.Plant{}, Components: []extract.Row{}, Operations: []extract.Row{}, Warnings: warnings, Questions: []extract.Question{}}, true, ""
 	}
-	return extract.Draft{}, false, strings.TrimSpace(why)
+	return extract.Draft{}, false, strings.TrimPrefix(why, "+")
 }
 
 // parseErrKind names a bom.Parse error without any cell value.
 func parseErrKind(err error) string {
 	m := err.Error()
 	switch {
+	case strings.Contains(m, "product name is required"):
+		return "no_name"
+	case strings.Contains(m, "made_in is required"):
+		return "made_in"
+	case strings.Contains(m, "hts"):
+		return "hts"
 	case strings.Contains(m, "header row needs"):
 		return "header"
 	case strings.Contains(m, "name and country are required"):
