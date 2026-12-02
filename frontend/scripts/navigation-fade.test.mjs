@@ -173,6 +173,28 @@ test("a page that never gets a main gives up after the wait, silently", () => {
   assert.equal(w.watchers[0].live, false);
 });
 
+// #1241: the default timers must be called with the global as `this`. The
+// browser's setTimeout throws "Illegal invocation" otherwise; these stand-ins
+// do the same, so the default env is tested as the browser runs it.
+test("default env: no Illegal invocation when the main is not ready yet", () => {
+  const realSet = globalThis.setTimeout, realClear = globalThis.clearTimeout, realObs = globalThis.MutationObserver;
+  const strict = (real) => function (...a) {
+    if (this !== undefined && this !== globalThis) throw new TypeError("Illegal invocation");
+    return real(...a);
+  };
+  globalThis.setTimeout = strict(realSet);
+  globalThis.clearTimeout = strict(realClear);
+  globalThis.MutationObserver = class { observe() {} disconnect() {} };
+  try {
+    const stop = fadeMainWhenReady({ body: {}, querySelectorAll: () => [main(true, true)] });
+    assert.doesNotThrow(stop);
+  } finally {
+    globalThis.setTimeout = realSet;
+    globalThis.clearTimeout = realClear;
+    globalThis.MutationObserver = realObs;
+  }
+});
+
 const read = (p) => readFile(new URL(p, import.meta.url), "utf8");
 
 test("no directional slide or row entrance is left", async () => {

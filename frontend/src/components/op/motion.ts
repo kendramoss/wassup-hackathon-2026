@@ -119,7 +119,16 @@ type Env = { Observer: typeof MutationObserver; setTimeout: typeof setTimeout; c
 // After a page switch: fade the page once its real <main> is on screen. That
 // may be now, or later when streamed content replaces a loading placeholder,
 // a cached page is shown again, or a busy main finishes. Returns a cancel.
-export function fadeMainWhenReady(doc: Document = document, waitMs = 10000, env: Env = { Observer: MutationObserver, setTimeout, clearTimeout }): () => void {
+// The timers are wrapped, not passed as is: called as env.setTimeout, the
+// browser's own setTimeout gets `this = env` and throws "Illegal invocation"
+// (#1241), which crashed the answers page after a check.
+const browserEnv = (): Env => ({
+  Observer: MutationObserver,
+  setTimeout: ((fn: () => void, ms?: number) => globalThis.setTimeout(fn, ms)) as typeof setTimeout,
+  clearTimeout: ((t?: ReturnType<typeof setTimeout>) => globalThis.clearTimeout(t)) as typeof clearTimeout,
+});
+
+export function fadeMainWhenReady(doc: Document = document, waitMs = 10000, env: Env = browserEnv()): () => void {
   const now = visibleMain(doc);
   if (now) {
     fadeIn(now);
