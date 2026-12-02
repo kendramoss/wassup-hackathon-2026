@@ -314,6 +314,10 @@ func StructuredFacts(p domain.Product) string {
 		}
 		for _, pl := range p.Plants {
 			if pl.ID == id {
+				// An unnamed plant is its country (#1283), as in the frontend.
+				if strings.TrimSpace(pl.Name) == "" && pl.Country != "" {
+					return " in " + pl.Country
+				}
 				if l := label(pl); l != "" {
 					return " at " + l
 				}

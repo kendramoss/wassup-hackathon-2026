@@ -165,6 +165,14 @@ export const toolExamples: Record<ToolName, Example> = {
       note: "Canada marking review. Not a ruling.",
     },
   },
+  check_adcvd_exposure: {
+    input: { parts: [{ name: "Diamond saw blade", hts: "8202.39", origin: "China" }] },
+    output: {
+      snapshot: "2026-11-27",
+      parts: [{ name: "Diamond saw blade", status: "possible_exposure", matches: [{ cases: ["A-570-900"], country: "China", product: "Diamond Sawblades and Parts Thereof" }] }],
+      notice: "HTS numbers in a scope are for convenience; the written scope of the order governs.",
+    },
+  },
   check_usmca_origin_rule: {
     input: { destination: "US", regime: "usmca", good_hs: "8202.31", rvc_method: "transaction_value", transaction_value: "100", vnm: "40" },
     output: { status: "needs_information", regime: "usmca", missing_facts: [{ field: "profile.simple_goods_confirmed" }] },
@@ -238,7 +246,7 @@ export const endpoints = {
   ruling: {
     label: "GET /v1/rulings/{id}",
     status: "200",
-    command: curl("GET", `/v1/rulings/${rulingId}`, undefined, false),
+    command: curl("GET", `/v1/rulings/${rulingId}`),
     output: rulingPreview,
     note: "Public CBP ruling lookup. API key optional.",
   },
@@ -277,6 +285,7 @@ export const fieldInfo: Record<string, string> = {
   check: "Which check the answers are for, for example family.",
   expected_updated_at: "The case’s last change time you read. Leave empty on a first save.",
   family_answers: "Your answers to the case’s follow-up questions.",
+  parts: "The parts, each with a name, where it is made and, if you have it, its tariff code.",
 };
 
 // The route's request, built from the MCP tool's example. IDs move into the

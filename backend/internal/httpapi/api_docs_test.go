@@ -167,6 +167,10 @@ func TestOpenAPIFirstServerIsHosted(t *testing.T) {
 func TestMCPToolLimitClassesMatchServer(t *testing.T) {
 	doc := readDoc(t, "docs", "MCP.md")
 	classes := routeClasses(t)
+	src, err := os.ReadFile("server.go")
+	if err != nil {
+		t.Fatal(err)
+	}
 	row := regexp.MustCompile("(?m)^\\| `([a-z_]+)` \\| `([A-Z]+) ([^`?]+)[^`]*`[^|]*\\| ([^|]+) \\|")
 	words := map[string]string{"light": "light", "heavy": "heavy", "basic": "basic", "lookup": "ruling lookup"}
 	n := 0
@@ -178,7 +182,10 @@ func TestMCPToolLimitClassesMatchServer(t *testing.T) {
 			t.Errorf("%s: MCP.md names %q, which server.go does not register", tool, route)
 			continue
 		}
-		if !strings.HasPrefix(class, words[c]) {
+		// A route registered under two classes (with and without a flag)
+		// may name either first, as long as it names this one.
+		twice := strings.Count(string(src), strconv.Quote(route)+", a.") > 1
+		if !strings.HasPrefix(class, words[c]) && (!twice || !strings.Contains(class, words[c])) {
 			t.Errorf("%s: MCP.md gives limit class %q, but %s is %s in server.go", tool, class, route, c)
 		}
 	}

@@ -21,14 +21,15 @@ info:
 
     Calling the hosted API (first server below): paths are under `https://undelabs.dev/api`,
     for example `POST https://undelabs.dev/api/v1/cases/predict`. `/health` is not proxied.
-    With an API key, send it as `X-API-Key: op_...`; REST does not accept
-    `Authorization: Bearer` (only the MCP endpoint, `https://undelabs.dev/mcp`, maps a bearer
-    key to `X-API-Key`). Without a key, the proxy identifies you by the `op_visitor` cookie it
-    sets on your first request (HttpOnly, one year) and sends it to the API as `X-Visitor-ID`;
-    an `X-Visitor-ID` header sent by a caller is not forwarded. Keep the cookie, or a later
-    request cannot see the case you made (404). With curl, use a cookie jar on every call:
-    `curl -c jar -b jar -X POST https://undelabs.dev/api/v1/cases/predict -H "Content-Type: application/json" -d '{"date": "2026-06-01", "facts": "..."}'`,
-    then `curl -c jar -b jar https://undelabs.dev/api/v1/cases/<case_id>`.
+    Send an API key as `X-API-Key: op_...`; REST does not accept `Authorization: Bearer`
+    (only the MCP endpoint, `https://undelabs.dev/mcp`, maps a bearer key to `X-API-Key`).
+    On undelabs.dev (`STRICT_AUTH=on`, with the privacy layer) predict, every case route and
+    ruling search and fetch need a key or a signed-in session: without one they return 401
+    `unauthenticated`. The pinned demos, `/v1/demos*`, `/v1/eval/summary` and `/v1/duty-rates`
+    answer without one. The proxy also sets an `op_visitor` cookie and sends it as
+    `X-Visitor-ID`; it scopes cases where strict auth is off, but it is not authentication.
+    For example:
+    `curl -X POST https://undelabs.dev/api/v1/cases/predict -H "X-API-Key: op_..." -H "Content-Type: application/json" -d '{"date": "2026-06-01", "facts": "..."}'`.
 
     Security and limits (D137): the full list of auth modes, limits, quotas, spend caps, size
     limits, timeouts, headers and logging is in `docs/api/SECURITY.md`. In short:
@@ -77,7 +78,7 @@ info:
 
     Audit trail (#284): a tenant-scoped, append-only audit stream that is separate from the case history. It is off unless an operator configures it: `AUDIT` defaults to `auto`, which turns it on only when `AUDIT_ACTOR_KEY` is set, and `on` without a key fails at startup. When it is off, no event is recorded, the two `/v1/audit*` routes are not registered (404) and sensitive writes are not gated; nothing here says any deployment has it enabled. When it is on, the sensitive writes (case delete, workspace invite, join, role change, member removal or leave, API-key issue and disable) write an intent record first; if that record cannot be written the request is 503 `audit_unavailable` and nothing changes. Other writes proceed even if their intent cannot be recorded. If the completion record cannot be written after a change was made, the change is not rolled back and the response keeps its true status, with the header `X-Audit-Incomplete: completion-not-recorded`; the header can appear on any audited non-streaming route, on a success or an error response (every mutating route, a recording or preview export of a non-pinned case, the audit reads and the API-key list), and not only on the fail-closed operations that can answer 503; a Server-Sent-Events response has already committed its 200 before the work runs, so that header cannot be sent there, and the stream path writes its completion record before the final `done` or `error` event instead. In both cases the trail holds an intent with no completion, which `GET /v1/audit/verify` can report as an unresolved intent only on its final call, as of the verified snapshot, and not as an exact count when its own `complete` is false. Allowed ordinary case reads are not audited: the trail records writes, recording exports, previews of non-pinned cases, authorization denials and audit reads, so it is not a complete record of who read confidential data. Audit writes and the case, workspace or key writes are separate stores and are not atomic with each other. Event times are the server clock in microseconds and never go backwards within a tenant. The hash chain is tamper evidence by the application only: it is not immutable or WORM storage, does not protect against someone with write access to the datastore, and this is audit-readiness support, not SOC 2 certification.
 
-    Strict auth (#283, `STRICT_AUTH=on`, default off, same values as `CASE_OWNERSHIP`; any other value fails startup): private case operations (creating, listing and every route on a non-pinned case) require a verified identity, meaning a validated user token, an API key or the admin token. An `X-Visitor-ID` alone is not authentication and gets 401 `unauthenticated`, identical for missing, hidden and unknown cases. Pinned demos, `/v1/demos*`, `/v1/rulings`, `/v1/eval/summary`, `/v1/duty-rates`, `/v1/rcep/check`, `/v1/usmca/check`, `/health` and the stateless `/v1/products/*` helpers stay open. With it off nothing changes.
+    Strict auth (#283, `STRICT_AUTH=on`, default off, same values as `CASE_OWNERSHIP`; any other value fails startup): private case operations (creating, listing and every route on a non-pinned case) require a verified identity, meaning a validated user token, an API key or the admin token. An `X-Visitor-ID` alone is not authentication and gets 401 `unauthenticated`, identical for missing, hidden and unknown cases. Pinned demos, `/v1/demos*`, `/v1/rulings`, `/v1/eval/summary`, `/v1/duty-rates`, `/v1/rcep/check`, `/v1/usmca/check`, `/health` and the stateless `/v1/products/*` helpers pass this check. With the privacy layer on (as on undelabs.dev), a route whose answer passes through it, ruling search and fetch included, still refuses a caller with no verified identity (401 `unauthenticated`). With it off nothing changes.
 
     API keys (D69, `API_KEYS=on`, off by default): brokers may call the API with `X-API-Key: op_...` (securityScheme `ApiKey`). Every `/v1` request with a key is checked (unknown or disabled: 401 `unauthorized`) and counted against the key's daily quota (spent: 429 `quota_exceeded`, `Retry-After` at the next UTC day). A key has its own rate-limit buckets, sees the pinned demos and its own cases only (a workspace key made with a role, viewer or editor, also acts on its workspace's cases, never as an admin, D961), and its cases are hidden from everyone else but the admin, whatever `CASE_OWNERSHIP` says. The admin issues, lists and disables keys under `/v1/admin/api-keys`. Signed-in users also create, list and revoke their own keys under `/v1/api-keys` when `TEAMS` is on (#788): the owner comes from the verified sign-in, the quota is fixed at 200 requests per UTC day, and the secret is returned only on creation.
 
@@ -87,7 +88,7 @@ security:
   - ApiKey: []
 servers:
   - url: https://undelabs.dev/api
-    description: Hosted, through the site's proxy (paths under /api; send X-API-Key, or keep the op_visitor cookie without a key)
+    description: Hosted, through the site's proxy (paths under /api; send X-API-Key)
   - url: http://localhost:8080
     description: Local (`make run`)
 paths:
