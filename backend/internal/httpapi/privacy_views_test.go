@@ -9,6 +9,7 @@ import (
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/media"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/store"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -214,14 +215,10 @@ func TestPinnedDemoReferenceClonesIntoNewOwnedCase(t *testing.T) {
 		enableWorkflowPrivacy(t, d)
 	})
 	code, source := hs.doAs(t, "GET", "/v1/cases/pinned-source", "", user("demo-cloner"))
-	if code != 200 {
+	if code != 200 || !strings.Contains(stringMustJSON(source), "Oddleigh") {
 		t.Fatal(code, source)
 	}
-	ref, _ := source["source_id"].(string)
-	if ref == "" {
-		t.Fatal("demo has no authorized clone reference")
-	}
-	code, out := hs.doAs(t, "POST", "/v1/cases/predict", `{"source_id":"`+ref+`","date":"2026-01-01"}`, user("demo-cloner"))
+	code, out := hs.doAs(t, "POST", "/v1/cases/predict", `{"facts":`+strconv.Quote(source["facts"].(string))+`,"date":"2026-01-01"}`, user("demo-cloner"))
 	if code != 201 || out["id"] == "pinned-source" {
 		t.Fatalf("clone %d %v", code, out)
 	}
