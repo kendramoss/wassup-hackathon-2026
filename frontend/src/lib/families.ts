@@ -104,7 +104,19 @@ export function hasPlanTemplate(c: { product?: unknown; family?: string | null }
   return Boolean(c.product && c.family && families.some((f) => f.id === c.family));
 }
 
-// Whether a plan can be shown: one is stored, or the search can run (#1281).
-export function canPlan(c: { product?: unknown; family?: string | null; plan?: unknown }): boolean {
-  return Boolean(c.plan) || hasPlanTemplate(c);
+type Grouped = { group?: string | null };
+
+// Whether a part or step sits in one of the family's production steps other
+// than final assembly: with none, the search has nothing to move (#1281).
+export function hasMovableStep(c: { product?: { components?: Grouped[] | null; operations?: Grouped[] | null } | null; family?: string | null }): boolean {
+  const f = families.find((x) => x.id === c.family);
+  if (!f) return false;
+  const ids = new Set(f.groups.map((g) => g.id).filter((g) => g !== "final_assembly"));
+  return [...(c.product?.components ?? []), ...(c.product?.operations ?? [])].some((x) => Boolean(x.group && ids.has(x.group)));
+}
+
+// Whether a plan can be shown: one is stored, or the search can run and has
+// a production step to move (#1281).
+export function canPlan(c: { product?: { components?: Grouped[] | null; operations?: Grouped[] | null } | null; family?: string | null; plan?: unknown }): boolean {
+  return Boolean(c.plan) || (hasPlanTemplate(c) && hasMovableStep(c));
 }

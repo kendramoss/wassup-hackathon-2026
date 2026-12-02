@@ -113,14 +113,16 @@ export function Scenarios({ id, c, setCase }: CaseCtx) {
   const sc = c.scenarios ?? [];
   // A parts list with no product type can't be moved: the run would be
   // refused (#1281), so say what is missing instead of offering it.
-  if (product && sc.length === 0 && !hasPlanTemplate(c))
+  if (product && sc.length === 0 && !(hasPlanTemplate(c) && groups.length > 0))
     return (
       <Main className="flex flex-col gap-4">
         <p className="eyebrow">Optional</p>
         <h1 className="text-[34px] font-medium leading-tight tracking-[-0.03em] sm:text-[40px]">Try other setups</h1>
-        <p className="read max-w-[760px] text-lg text-body">To try other setups, add the product type. This check doesn&apos;t have one.</p>
+        <p className="read max-w-[760px] text-lg text-body">
+          {hasPlanTemplate(c) ? "To try other setups, each part needs its production step. This check doesn't have them." : "To try other setups, add the product type. This check doesn't have one."}
+        </p>
         <div>
-          <ButtonLink href={`/cases/new?from=${encodeURIComponent(id)}`}>Add the product type →</ButtonLink>
+          <ButtonLink href={`/cases/new?from=${encodeURIComponent(id)}`}>{hasPlanTemplate(c) ? "Check again in the full form →" : "Add the product type →"}</ButtonLink>
         </div>
       </Main>
     );

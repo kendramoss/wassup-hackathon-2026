@@ -29,6 +29,8 @@ const plainError = (e: unknown) => {
   const busy = unavailableMessage(e);
   if (busy) return `This file did not import. ${busy}`;
   const m = e instanceof ApiError || e instanceof Error ? e.message : "";
+  // #1262: a sheet with no country column is refused at once.
+  if (/country:missing/.test(m)) return "This file has no country column. Add a column named Country, or type the parts below.";
   return m
     ? `This file did not import: ${m.replace(/\.$/, "")}.`
     : "This file did not import. Try again, or use the full form.";

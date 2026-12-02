@@ -25,7 +25,7 @@ const R = copy.review;
 const product = {
   name: "W",
   plants: [{ id: "a", name: "A", country: "China" }, { id: "b", name: "B", country: "Vietnam" }, { id: "c", name: "C", country: "India" }],
-  components: [{ name: "x", made_in: "China" }],
+  components: [{ name: "x", made_in: "China", group: "pcba_manufacturing" }],
   operations: [],
 };
 const move = (extra = {}) => ({

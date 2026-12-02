@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { canPlan, hasPlanTemplate } from "../src/lib/families.ts";
+import { canPlan, hasMovableStep, hasPlanTemplate } from "../src/lib/families.ts";
 import { plantName, plantOption } from "../src/lib/plant-label.ts";
 import { rowNote } from "../src/lib/triage-csv.ts";
 import { structuredFacts } from "../src/lib/product-facts-reconcile.ts";
@@ -14,7 +14,11 @@ test("canPlan: a stored plan or a product type with a template", () => {
   const typed = { product: { name: "Kettle", components: [{ name: "Heating element", made_in: "China" }], plants: [{ id: "p1", country: "Vietnam" }] } };
   assert.equal(canPlan(typed), false);
   assert.equal(hasPlanTemplate(typed), false);
-  assert.equal(canPlan({ ...typed, family: "motorised_tools_small_appliances" }), true);
+  // A product type with typed parts in no production step still has nothing to move.
+  assert.equal(canPlan({ ...typed, family: "motorised_tools_small_appliances" }), false);
+  const grouped = { ...typed, product: { ...typed.product, components: [{ name: "Heating element", made_in: "China", group: "heating_element" }] } };
+  assert.equal(canPlan({ ...grouped, family: "motorised_tools_small_appliances" }), true);
+  assert.equal(hasMovableStep({ ...grouped, family: "motorised_tools_small_appliances" }), true);
   assert.equal(canPlan({ ...typed, plan: { moves: [] } }), true);
 });
 
@@ -85,4 +89,26 @@ test("plant labels hide privacy tokens", () => {
 // #1291: on an example the page says the setups are not saved.
 test("scenarios: an example says runs are not saved", () => {
   assert.match(read("../src/components/op/screens/scenarios-view.tsx"), /This is an example, so your setups are not saved\./);
+});
+
+// #1281 (live follow-up): an uploaded file with no product type can still
+// get one, and "See changes" shows only when a part can move.
+test("business check: the type picker stays for a file with no type; changes need a movable part", () => {
+  const check = read("../src/components/op/business/business-check.tsx");
+  assert.match(check, /\{!bom\?\.family && \(/);
+  assert.match(check, /family: bom\?\.family \|\| family \|\| undefined/);
+  const answers = read("../src/components/op/business/business-answers.tsx");
+  assert.match(answers, /us && canPlan\(c\) \? \(/);
+  assert.match(answers, /say which production step each part belongs to/);
+});
+
+test("plan: no tooltip text inline in the search intro", () => {
+  const plan = read("../src/components/op/screens/plan-step.tsx");
+  assert.doesNotMatch(plan, /A plan is shown when its\{" "\}\s*<Term/);
+  assert.match(plan, /earlier rulings back the move with a score of at least \{BAR\}/);
+});
+
+// #1262: a sheet with no country column says so in plain words.
+test("parts list: a missing country column has a plain message", () => {
+  assert.match(read("../src/components/op/business/business-bom-drop.tsx"), /This file has no country column\./);
 });

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { Explained, Term } from "../term";
+import { Explained } from "../term";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, opLock, opsActive, saveEconomics, streamPlan, withStaleFlags, type CaseResponse, type Economics, type MoveRef, type Plan, type PlanEstimate, type PlanRequest, type PlanResult, type Product } from "@/lib/api/client";
 import { VIEWER_REASON, caseReadOnly, writeGate } from "@/lib/roles";
@@ -19,7 +19,7 @@ import { isCostRejection, netText } from "../ops-view";
 import { PrefillBar } from "../money-prefill";
 import { PlanRuleChip, PlanRuleNote, planRuleCaption } from "../plan-rule";
 import { EconomicsEditor, MoveIncludes, PlantDiagram, TierChip, agreementWords, andList, backtestView, moveKey, movePhrase, movedParts, partsMoved, rejectionLabels, smallestSupported, type ActualChangeExtras, type BacktestView } from "../plan-bits";
-import { hasPlanTemplate, planTemplateVersion } from "@/lib/families";
+import { canPlan, hasPlanTemplate, planTemplateVersion } from "@/lib/families";
 import { planTarget } from "../plan-target";
 import { ReviewNote } from "../review-note";
 import { backtestState, type DemoChangeLookup } from "../plan-bits";
@@ -40,7 +40,7 @@ function PlanScreen(ctx: CaseCtx) {
   // planner has no template for): the search would fail with backend text.
   // A stored plan is still shown. A case with no parts keeps the "add parts
   // and plants" hint below.
-  if (!ctx.c.plan && ctx.c.product?.components?.length && !hasPlanTemplate(ctx.c)) return <NoPlanTemplate id={ctx.id} family={ctx.c.family} />;
+  if (!ctx.c.plan && ctx.c.product?.components?.length && !canPlan(ctx.c)) return <NoPlanTemplate id={ctx.id} family={ctx.c.family} noSteps={hasPlanTemplate(ctx.c)} />;
   return <PlanSearch {...ctx} />;
 }
 
@@ -55,7 +55,7 @@ export function isNoTemplateError(e: unknown): boolean {
 
 // No plan template for this product: the next step is a ruling request for a
 // broker, or a new case with a family that has a template.
-export function NoPlanTemplate({ id, family }: { id: string; family?: string }) {
+export function NoPlanTemplate({ id, family, noSteps = false }: { id: string; family?: string; noSteps?: boolean }) {
   const stepNo = useStepLabel("plan", "Step 3 of 4");
   return (
     <>
@@ -65,8 +65,10 @@ export function NoPlanTemplate({ id, family }: { id: string; family?: string }) 
           <h1 className="text-xl tracking-[-0.04em]">No production changes to show for this product yet</h1>
           <p className="duo max-w-[72ch] text-sm text-dim">
             To find changes that could lower the import tax, UndeLabs needs to know the product type and which production step each part
-            belongs to. {family ? "This product type is not covered yet." : "This check has no product type."} Check the product again with a
-            product type, or ask a customs broker to review the answer you have.
+            belongs to.{" "}
+            {noSteps
+              ? "This check doesn't say which step each part belongs to. Check the product again in the full form, or ask a customs broker to review the answer you have."
+              : `${family ? "This product type is not covered yet." : "This check has no product type."} Check the product again with a product type, or ask a customs broker to review the answer you have.`}
           </p>
         </div>
         <NextSteps
@@ -482,8 +484,7 @@ function PlanSearch({ id, c, setCase }: CaseCtx) {
                 Search moves to <Flag country={target} size={12} /> {target}
               </Button>
               <p className="duo mt-2 max-w-[80ch] text-xs text-dim">
-                Each move is predicted by the origin engine and checked against earlier CBP rulings. {estimate ? estimateWords(estimate) : copy.plan.usuallySentence} A plan is shown when its{" "}
-                <Term explain={copy.terms.check.text}>precedent check</Term> is at least {BAR}.
+                Each move is predicted by the origin engine and checked against earlier CBP rulings. {estimate ? estimateWords(estimate) : copy.plan.usuallySentence} A plan is shown when earlier rulings back the move with a score of at least {BAR}.
               </p>
             </div>
             <div>

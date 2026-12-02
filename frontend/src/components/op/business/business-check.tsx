@@ -517,15 +517,15 @@ function CheckForm({ draft, initialStep, focusCodes = false }: { draft: Draft | 
     // Codes typed here go on the file's own parts too, matched by name.
     const typedHs = new Map(needsCodes ? parts.filter((p) => p.hs?.trim()).map((p) => [p.name.trim().toLowerCase(), hsClean(p.hs)]) : []);
     const product = fromFile
-      ? { ...bom.product, name: name.trim(), components: bom.product.components.map((c) => (typedHs.has(c.name.trim().toLowerCase()) ? { ...c, hts: typedHs.get(c.name.trim().toLowerCase()) } : c)) }
+      ? { ...bom.product, name: name.trim(), ...(!bom.family && family ? { family } : {}), components: bom.product.components.map((c) => (typedHs.has(c.name.trim().toLowerCase()) ? { ...c, hts: typedHs.get(c.name.trim().toLowerCase()) } : c)) }
       : {
           name: name.trim(),
-          family: bom?.family ?? (family || undefined),
+          family: bom?.family || family || undefined,
           plants: [{ id: "p1", name: "", country: matchCountry(assembly)! }],
           components,
           operations: [{ name: "Final assembly", plant: "p1" }],
         };
-    const base = predictBody({ date: today(), tab: "parts", name, hts: (needsCodes && hsClean(productHs)) || bom?.product.hts || "", family: bom?.family ?? family, facts: "", product, extra: {} });
+    const base = predictBody({ date: today(), tab: "parts", name, hts: (needsCodes && hsClean(productHs)) || bom?.product.hts || "", family: bom?.family || family, facts: "", product, extra: {} });
     // Keep one slot free under the four-request per-user limit.
     // The steps shown are the first country's.
     const order = ordered(markets);
@@ -731,7 +731,7 @@ function CheckForm({ draft, initialStep, focusCodes = false }: { draft: Draft | 
                 {fieldError(`${id}-name`)}
                 <span id={`${id}-name-help`} className="biz-help">A short name is enough.</span>
               </div>
-              {!bom && (
+              {!bom?.family && (
                 <div className="biz-field">
                   <label htmlFor={`${id}-family`}>Product type <span className="biz-help">(optional)</span></label>
                   <select id={`${id}-family`} className="min-h-12 w-full rounded-lg border border-line bg-sheet px-3.5 text-base text-ink" value={family} onChange={(e) => setFamily(e.target.value)}>
