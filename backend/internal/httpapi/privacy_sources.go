@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/bom"
@@ -507,6 +508,7 @@ func sheetDraftWhy(sf *extract.SheetFacts, name, family string, tm *planner.Temp
 				rows = append(rows, rf.Cells)
 			}
 		}
+		rows = unmaskGroupCells(rows, tm)
 		if sheetRowsHook != nil {
 			sheetRowsHook(rows)
 		}
@@ -540,6 +542,80 @@ func sheetDraftWhy(sf *extract.SheetFacts, name, family string, tm *planner.Temp
 		return extract.Draft{Source: "sheet", Product: p, Plants: []extract.Plant{}, Components: []extract.Row{}, Operations: []extract.Row{}, Warnings: warnings, Questions: []extract.Question{}}, true, ""
 	}
 	return extract.Draft{}, false, strings.TrimPrefix(why, "+")
+}
+
+// maskToken is one privacy token, such as [PERSON_l7s7iflf3pwk].
+var maskToken = regexp.MustCompile(`\[[A-Z]+(?:_[A-Z]+)*_[a-z0-9]+\]`)
+
+// unmaskGroupCells restores group ids in the Group and capabilities columns
+// that the privacy layer masked in part (#1180): a part named "fan" is
+// private, so motor_fan_assembly arrives as motor_[PERSON_x]_assembly. Group
+// ids are a public, closed list, so a masked id that fits exactly one of the
+// template's ids is that id. Other cells are left as they are.
+func unmaskGroupCells(rows [][]string, tm *planner.Template) [][]string {
+	if tm == nil || len(rows) == 0 {
+		return rows
+	}
+	var cols []int
+	for i, h := range rows[0] {
+		h = strings.ToLower(h)
+		if strings.Contains(h, "group") || strings.Contains(h, "capabilit") {
+			cols = append(cols, i)
+		}
+	}
+	if len(cols) == 0 {
+		return rows
+	}
+	fix := func(piece string) string {
+		v := strings.TrimSpace(piece)
+		if !maskToken.MatchString(v) || !strings.Contains(maskToken.ReplaceAllString(v, ""), "_") {
+			return piece
+		}
+		var pat strings.Builder
+		pat.WriteString("^")
+		last := 0
+		for _, m := range maskToken.FindAllStringIndex(v, -1) {
+			pat.WriteString(regexp.QuoteMeta(v[last:m[0]]))
+			pat.WriteString("[a-z0-9]+(?:_[a-z0-9]+)*")
+			last = m[1]
+		}
+		pat.WriteString(regexp.QuoteMeta(v[last:]))
+		pat.WriteString("$")
+		re, err := regexp.Compile(pat.String())
+		if err != nil {
+			return piece
+		}
+		found := ""
+		for _, g := range tm.Groups {
+			if re.MatchString(g.ID) {
+				if found != "" {
+					return piece // two ids fit: leave it
+				}
+				found = g.ID
+			}
+		}
+		if found == "" {
+			return piece
+		}
+		return strings.Replace(piece, v, found, 1)
+	}
+	out := make([][]string, len(rows))
+	out[0] = rows[0]
+	for r, row := range rows[1:] {
+		nr := append([]string(nil), row...)
+		for _, c := range cols {
+			if c >= len(nr) || !strings.Contains(nr[c], "[") {
+				continue
+			}
+			parts := strings.Split(nr[c], ";")
+			for i := range parts {
+				parts[i] = fix(parts[i])
+			}
+			nr[c] = strings.Join(parts, ";")
+		}
+		out[r+1] = nr
+	}
+	return out
 }
 
 // sheetRowsHook sees the rows the code reader gets; tests only, nil in use.
