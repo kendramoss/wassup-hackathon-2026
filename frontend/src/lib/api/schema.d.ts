@@ -3970,6 +3970,11 @@ export interface components {
             /** @description Authenticated upload or draft reference; carries prepared facts and token context automatically */
             source_id?: string;
             /**
+             * Format: date-time
+             * @description The expiry the upload response gave. Accepted and ignored; the stored expiry is authoritative and a later value never revives an expired source
+             */
+            source_expires_at?: string;
+            /**
              * Format: date
              * @description Case date; only rulings dated strictly before it are used
              */
