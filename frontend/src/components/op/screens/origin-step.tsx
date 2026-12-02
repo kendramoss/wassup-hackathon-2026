@@ -177,6 +177,8 @@ function Answer({ c, setCase }: CaseCtx) {
   const qs = c.clarify?.questions?.length ?? 0;
   const cited = p.cited_rulings?.length ?? 0;
   const o = originConf(p);
+  const us = (c.jurisdiction ?? "us") === "us";
+  const noAnswer = !us && !p.origin_country;
 
   // Canvas "Every page, proposed" 03 (1 Dec): the answer and a "how sure"
   // card with the one next step, the reasons, then everything else folded.
@@ -239,18 +241,20 @@ function Answer({ c, setCase }: CaseCtx) {
             <RcepCheck c={c} />
             {(c.jurisdiction ?? "us") === "us" ? <UsmcaCheck key={c.product?.hts ?? ""} c={c} /> : null}
           </Fold>
+          {noAnswer ? null : (
           <Fold title={<Tech>How sure is calculated</Tech>} meta={originConfCaption(o)}>
             <p className="duo text-[13px] text-body">{o.calibrated ? copy.terms.calibrated.text : copy.terms.stated.text}</p>
             <p className="duo mt-2 text-[13px] text-dim">It answers on its own from {o.bar.toFixed(2)}; below that, a person checks it.</p>
             {differs ? <p className="duo mt-2 text-[13px] text-body">{differs}</p> : null}
           </Fold>
+          )}
           {!watchBoxed ? (
             <Fold title={<Tech>Ruling watch</Tech>} meta={demoWatch ? "not available on this example" : c.watch ? (wk === "recheck" ? wv.label.toLowerCase() : `${wk === "unchanged" ? "unchanged" : "checked"}, ${formatDate(c.watch.checked_at)}`) : "not re-checked"}>
               {demoWatch ? <DemoWatchNote c={c} /> : <WatchLine c={c} setCase={setCase} />}
             </Fold>
           ) : null}
           {/* Plain words first; model and prompt ids sit here (#93). */}
-          <Fold title={<Tech>Run details and history</Tech>} meta={c.history?.length ? `${c.history.length} runs` : undefined}>
+          <Fold title={<Tech>Run details and history</Tech>} meta={c.history?.length ? `${c.history.length} ${c.history.length === 1 ? "run" : "runs"}` : undefined}>
             <Audit>
               Read {p.precedents?.length ?? 0} CBP rulings dated before {formatDate(c.date)}
               {isProxy(c.llm_provider) ? ` · ${copy.proxy}` : ""}
@@ -272,9 +276,19 @@ function Answer({ c, setCase }: CaseCtx) {
         </div>
         {/* The one main button also sits in the steps row (canvas 03). */}
         <Footer>
-          <Next>{regime ? "Have a broker review this origin." : `Plan a move to ${planTarget(c) ?? "another country"}, or have a broker review this origin.`}</Next>
+          <Next>
+            {noAnswer
+              ? "Add the tariff (HS) codes to run this country's origin rules."
+              : !us
+                ? "Have a broker review this origin."
+                : regime
+                  ? "Have a broker review this origin."
+                  : `Plan a move to ${planTarget(c) ?? "another country"}, or have a broker review this origin.`}
+          </Next>
           <div className="ml-auto flex flex-wrap items-center gap-2.5">
-            {regime ? (
+            {noAnswer ? (
+              <ButtonLink href={`/cases/new?from=${encodeURIComponent(c.id ?? "")}`}>Add the tariff codes →</ButtonLink>
+            ) : !us ? null : regime ? (
               <ButtonLink href={`/cases/${encodeURIComponent(c.id ?? "")}/draft`}>Draft for a broker →</ButtonLink>
             ) : c.product?.plants?.length ? (
               <ButtonLink href={`/cases/${encodeURIComponent(c.id ?? "")}/plan${planTarget(c) ? `?target=${encodeURIComponent(planTarget(c)!)}` : ""}`}>
@@ -317,6 +331,10 @@ export function VerdictBand({ c }: { c: CaseResponse }) {
   const pct = (v: number | null | undefined) => (typeof v === "number" ? `${Math.round(v * 100)}%` : "—");
   const qs = c.clarify?.questions?.length ?? 0;
   const market = marketOf(c.jurisdiction);
+  // Plans and ruling requests are for U.S. Customs only (#1255). A rules
+  // check elsewhere without an answer needs tariff codes, nothing else.
+  const us = (c.jurisdiction ?? "us") === "us";
+  const noAnswer = !us && !p.origin_country;
   return (
     <>
       {/* The country is the headline; one sentence and the chips (#147, canvas 03). */}
@@ -346,6 +364,14 @@ export function VerdictBand({ c }: { c: CaseResponse }) {
           </Chip>
         </div>
       </section>
+      {noAnswer ? (
+      <aside aria-label="What it needs" className="biz-card flex flex-col gap-3 p-6 lg:col-start-2 lg:row-span-2 lg:row-start-1">
+        <p className="text-[15px] leading-[22px]">
+          No answer yet. {market.name} checks origin with the tariff (HS) codes of the product and its parts.
+        </p>
+        <ButtonLink href={`/cases/new?from=${enc}`}>Add the tariff codes →</ButtonLink>
+      </aside>
+      ) : (
       <aside aria-label="How sure" className="biz-card flex flex-col gap-3 p-6 lg:col-start-2 lg:row-span-2 lg:row-start-1">
         <span className="self-start">
           <StatusChip route={route} explain />
@@ -358,15 +384,18 @@ export function VerdictBand({ c }: { c: CaseResponse }) {
           <ButtonLink href={`/cases/${enc}/draft`}>Draft for a broker →</ButtonLink>
         ) : qs && !c.pinned ? (
           <ButtonLink href="#questions">Answer {qs === 1 ? "the question" : `${qs} questions`} →</ButtonLink>
-        ) : c.product?.plants?.length ? (
+        ) : !us ? null : c.product?.plants?.length ? (
           <ButtonLink href={`/cases/${enc}/plan${target ? `?target=${encodeURIComponent(target)}` : ""}`}>Plan a move{target ? ` to ${target}` : ""} →</ButtonLink>
         ) : (
           <ButtonLink href={`/cases/new?from=${enc}`}>Add parts and plants →</ButtonLink>
         )}
-        <Link href={`/cases/${enc}/draft`} className="inline-flex min-h-11 items-center justify-center text-sm text-ok underline-offset-2 hover:underline">
-          {route === "auto" ? "Draft a ruling request" : "Draft a ruling request for your broker"}
-        </Link>
+        {us ? (
+          <Link href={`/cases/${enc}/draft`} className="inline-flex min-h-11 items-center justify-center text-sm text-ok underline-offset-2 hover:underline">
+            {route === "auto" ? "Draft a ruling request" : "Draft a ruling request for your broker"}
+          </Link>
+        ) : null}
       </aside>
+      )}
     </>
   );
 }
