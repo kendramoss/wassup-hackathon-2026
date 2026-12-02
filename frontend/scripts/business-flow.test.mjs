@@ -19,7 +19,7 @@ const draft = () => ({ name: "Workshop fan", markets: ["us", "ca"], parts: [{ na
 const imported = { product: { name: "Imported fan", components: [{ name: "Fan housing", made_in: "China" }], plants: [{ id: "p1", country: "Thailand" }], operations: [{ name: "Assembly", plant: "p1" }] }, family: "general", source_id: "source-test", warnings: [] };
 const event = { preventDefault() {} };
 
-function setup({ url = "/business/check", retained = null, running = null } = {}) {
+function setup({ url = "/business/check", retained = null, running = null, linkedFrom = null } = {}) {
   const storage = new Map(retained ? [[key, JSON.stringify(retained)]] : []);
   if (running) storage.set("unde.business-check.running", JSON.stringify(running));
   globalThis.sessionStorage = { getItem: (k) => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v), removeItem: (k) => storage.delete(k) };
@@ -35,12 +35,15 @@ function setup({ url = "/business/check", retained = null, running = null } = {}
     back() { backs++; if (at > 0) { at--; listeners.forEach((f) => f()); } },
     forward() { if (at + 1 < entries.length) { at++; listeners.forEach((f) => f()); } },
   };
-  globalThis.window = { dispatchEvent() {}, get location() { return entries[at].url; }, history, addEventListener: (_, fn) => listeners.add(fn), removeEventListener: (_, fn) => listeners.delete(fn) };
+  let committed = !linkedFrom;
+  const from = linkedFrom && new URL(linkedFrom, "http://localhost");
+  globalThis.window = { dispatchEvent() {}, get location() { return committed ? entries[at].url : from; }, history, addEventListener: (_, fn) => listeners.add(fn), removeEventListener: (_, fn) => listeners.delete(fn) };
   globalThis.document = { getElementById: () => ({ focus() {}, scrollIntoView() {} }) };
   const routes = [];
   const cached = [];
   const context = {
-    React, useState: React.useState, useRef: React.useRef, useEffect: React.useEffect, useLayoutEffect: React.useLayoutEffect, api, useId: React.useId, useSyncExternalStore: () => true,
+    React, useState: React.useState, useRef: React.useRef, useEffect: React.useEffect,
+    useLayoutEffect: (fn, deps) => React.useLayoutEffect(() => { committed = true; return fn(); }, deps), api, useId: React.useId, useSyncExternalStore: () => true,
     useRouter: () => ({ push: (url) => routes.push(url) }), canCreate: () => true, useWorkspaceRole: () => "owner", useSignedIn: () => true,
     ApiError, unavailableMessage, streamPredict, isSigninRequired, matchCountry, suggestCountry, severalCountries, matchedAs, predictBody,
     allCountries: [], families, nameFromFile, familyName: (s) => s, pasteIntoParts: () => null, put: (...args) => cached.push(args),
@@ -52,7 +55,7 @@ function setup({ url = "/business/check", retained = null, running = null } = {}
   const form = () => app.find((e) => e.type === "form")[0];
   const field = (suffix) => app.find((e) => e.type === "input" && e.props.id?.endsWith(suffix))[0];
   const upload = () => app.find((e) => e.type === context.BomDrop)[0].props.onImported;
-  return { app, form, field, upload, routes, cached, history, storage, get pushes() { return pushes; }, get backs() { return backs; }, saved: () => JSON.parse(storage.get(key)), url: () => window.location.pathname + window.location.search + window.location.hash };
+  return { app, form, field, upload, routes, cached, history, storage, listeners, get pushes() { return pushes; }, get backs() { return backs; }, saved: () => JSON.parse(storage.get(key)), url: () => window.location.pathname + window.location.search + window.location.hash };
 }
 
 for (const missingName of ["", "Your product"]) {
@@ -385,6 +388,22 @@ test("after a refresh during a check, the page waits for the saved answers and o
   } finally { h.app.unmount(); globalThis.fetch = original; }
 });
 
+// #1277: a reload aborts the open requests as the page goes. The record
+// stays, so the reloaded page can say the check is still running.
+test("a reload mid-check keeps the running record", async () => {
+  const h = setup({ url: "/business/check?step=2", retained: draft() });
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => {
+    for (const f of [...h.listeners]) f({ type: "pagehide" });
+    throw new TypeError("Failed to fetch");
+  };
+  try {
+    await h.form().props.onSubmit(event);
+    await tick();
+    assert.equal(JSON.parse(h.storage.get("unde.business-check.running")).name, "Workshop fan");
+  } finally { h.app.unmount(); globalThis.fetch = original; }
+});
+
 test("a running record older than 3 minutes is ignored", async () => {
   const h = setup({ url: "/business/check?step=2", retained: draft(), running: { startedAt: Date.now() - 4 * 60000, name: "Workshop fan", count: 1 } });
   try {
@@ -467,6 +486,21 @@ test("a 429 country is named as busy in the answers link", async () => {
     await tick();
     assert.deepEqual(h.routes, ["/business/answers?ids=case-us&failed=ca&busy=ca"]);
   } finally { h.app.unmount(); globalThis.fetch = original; }
+});
+
+// #1279: on a link inside the app the first render still sees the page
+// linked from; the form starts over once the address is the new one.
+test("a link from the answers page reads ?only once the address updates", async () => {
+  const h = setup({ url: "/business/check?only=ca", retained: { ...draft(), markets: ["us", "ca"] }, linkedFrom: "/business/answers?ids=a,b" });
+  try {
+    await h.app.flush();
+    // The harness keeps one instance per place and ignores keys, so this
+    // checks what the form is started with: a new key, step 2, Canada only.
+    const form = h.app.find((e) => e.type?.name === "CheckForm")[0];
+    assert.notEqual(form.key, "0", "started over");
+    assert.equal(form.props.initialStep, 2);
+    assert.deepEqual(form.props.draft.markets, ["ca"]);
+  } finally { h.app.unmount(); }
 });
 
 test("?only can name several countries: step 2 with just those ticked", async () => {

@@ -8,7 +8,9 @@
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ApiError, unavailableMessage, type ImportResponse } from "@/lib/api/client";
-import { routeFor, isImage } from "@/lib/media-upload";
+import { routeFor, isImage, isSpreadsheet } from "@/lib/media-upload";
+
+const isPdf = (f: { name: string; type: string }) => f.type === "application/pdf" || /\.pdf$/i.test(f.name);
 import { draftFromFiles } from "@/lib/source-upload";
 import { isSigninRequired } from "@/lib/roles";
 
@@ -61,6 +63,10 @@ export function BomDrop({
   const upload = async (picked: File[]) => {
     if (picked.some((file) => file.size === 0)) {
       setProblem("This file is empty.");
+      return;
+    }
+    if (picked.some((f) => !isSpreadsheet(f) && !isImage(f) && !isPdf(f))) {
+      setProblem("This box takes CSV, Excel (.xlsx) or PDF files. Save older or macro-enabled Excel files as .xlsx.");
       return;
     }
     const routed = routeFor(picked);

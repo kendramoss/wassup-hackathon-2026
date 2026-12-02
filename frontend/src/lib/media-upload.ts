@@ -46,6 +46,9 @@ export function isSpreadsheet(f: { name: string; type: string }): boolean {
 // message says why a pick cannot.
 export function routeFor(files: { name: string; type: string; size: number }[]): { route: Route } | { error: string } {
   if (files.length === 0) return { error: "Pick a file." };
+  // An empty file has nothing to read; the server would only refuse it (#1278).
+  const empty = files.find((x) => x.size === 0);
+  if (empty) return { error: `${empty.name} is empty. Check that it was saved, then pick it again.` };
   if (files.some((x) => x.type.startsWith("image/") && !isImage(x))) return { error: "Images can be PNG, JPEG or WebP. Save or screenshot it as one of those." };
   if (files.some((x) => unreadableExt.test(x.name))) return { error: "These files can be CSV, Excel (.xlsx), PDF, PNG, JPEG or WebP. Save macro-enabled or older Excel files as .xlsx." };
   if (files.length > MEDIA_MAX_FILES) return { error: `Pick at most ${MEDIA_MAX_FILES} files at once.` };
