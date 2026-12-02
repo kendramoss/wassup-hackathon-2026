@@ -457,8 +457,18 @@ func TestADCVDCaseReadKeepsAPartialAnswer(t *testing.T) {
 	}
 	fail.Store(false)
 	adcvdCaseRetry = 0
-	_, out = hs.do(t, "GET", "/v1/cases/"+id, "")
-	if st, _ := caseADCVDStatus(t, out, 0); st != "possible_exposure" {
+	// The re-check starts in the background; a read that comes before it has
+	// started is served the kept answer, by design. Read until it answers, so
+	// a slow runner does not fail the test (#1193).
+	st := ""
+	for deadline := time.Now().Add(2 * time.Second); ; {
+		_, out = hs.do(t, "GET", "/v1/cases/"+id, "")
+		if st, _ = caseADCVDStatus(t, out, 0); st == "possible_exposure" || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if st != "possible_exposure" {
 		t.Errorf("after the retry time the check should run again and answer: %s", st)
 	}
 }

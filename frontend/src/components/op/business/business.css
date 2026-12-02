@@ -749,3 +749,11 @@
 @keyframes biz-hand-in { from { opacity: 0; transform: translateY(10px); } }
 @keyframes biz-hand-fill { from { opacity: 0; } }
 @keyframes biz-hand-stamp { from { opacity: 0; transform: scale(1.8) rotate(-6deg); } }
+
+/* #1183: tariff (HS) codes for rules checks outside the U.S. */
+.biz-check .biz-ptable.with-hs th:nth-child(2) { width: 180px; }
+.biz-check .biz-ptable.with-hs th:nth-child(3) { width: 150px; }
+.biz-check .biz-optional { margin-left: 6px; font-size: 13px; font-weight: 400; color: var(--dim); }
+@media (max-width: 720px) {
+  .biz-check .biz-ptable.with-hs th:nth-child(2), .biz-check .biz-ptable.with-hs th:nth-child(3) { width: 28%; }
+}

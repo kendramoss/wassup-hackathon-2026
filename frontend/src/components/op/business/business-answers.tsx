@@ -7,6 +7,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import { peek, put } from "@/lib/page-cache";
 import { api, type CaseResponse } from "@/lib/api/client";
 import { isSigninRequired } from "@/lib/roles";
 import { BusinessBar } from "./business-bar";
@@ -52,7 +53,12 @@ export function BusinessAnswers() {
   const ids = [...new Set((params.get("ids") ?? "").split(",").filter(Boolean))].slice(0, 10);
   const failed = [...new Set((params.get("failed") ?? "").split(",").filter(Boolean))];
   const key = ids.join(",");
-  const [rows, setRows] = useState<Row[] | null>(null);
+  // #1182: the check hands over the cases it just made, so the answers
+  // show at once; the saved cases are still read and replace them.
+  const [rows, setRows] = useState<Row[] | null>(() => {
+    const got = ids.map((id) => peek<CaseResponse>(`case:${id}`));
+    return ids.length && got.every(Boolean) ? ids.map((id, i) => ({ id, c: got[i]!, failed: false })) : null;
+  });
   const [signIn, setSignIn] = useState(false);
 
   useEffect(() => {
@@ -61,9 +67,15 @@ export function BusinessAnswers() {
       key
         .split(",")
         .filter(Boolean)
-        .map((id) => api.getCase(id)),
+        .map((id) => api.getCase(id).then((c) => put(`case:${id}`, c))),
     ).then((rs) => {
       if (!live) return;
+      // A failed read keeps an answer the check already handed over.
+      const kept = (i: number) => peek<CaseResponse>(`case:${key.split(",")[i]}`);
+      if (rs.every((r, i) => r.status === "fulfilled" || kept(i))) {
+        setRows(rs.map((r, i) => ({ id: key.split(",")[i], c: r.status === "fulfilled" ? r.value : kept(i)!, failed: false })));
+        return;
+      }
       setSignIn(
         rs.some((r) => r.status === "rejected" && isSigninRequired(r.reason)),
       );

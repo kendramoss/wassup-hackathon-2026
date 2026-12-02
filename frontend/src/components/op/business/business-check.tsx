@@ -23,6 +23,7 @@ import { familyName } from "@/lib/families";
 import { isSigninRequired, canCreate } from "@/lib/roles";
 import { useWorkspaceRole } from "@/lib/use-role";
 import type { MarketCode } from "@/lib/market";
+import { put } from "@/lib/page-cache";
 import { allCountries, countryCodes } from "@/lib/countries";
 import { BusinessBar } from "./business-bar";
 import { useSignedIn } from "../sign-in";
@@ -99,13 +100,17 @@ const STAGES: { name: PredictStage["name"]; text: string }[] = [
   { name: "clarify", text: "Checking what Customs may ask about" },
 ];
 
-type Part = { name: string; country: string };
+type Part = { name: string; country: string; hs?: string };
+// A tariff (HS) code as the server takes it: a 4-digit heading up to a
+// 10-digit code, with or without dots (#1183).
+const HS_RE = /^[0-9]{4}(?:[. ]?[0-9]{2}){0,3}$/;
+const hsOk = (v: string | undefined) => !v?.trim() || HS_RE.test(v.trim());
 // An imported parts list: what the file gave, and the table it filled in.
 // While the table still matches, the check sends the file's own product.
 // familyGuessed: the server guessed the family (family_source "ai", #1159),
 // so the page says it is a guess.
 type Bom = { source_id?: string; expires_at?: string; file: string; product: ImportResponse["product"]; family: string; familyGuessed?: boolean; economics?: ImportResponse["economics"]; parts: Part[]; assembly: string };
-type Draft = { name: string; markets: MarketCode[]; parts: Part[]; assembly: string; bom?: Bom | null };
+type Draft = { name: string; markets: MarketCode[]; parts: Part[]; assembly: string; productHs?: string; bom?: Bom | null };
 type Run = { code: MarketCode; state: "checking" | "done" | "failed" };
 type Errors = Record<string, string>;
 const blank = (): Part => ({ name: "", country: "" });
@@ -189,6 +194,10 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
   const [parts, setParts] = useState<Part[]>(draft?.parts.length ? draft.parts : [blank(), blank(), blank()]);
   const [assembly, setAssembly] = useState(draft?.assembly ?? "");
   const [bom, setBom] = useState<Bom | null>(draft?.bom ?? null);
+  // Rules checks outside the U.S. read tariff (HS) codes (#1183): the
+  // fields show only when such a country is ticked.
+  const [productHs, setProductHs] = useState(draft?.productHs ?? "");
+  const needsCodes = markets.some((m) => m !== "us");
   const fromFile = bom !== null && sameTable(bom, { parts, assembly });
   const [busy, setBusy] = useState(false);
   const [stages, setStages] = useState<PredictStage[]>([]);
@@ -220,11 +229,11 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
 
   useEffect(() => {
     try {
-      sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ name, markets, parts, assembly, bom } satisfies Draft));
+      sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ name, markets, parts, assembly, productHs, bom } satisfies Draft));
     } catch {
       /* private mode or full: the draft just isn't kept */
     }
-  }, [name, markets, parts, assembly, bom]);
+  }, [name, markets, parts, assembly, productHs, bom]);
 
   // Focus the new step's heading after the user changes step (#928), not on
   // first load.
@@ -299,9 +308,11 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
       else seen.set(key, i);
       if (!p.country.trim()) errs[`${id}-p${i}-country`] = "Add the country that makes this part.";
       else if (!matchCountry(p.country)) errs[`${id}-p${i}-country`] = "Choose a country from the list.";
+      if (needsCodes && !hsOk(p.hs)) errs[`${id}-p${i}-hs`] = "Write the code as digits, for example 8501.10.";
     }
     if (!assembly.trim()) errs[`${id}-assembly`] = "Add the country where the product is put together.";
     else if (!matchCountry(assembly)) errs[`${id}-assembly`] = "Choose a country from the list.";
+    if (needsCodes && !hsOk(productHs)) errs[`${id}-product-hs`] = "Write the code as digits, for example 8419.89.";
     return errs;
   };
 
@@ -334,16 +345,18 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
     // file's family and tariff code (as the full form keeps them after edits).
     const components: Component[] = parts
       .filter((p) => p.name.trim())
-      .map((p) => ({ name: p.name.trim(), made_in: matchCountry(p.country)! }));
+      .map((p) => ({ name: p.name.trim(), made_in: matchCountry(p.country)!, ...(needsCodes && p.hs?.trim() ? { hts: p.hs.trim() } : {}) }));
+    // Codes typed here go on the file's own parts too, matched by name.
+    const typedHs = new Map(needsCodes ? parts.filter((p) => p.hs?.trim()).map((p) => [p.name.trim().toLowerCase(), p.hs!.trim()]) : []);
     const product = fromFile
-      ? { ...bom.product, name: name.trim() }
+      ? { ...bom.product, name: name.trim(), components: bom.product.components.map((c) => (typedHs.has(c.name.trim().toLowerCase()) ? { ...c, hts: typedHs.get(c.name.trim().toLowerCase()) } : c)) }
       : {
           name: name.trim(),
           plants: [{ id: "p1", name: "Assembly plant", country: matchCountry(assembly)! }],
           components,
           operations: [{ name: "Final assembly", plant: "p1" }],
         };
-    const base = predictBody({ date: today(), tab: "parts", name, hts: bom?.product.hts ?? "", family: bom?.family ?? "", facts: "", product, extra: {} });
+    const base = predictBody({ date: today(), tab: "parts", name, hts: (needsCodes && productHs.trim()) || bom?.product.hts || "", family: bom?.family ?? "", facts: "", product, extra: {} });
     // One check per ticked country, all at the same time (#945). The steps
     // shown are the first country's; each country's state is listed below.
     const order = ordered(markets);
@@ -367,6 +380,8 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
       }),
     );
     const ok = results.flatMap((r, i) => (r.status === "fulfilled" && r.value.id ? [{ code: order[i], id: r.value.id }] : []));
+    // The answers page shows these at once, then reads the saved cases (#1182).
+    for (const r of results) if (r.status === "fulfilled" && r.value.id) put(`case:${r.value.id}`, r.value);
     if (ok.length === 0) {
       const err = results.find((r) => r.status === "rejected")?.reason;
       sending.current = false;
@@ -402,7 +417,7 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
     });
   };
   const setPart = (i: number, k: keyof Part, v: string) => {
-    clear(`${id}-p${i}-${k === "name" ? "name" : "country"}`);
+    clear(`${id}-p${i}-${k}`);
     setParts((xs) => xs.map((p, j) => (j === i ? { ...p, [k]: v } : p)));
   };
   const addPart = (focus: boolean) => {
@@ -567,11 +582,12 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
                       .
                     </p>
                   )}
-                  <table className="biz-ptable">
+                  <table className={needsCodes ? "biz-ptable with-hs" : "biz-ptable"}>
                     <thead>
                       <tr>
                         <th scope="col">Part</th>
                         <th scope="col">Made in</th>
+                        {needsCodes && <th scope="col">Tariff code (HS)</th>}
                         <th scope="col"><span className="sr-only">Remove</span></th>
                       </tr>
                     </thead>
@@ -579,6 +595,7 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
                       {parts.map((p, i) => {
                         const nf = `${id}-p${i}-name`;
                         const cf = `${id}-p${i}-country`;
+                        const hf = `${id}-p${i}-hs`;
                         return (
                           <tr key={i}>
                             <td>
@@ -589,6 +606,12 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
                               <input id={cf} type="text" aria-label={`Country that makes part ${i + 1}`} list={`${id}-countries`} value={p.country} maxLength={PART_MAX} aria-invalid={err(cf) ? true : undefined} aria-describedby={described(cf)} onChange={(e) => setPart(i, "country", e.target.value)} onKeyDown={onTableKey} placeholder={i === 0 ? "For example: China" : ""} autoComplete="off" />
                               {fieldError(cf)}
                             </td>
+                            {needsCodes && (
+                              <td>
+                                <input id={hf} type="text" inputMode="decimal" aria-label={`Tariff code (HS) of part ${i + 1}, optional`} value={p.hs ?? ""} maxLength={13} aria-invalid={err(hf) ? true : undefined} aria-describedby={described(hf) ?? `${id}-hs-help`} onChange={(e) => setPart(i, "hs", e.target.value)} onKeyDown={onTableKey} placeholder={i === 0 ? "For example: 8501.10" : ""} autoComplete="off" />
+                                {fieldError(hf)}
+                              </td>
+                            )}
                             <td>
                               <button type="button" className="biz-icon-btn" aria-label={`Remove part ${i + 1}`} disabled={parts.length === 1} onClick={() => removePart(i)}>
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
@@ -629,6 +652,30 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
                     />
                     {fieldError(`${id}-assembly`)}
                   </div>
+                  {needsCodes && (
+                    <div className="biz-field">
+                      <label htmlFor={`${id}-product-hs`}>Tariff code (HS) of the finished product <span className="biz-optional">optional</span></label>
+                      <input
+                        id={`${id}-product-hs`}
+                        type="text"
+                        inputMode="decimal"
+                        value={productHs}
+                        maxLength={13}
+                        aria-invalid={err(`${id}-product-hs`) ? true : undefined}
+                        aria-describedby={described(`${id}-product-hs`) ?? `${id}-hs-help`}
+                        onChange={(e) => {
+                          setProductHs(e.target.value);
+                          clear(`${id}-product-hs`);
+                        }}
+                        placeholder="For example: 8419.89"
+                        autoComplete="off"
+                      />
+                      {fieldError(`${id}-product-hs`)}
+                      <p id={`${id}-hs-help`} className="biz-help">
+                        {markets.filter((m) => m !== "us").map(marketName).join(", ")} {markets.filter((m) => m !== "us").length > 1 ? "check" : "checks"} origin with tariff (HS) codes. Add the codes of the product and its main parts if you know them. Without them, the answer for {markets.filter((m) => m !== "us").length > 1 ? "these countries" : "this country"} is NOT SURE. Your customs broker or supplier can give you the codes.
+                      </p>
+                    </div>
+                  )}
                   {problem && <p role="alert" className="biz-problem">{problem}</p>}
                   <div className="biz-form-actions ruled">
                     <button type="button" className="biz-link plain" onClick={() => goTo(1)} disabled={busy}>Back</button>
