@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/xuri/excelize/v2"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -142,5 +143,97 @@ func TestDeepHealth(t *testing.T) {
 	}
 	if _, err := cs.Get(context.Background(), HealthProbeID); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("probe case left behind: %v", err)
+	}
+}
+
+func TestBatchMarketNames(t *testing.T) {
+	hs := newHarness(t, "substantial_transformation")
+	body := `{"items":[
+		{"name":"A","facts":"A fan with the motor in Thailand, assembled in Thailand.","jurisdiction":"Canada"},
+		{"name":"B","facts":"A fan with the motor in Thailand, assembled in Thailand.","jurisdiction":"canda"},
+		{"name":"C","facts":"A fan with the motor in Thailand, assembled in Thailand.","jurisdiction":"  "}]}`
+	code, out := hs.do(t, "POST", "/v1/cases/batch", body)
+	if code != http.StatusOK {
+		t.Fatalf("batch = %d %v", code, out)
+	}
+	rows := out["rows"].([]any)
+	a, b, c := rows[0].(map[string]any), rows[1].(map[string]any), rows[2].(map[string]any)
+	if a["error"] != nil || a["jurisdiction"] != "ca" {
+		t.Errorf("Canada row = %v", a)
+	}
+	if msg, _ := b["error"].(string); !strings.Contains(msg, "us, eu, uk, ca, jp, kr, au, mx") {
+		t.Errorf("misspelled row = %v", b)
+	}
+	if c["error"] != nil || c["jurisdiction"] != "us" {
+		t.Errorf("an empty market keeps the API default (read from the facts, else us): %v", c)
+	}
+}
+
+func TestBatchFileMarketNormalization(t *testing.T) {
+	for _, tc := range []struct{ market, want string }{{"Canada", "ca"}, {"U.S.A.", "us"}, {"England", "uk"}, {"", "us"}, {"   ", "us"}} {
+		t.Run(tc.market, func(t *testing.T) {
+			items, err := batchRows(strings.NewReader("name,description,market\nWidget,Finished lamps imported into Canada," + tc.market))
+			if err != nil || len(items) != 1 {
+				t.Fatalf("items = %v, %v", items, err)
+			}
+			if items[0].Jurisdiction != tc.want {
+				t.Errorf("market = %q, want %q", items[0].Jurisdiction, tc.want)
+			}
+		})
+	}
+}
+
+func TestBatchOriginalXLSXMarkets(t *testing.T) {
+	f := excelize.NewFile()
+	defer f.Close()
+	for _, tc := range []struct {
+		row    int
+		values []any
+	}{
+		{4, []any{"name", "description", "market"}},
+		{5, []any{"hidden", "not sent", "canda"}},
+		{8, []any{"no facts", "", "canda"}},
+		{12, []any{"Canada", "Lamps assembled in Vietnam", "Canada"}},
+		{15, []any{"Default US", "Lamps imported into Canada", ""}},
+	} {
+		cell, _ := excelize.CoordinatesToCellName(1, tc.row)
+		if err := f.SetSheetRow("Sheet1", cell, &tc.values); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.SetRowVisible("Sheet1", 5, false); err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	if err := f.Write(&buf); err != nil {
+		t.Fatal(err)
+	}
+	items, err := batchRows(&buf)
+	if err != nil || len(items) != 2 {
+		t.Fatalf("items = %v, %v", items, err)
+	}
+	if items[0].Jurisdiction != "ca" || items[1].Jurisdiction != "us" {
+		t.Fatalf("items = %v", items)
+	}
+}
+
+func TestBatchBlankJSONMarketStillInfers(t *testing.T) {
+	hs := newHarness(t, "substantial_transformation")
+	code, out := hs.do(t, "POST", "/v1/cases/batch", `{"items":[{"name":"Lamp","facts":"Finished lamps imported into Canada, assembled in Vietnam."}]}`)
+	if code != http.StatusOK {
+		t.Fatalf("batch = %d %v", code, out)
+	}
+	row := out["rows"].([]any)[0].(map[string]any)
+	if row["error"] != nil || row["jurisdiction"] != "ca" {
+		t.Fatalf("blank JSON market must keep inference: %v", row)
+	}
+}
+
+func TestBatchCSVReaderWhitespaceAndRaggedRecords(t *testing.T) {
+	for _, body := range []string{"A,steel,extra", "A,steel,", "A,  \"steel\"", "A,\t\"steel\"", "A,\u2003\"steel\""} {
+		items, err := batchRows(strings.NewReader("name,description\n" + body))
+		if err != nil || len(items) != 1 || items[0].Facts != "steel" {
+			t.Errorf("%q: %v %v", body, items, err)
+		}
 	}
 }

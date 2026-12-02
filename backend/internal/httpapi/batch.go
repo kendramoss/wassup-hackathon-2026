@@ -102,7 +102,13 @@ func (a *api) batch(w http.ResponseWriter, r *http.Request) {
 				rows[i].Error = &msg
 				return
 			}
-			sc, err := a.createCase(r, predictRequest{Date: planner.Date{Time: d}, Facts: it.Facts, DisplayName: it.Name, Jurisdiction: strings.TrimSpace(it.Jurisdiction), Japan: it.Japan}, time.Now())
+			market, ok := jurisdiction.FromName(it.Jurisdiction)
+			if !ok {
+				msg := fmt.Sprintf("market %q is not one we cover; use one of: us, eu, uk, ca, jp, kr, au, mx", strings.TrimSpace(it.Jurisdiction))
+				rows[i].Error = &msg
+				return
+			}
+			sc, err := a.createCase(r, predictRequest{Date: planner.Date{Time: d}, Facts: it.Facts, DisplayName: it.Name, Jurisdiction: market, Japan: it.Japan}, time.Now())
 			if err != nil {
 				_, _, msg := a.errorFor(r, err)
 				rows[i].Error = &msg
@@ -228,7 +234,13 @@ func batchRows(src io.Reader) ([]batchItem, error) {
 		if fi >= len(row) || strings.TrimSpace(row[fi]) == "" {
 			continue
 		}
-		items = append(items, batchItem{Name: cell(row, "name"), Facts: cell(row, "facts"), Date: cell(row, "date"), Jurisdiction: strings.ToLower(cell(row, "jurisdiction"))})
+		market := cell(row, "jurisdiction")
+		if strings.TrimSpace(market) == "" {
+			market = jurisdiction.US
+		} else if code, ok := jurisdiction.FromName(market); ok {
+			market = code
+		}
+		items = append(items, batchItem{Name: cell(row, "name"), Facts: cell(row, "facts"), Date: cell(row, "date"), Jurisdiction: market})
 	}
 	return items, nil
 }

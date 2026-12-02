@@ -26,6 +26,7 @@ import type { MarketCode } from "@/lib/market";
 import { put } from "@/lib/page-cache";
 import { allCountries } from "@/lib/countries";
 import { matchCountry, suggestCountry } from "@/lib/country-match";
+import { pasteIntoParts, type PasteField } from "@/lib/paste-parts";
 import { BusinessBar } from "./business-bar";
 import { useSignedIn } from "../sign-in";
 import { BomDrop } from "./business-bom-drop";
@@ -190,12 +191,12 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
   const fromFile = bom !== null && sameTable(bom, { parts, assembly });
   const [busy, setBusy] = useState(false);
   const [stages, setStages] = useState<PredictStage[]>([]);
-  const [since, setSince] = useState(0);
   // Set before the request starts, so clicks in the same moment can't send
   // a second check before the button re-renders as disabled (#936).
   const sending = useRef(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [errors, setErrors] = useState<Errors>({});
+  const [pasteNote, setPasteNote] = useState<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const moved = useRef(false);
 
@@ -324,7 +325,6 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
     sending.current = true;
     setProblem(null);
     setStages([]);
-    setSince(Date.now());
     moved.current = true;
     setBusy(true);
     // The assembly country becomes one plant with one final assembly step,
@@ -406,6 +406,7 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
     });
   };
   const setPart = (i: number, k: keyof Part, v: string) => {
+    setPasteNote(null);
     clear(`${id}-p${i}-${k}`);
     setParts((xs) => xs.map((p, j) => (j === i ? { ...p, [k]: v } : p)));
   };
@@ -415,35 +416,20 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
     setParts((xs) => [...xs, blank()]);
     if (focus) setTimeout(() => document.getElementById(`${id}-p${i}-name`)?.focus(), 0);
   };
-  // Several lines pasted into a part name or country fill one row per line,
-  // from this row down (#1205); two columns copied from a spreadsheet fill
-  // the name and the country. One line pastes as usual.
-  const pasteRows = (i: number, field: "name" | "country", e: ClipboardEvent<HTMLInputElement>) => {
-    const lines = e.clipboardData
-      .getData("text")
-      .split(/\r\n|\r|\n/)
-      .map((l) => l.trim())
-      .filter(Boolean);
-    if (lines.length < 2 && !lines[0]?.includes("\t")) return;
+  // Keep the selection and existing rows when filling a pasted column (#1205).
+  const pasteRows = (i: number, field: PasteField, e: ClipboardEvent<HTMLInputElement>) => {
+    const r = pasteIntoParts(parts, i, field, e.clipboardData.getData("text"), [e.currentTarget.selectionStart ?? 0, e.currentTarget.selectionEnd ?? 0], { max: PARTS_MAX, nameMax: PART_MAX, hs: needsCodes });
+    if (!r) return;
     e.preventDefault();
-    const rows = lines.slice(0, PARTS_MAX - i).map((l) => l.split("\t").map((c) => c.trim()));
-    setParts((xs) => {
-      const next = [...xs];
-      rows.forEach((cells, k) => {
-        const at = i + k;
-        const row = { ...(next[at] ?? blank()) };
-        if (field === "name") {
-          row.name = cells[0].slice(0, PART_MAX);
-          if (cells[1] !== undefined) row.country = cells[1].slice(0, PART_MAX);
-        } else row.country = cells[0].slice(0, PART_MAX);
-        next[at] = row;
-      });
-      return next;
-    });
+    setPasteNote(r.note);
+    if (!r.changed) return;
+    setParts(r.parts);
     setErrors({});
-    setProblem(lines.length > PARTS_MAX - i ? `Only the first ${PARTS_MAX - i} lines fit: ${PARTS_MAX} parts is the most here.` : null);
+    setProblem(null);
+    setTimeout(() => document.getElementById(`${id}-p${r.focus.row}-${r.focus.field}`)?.focus(), 0);
   };
   const removePart = (i: number) => {
+    setPasteNote(null);
     setErrors({});
     setProblem(null);
     setParts((xs) => xs.filter((_, j) => j !== i));
@@ -479,7 +465,7 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
     if (!msg) return null;
     const meant = /Did you mean (.+)\?$/.exec(msg)?.[1];
     return (
-      <span id={`${fid}-err`} className="biz-field-error">
+      <span id={`${fid}-err`} className="biz-field-error" aria-live="polite">
         {msg}
         {meant && (
           <>
@@ -608,7 +594,7 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
                 </p>
               </div>
               {busy ? (
-                <CheckProgress stages={stages} since={since} parts={parts.filter((p) => p.name.trim())} runs={runs} />
+                <CheckProgress stages={stages} parts={parts.filter((p) => p.name.trim())} runs={runs} />
               ) : (
                 <form className="biz-form" onSubmit={check} noValidate aria-busy={busy}>
                   {bom && (
@@ -670,6 +656,7 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
                       })}
                     </tbody>
                   </table>
+                  {pasteNote && <p role="status" className="biz-help">{pasteNote}</p>}
                   <div className="biz-tools">
                     {parts.length < PARTS_MAX ? (
                       <button type="button" className="biz-btn soft" onClick={() => addPart(true)}>+ Add a part</button>
@@ -764,8 +751,9 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
 
 // The check in progress (#930): the backend's steps as they stream, with
 // the seconds so far, and the parts that were sent.
-function CheckProgress({ stages, since, parts, runs }: { stages: PredictStage[]; since: number; parts: Part[]; runs: Run[] }) {
-  const [now, setNow] = useState(() => Date.now());
+function CheckProgress({ stages, parts, runs }: { stages: PredictStage[]; parts: Part[]; runs: Run[] }) {
+  const [since] = useState(() => Date.now());
+  const [now, setNow] = useState(since);
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
