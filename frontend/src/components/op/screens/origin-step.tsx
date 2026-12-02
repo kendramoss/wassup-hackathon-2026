@@ -1,5 +1,6 @@
 "use client";
 
+import { canPlan } from "@/lib/families";
 import { watchView } from "@/lib/watch-state";
 import { conflictLean } from "@/lib/conflict";
 import Link from "next/link";
@@ -281,7 +282,7 @@ function Answer({ c, setCase }: CaseCtx) {
               ? "Add the tariff (HS) codes to run this country's origin rules."
               : !us
                 ? "Have a broker review this origin."
-                : regime
+                : regime || !canPlan(c)
                   ? "Have a broker review this origin."
                   : `Plan a move to ${planTarget(c) ?? "another country"}, or have a broker review this origin.`}
           </Next>
@@ -289,6 +290,9 @@ function Answer({ c, setCase }: CaseCtx) {
             {noAnswer ? (
               <ButtonLink href={`/cases/new?from=${encodeURIComponent(c.id ?? "")}`}>Add the tariff codes →</ButtonLink>
             ) : !us ? null : regime ? (
+              <ButtonLink href={`/cases/${encodeURIComponent(c.id ?? "")}/draft`}>Draft for a broker →</ButtonLink>
+            ) : c.product?.plants?.length && !canPlan(c) ? (
+              // No plan for this check (#1281): the next step is a broker.
               <ButtonLink href={`/cases/${encodeURIComponent(c.id ?? "")}/draft`}>Draft for a broker →</ButtonLink>
             ) : c.product?.plants?.length ? (
               <ButtonLink href={`/cases/${encodeURIComponent(c.id ?? "")}/plan${planTarget(c) ? `?target=${encodeURIComponent(planTarget(c)!)}` : ""}`}>
@@ -384,7 +388,7 @@ export function VerdictBand({ c }: { c: CaseResponse }) {
           <ButtonLink href={`/cases/${enc}/draft`}>Draft for a broker →</ButtonLink>
         ) : qs && !c.pinned ? (
           <ButtonLink href="#questions">Answer {qs === 1 ? "the question" : `${qs} questions`} →</ButtonLink>
-        ) : !us ? null : c.product?.plants?.length ? (
+        ) : !us ? null : c.product?.plants?.length && !canPlan(c) ? null : c.product?.plants?.length ? (
           <ButtonLink href={`/cases/${enc}/plan${target ? `?target=${encodeURIComponent(target)}` : ""}`}>Plan a move{target ? ` to ${target}` : ""} →</ButtonLink>
         ) : (
           <ButtonLink href={`/cases/new?from=${enc}`}>Add parts and plants →</ButtonLink>

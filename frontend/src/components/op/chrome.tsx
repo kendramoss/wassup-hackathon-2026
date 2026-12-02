@@ -53,6 +53,7 @@ export function CaseTabs({
   title,
   onAsk,
   followUps = true,
+  planOpen = true,
 }: {
   caseId?: string;
   current: CaseTab;
@@ -61,6 +62,8 @@ export function CaseTabs({
   onAsk?: () => void;
   // false: the case's market has no plan or draft (#678).
   followUps?: boolean;
+  // false: this check has no plan (#1281), so Plan is never marked done.
+  planOpen?: boolean;
 }) {
   // One sticky row, read left to right: the steps, then the case menu and
   // Ask, then the step's main button (17 Oct).
@@ -74,7 +77,7 @@ export function CaseTabs({
         {caseTabs(followUps, current).map((t) => {
           const on = t.key === current;
           const open = Boolean(caseId) && (t.step <= Math.max(reached, 2) || t.key === "plan" || t.key === "draft");
-          const done = Boolean(caseId) && !on && t.step < 4 && t.step <= reached && !t.optional;
+          const done = Boolean(caseId) && !on && t.step < 4 && t.step <= reached && !t.optional && (t.key !== "plan" || planOpen);
           const cls = cx(
             "inline-flex min-h-8 items-center gap-1.5 rounded-[2px] border px-3 py-1",
             on ? "border-ink bg-white font-medium text-ink" : open ? "border-line bg-sheet text-dim hover:border-edge hover:text-ink" : "cursor-not-allowed border-dashed border-line text-faint",

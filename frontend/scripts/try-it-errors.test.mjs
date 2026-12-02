@@ -159,3 +159,12 @@ test("the no-template panel offers a ruling request for a broker, not a search",
   assert.doesNotMatch(t, /\bSearch\b|invalid input/);
   assert.match(text(html(NoPlanTemplate, { id: "c1" })), /has no product type/);
 });
+
+// #1281: "Plan a move" is offered only when the plan can run, or a plan is stored.
+test("canPlan: a check typed in Check a product has no plan", async () => {
+  const { canPlan } = await import("../src/lib/families.ts");
+  const typed = { product: { name: "Kettle", components: [{ name: "Heating element", made_in: "China" }], plants: [{ id: "p1", country: "Vietnam" }] } };
+  assert.equal(canPlan(typed), false);
+  assert.equal(canPlan({ ...typed, family: "motorised_tools_small_appliances" }), true);
+  assert.equal(canPlan({ ...typed, plan: { moves: [] } }), true);
+});

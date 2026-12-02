@@ -116,10 +116,17 @@ test("origin: the Part 102 marking label is stated beside a Part 102 (USMCA labe
 });
 
 test("origin: existing controls and the next-step links are untouched", async () => {
-  const app = await screen(OriginStep, caseJson({ clarify: { questions: ["Where is it assembled?"] } }));
+  const app = await screen(OriginStep, caseJson({ family: "pcba_electronic_devices", clarify: { questions: ["Where is it assembled?"] } }));
   assert.ok(app.btn("re-run"), "answers re-run button");
   assert.match(all(app), /Plan a move/);
   assert.match(all(app), /Draft a ruling request/);
+});
+
+// #1281: with no product type there is no plan, so the next step is a broker.
+test("origin: a check with no product type offers no plan, only the broker draft", async () => {
+  const app = await screen(OriginStep, caseJson());
+  assert.doesNotMatch(all(app), /Plan a move/);
+  assert.match(all(app), /Draft for a broker/);
 });
 
 // ---- plan -----------------------------------------------------------------
@@ -212,6 +219,14 @@ test("scenarios: saved scenarios show the scenario note and the scope line once;
   for (const s of [R.scenarios, R.scenariosBounded, J.compareScope]) assert.ok(noteText(n[0]).includes(s), s);
   assert.ok(app.btn("Edit setups"));
   assert.match(all(app), /Yearly saving/, "the cards stay");
+});
+
+// #1281: one plant and nothing grouped (Check a product): no Predict, a plain note.
+test("scenarios: a one-plant check with no steps gets a note, not Predict", async () => {
+  const one = { ...product, plants: [product.plants[0]] };
+  const app = await screen(ScenariosView, caseJson({ product: one }));
+  assert.ok(!app.btn("Predict the scenarios"));
+  assert.match(all(app), /needs the product type/);
 });
 
 test("scenarios: no saved scenarios, no note", async () => {

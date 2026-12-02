@@ -97,3 +97,15 @@ export function groupSuggestions(family?: string): string[] {
   const f = families.find((x) => x.id === family);
   return f ? f.groups.map((g) => g.id) : [...new Set(families.flatMap((x) => x.groups.map((g) => g.id)))];
 }
+
+// The plan search needs a structured product and a family with a plan
+// template (backend planRequestFor, planner.ErrUnknownFamily). A check from
+// Check a product typed by hand has no family, so it has no plan (#1281).
+export function hasPlanTemplate(c: { product?: unknown; family?: string | null }): boolean {
+  return Boolean(c.product && c.family && families.some((f) => f.id === c.family));
+}
+
+// Whether "Plan a move" leads somewhere: a stored plan, or a plan search that can run.
+export function canPlan(c: { product?: unknown; family?: string | null; plan?: unknown }): boolean {
+  return Boolean(c.plan) || hasPlanTemplate(c);
+}

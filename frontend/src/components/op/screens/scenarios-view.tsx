@@ -16,6 +16,7 @@ import { OpsDetail, OpsScope, OpsUnknown } from "../ops-result";
 import { comparisonNetText, feasibilityText, figureText } from "../ops-view";
 import { opsActive } from "@/lib/ops";
 import { groupName } from "../plan-bits";
+import { hasPlanTemplate } from "@/lib/families";
 import { ReviewNote } from "../review-note";
 import { exampleDrafts, initialDrafts, scenarioBody, type Draft } from "@/lib/scenario-drafts";
 import { engineLabel, highestNet, planCheckOf, planCheckWords, readsDiffer } from "@/lib/plan-check";
@@ -109,6 +110,21 @@ export function Scenarios({ id, c, setCase }: CaseCtx) {
   };
 
   const sc = c.scenarios ?? [];
+  // A check with one plant and no production steps to move (Check a
+  // product) would only predict "Nothing moves" (#1281).
+  if (sc.length === 0 && groups.length === 0 && product?.plants?.length === 1 && !hasPlanTemplate(c))
+    return (
+      <Main className="flex flex-col gap-4">
+        <p className="eyebrow">Optional</p>
+        <h1 className="text-[34px] font-medium leading-tight tracking-[-0.03em] sm:text-[40px]">Try other setups</h1>
+        <p className="read max-w-[760px] text-lg text-body">
+          To try other setups, UndeLabs needs the product type and which production step each part belongs to. This check does not have them.
+        </p>
+        <div>
+          <ButtonLink href={`/cases/new?from=${encodeURIComponent(id)}`}>Check again in the full form →</ButtonLink>
+        </div>
+      </Main>
+    );
   return (
     <>
       <Main className="flex flex-col gap-8">
