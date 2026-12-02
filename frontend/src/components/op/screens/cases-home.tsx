@@ -16,6 +16,16 @@ import { ErrorBox, Main } from "../chrome";
 import { Button, Chip, Country, ScrollX, StatusChip, cx } from "../ui";
 import { WorkspacePanel } from "../workspace-panel";
 import { CardSkeleton, CasesSkeleton } from "../skeletons";
+import { has, load as cacheLoad, peek, put } from "@/lib/page-cache";
+
+// #1189: the examples stay in memory for the tab. Going back to /examples
+// shows them at once; the list refreshes quietly, the cards (pinned
+// examples, which do not change) are not loaded again.
+const LIST_KEY = "examples:list";
+const DEMOS_KEY = "examples:demos";
+const caseKey = (id: string) => `examples:case:${id}`;
+const demoKey = (id: string) => `examples:demo:${id}`;
+type CachedList = { cases: CaseSummary[]; signedOut: boolean };
 
 const caseHref = (c: Pick<CaseSummary, "id" | "step">) =>
   `/cases/${encodeURIComponent(c.id)}/${["product", "product", "origin", "plan", "draft"][stepIndex[c.step] ?? 2]}`;
@@ -26,36 +36,41 @@ const caseHref = (c: Pick<CaseSummary, "id" | "step">) =>
 // heading, filters, "Show all", note or sign-in card. A signed-in person's
 // own checks still list below when they have some.
 export function CasesHome() {
-  const [cases, setCases] = useState<CaseSummary[] | null>(null);
-  const [demos, setDemos] = useState<DemoList["demos"]>([]);
+  const [kept] = useState(() => peek<CachedList>(LIST_KEY));
+  const [cases, setCases] = useState<CaseSummary[] | null>(kept?.cases ?? null);
+  const [demos, setDemos] = useState<DemoList["demos"]>(() => peek<DemoList["demos"]>(DEMOS_KEY) ?? []);
   const [error, setError] = useState<unknown>(null);
   // #1146: a failed examples list shows an error, not an empty page.
   const [demosError, setDemosError] = useState<unknown>(null);
   // Signed out on a site that requires sign-in (STRICT_AUTH): the examples
   // still show and open; only "Your cases" asks to sign in (#888).
-  const [signedOut, setSignedOut] = useState(false);
+  const [signedOut, setSignedOut] = useState(kept?.signedOut ?? false);
 
   const fetchCases = () =>
     api.listCases().then(
       (r) => {
         setSignedOut(false);
-        setCases(r.cases);
+        setCases(put<CachedList>(LIST_KEY, { cases: r.cases, signedOut: false }).cases);
       },
       async (e) => {
-        if (!isSigninRequired(e)) return setError(e);
+        // A failed quiet refresh keeps the list already on screen.
+        if (!isSigninRequired(e)) return has(LIST_KEY) ? undefined : setError(e);
         setSignedOut(true);
-        setCases(
-          await api.publicDemoCases((rows) => rows.length && setCases(rows)).catch((err) => {
-            setDemosError(err);
-            return [];
-          }),
-        );
+        let failed = false;
+        // Cards arriving one by one replace a kept list only on a first visit.
+        const rows = await api.publicDemoCases((rows) => rows.length && !has(LIST_KEY) && setCases(rows)).catch((err) => {
+          failed = true;
+          if (!has(LIST_KEY)) setDemosError(err);
+          return peek<CachedList>(LIST_KEY)?.cases ?? [];
+        });
+        setCases(failed ? rows : put<CachedList>(LIST_KEY, { cases: rows, signedOut: true }).cases);
       },
     );
   const fetchDemos = () =>
     api.demos().then(
-      (r) => setDemos(r.demos ?? []),
+      (r) => setDemos(put(DEMOS_KEY, r.demos ?? [])),
       (e) => {
+        if (has(DEMOS_KEY)) return;
         setDemos([]);
         setDemosError(e);
       },
@@ -95,12 +110,15 @@ export function CasesHome() {
   // Cards appear one after another in reading order (1 Dec): the wide "full
   // story" card first, then left to right, top to bottom. A card waits for
   // every card before it, so a fast card never jumps ahead of a slow one.
-  const [ready, setReady] = useState<Record<string, true>>({});
+  // Kept cards are ready at once and appear together, without the stagger.
+  const [ready, setReady] = useState<Record<string, true>>(() =>
+    Object.fromEntries((kept?.cases ?? []).filter((c) => c.pinned && has(caseKey(c.id))).map((c) => [c.id, true as const])),
+  );
   const markReady = useCallback((id: string) => setReady((r) => (r[id] ? r : { ...r, [id]: true })), []);
   let readyRun = 0;
   while (readyRun < pinned.length && ready[pinned[readyRun].id]) readyRun++;
   const canShow = readyRun === pinned.length ? total : readyRun;
-  const [shown, setShown] = useState(0);
+  const [shown, setShown] = useState(kept ? Number.MAX_SAFE_INTEGER : 0);
   useEffect(() => {
     if (shown >= canShow) return;
     const t = setTimeout(() => setShown((n) => n + 1), shown === 0 ? 0 : 180);
@@ -178,7 +196,7 @@ export function CasesHome() {
             <div className="cs-sec-h">
               <h2 id="yours-h">Your checks · {yours.length}</h2>
             </div>
-            <YourCases cases={yours} onChange={(next) => setCases([...pinned, ...next])} />
+            <YourCases cases={yours} onChange={(next) => setCases(put<CachedList>(LIST_KEY, { cases: [...pinned, ...next], signedOut }).cases)} />
           </section>
         )}
         <WorkspacePanel />
@@ -334,11 +352,12 @@ export function DemoCard({ c, demo, story = false, show = true, onReady }: {
   show?: boolean;
   onReady?: (id: string) => void;
 }) {
-  const [full, setFull] = useState<CaseResponse | null>(null);
+  const [full, setFull] = useState<CaseResponse | null>(() => peek<CaseResponse>(caseKey(c.id)) ?? null);
   // Done when the case answered or failed: the card waits for it (1 Dec).
-  const [fullDone, setFullDone] = useState(false);
+  const [fullDone, setFullDone] = useState(() => has(caseKey(c.id)));
   useEffect(() => {
-    api.exampleCase(c.id).then(
+    if (has(caseKey(c.id))) return;
+    cacheLoad(caseKey(c.id), () => api.exampleCase(c.id)).then(
       (f) => {
         setFull(f);
         setFullDone(true);
@@ -348,12 +367,14 @@ export function DemoCard({ c, demo, story = false, show = true, onReady }: {
   }, [c.id]);
   // The demo's record of CBP's real change, so the card's "matches" reads
   // the kept-in-place parts the same way the plan step does (#519).
-  const [change, setChange] = useState<ActualChangeExtras | null>(null);
-  const [changeDone, setChangeDone] = useState(false);
+  const keptDemo = demo?.id ? peek<Awaited<ReturnType<typeof api.demo>>>(demoKey(demo.id)) : undefined;
+  const [change, setChange] = useState<ActualChangeExtras | null>(() => (keptDemo?.plan?.actual_change as ActualChangeExtras | undefined) ?? null);
+  const [changeDone, setChangeDone] = useState(() => keptDemo !== undefined);
   useEffect(() => {
-    if (!demo?.id || !demo.has_plan) return;
+    if (!demo?.id || !demo.has_plan || has(demoKey(demo.id))) return;
     let live = true;
-    api.demo(demo.id).then(
+    const id = demo.id;
+    cacheLoad(demoKey(id), () => api.demo(id)).then(
       (d) => {
         if (!live) return;
         setChange((d?.plan?.actual_change as ActualChangeExtras | undefined) ?? null);
