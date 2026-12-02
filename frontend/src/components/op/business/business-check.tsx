@@ -130,8 +130,26 @@ function readRunning(now = Date.now()): Running | null {
     return null;
   }
 }
-const startRunning = (name: string, count: number) => setRunning({ startedAt: Date.now(), name, count });
+// A reload or a closed tab aborts the requests still open, and they fail as
+// the page goes. The check goes on in the backend, so the record stays for
+// the next load to find (#1277). pageshow: a page back from the cache.
+let leaving = false;
+let watching = false;
+function watchLeaving() {
+  if (watching || typeof window === "undefined" || typeof window.addEventListener !== "function") return;
+  watching = true;
+  const mark = (e?: Event) => {
+    if (e?.type === "pagehide" || e?.type === "beforeunload") leaving = true;
+    else if (e?.type === "pageshow") leaving = false;
+  };
+  for (const t of ["beforeunload", "pagehide", "pageshow"]) window.addEventListener(t, mark);
+}
+const startRunning = (name: string, count: number) => {
+  watchLeaving();
+  setRunning({ startedAt: Date.now(), name, count });
+};
 const setRunning = (r: Running | null) => {
+  if (!r && leaving) return;
   try {
     if (r) sessionStorage.setItem(RUNNING_KEY, JSON.stringify(r));
     else sessionStorage.removeItem(RUNNING_KEY);

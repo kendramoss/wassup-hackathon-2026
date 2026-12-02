@@ -50,7 +50,7 @@ function setup({ url = "/business/check", retained = null, running = null } = {}
   const form = () => app.find((e) => e.type === "form")[0];
   const field = (suffix) => app.find((e) => e.type === "input" && e.props.id?.endsWith(suffix))[0];
   const upload = () => app.find((e) => e.type === context.BomDrop)[0].props.onImported;
-  return { app, form, field, upload, routes, cached, history, storage, get pushes() { return pushes; }, get backs() { return backs; }, saved: () => JSON.parse(storage.get(key)), url: () => window.location.pathname + window.location.search + window.location.hash };
+  return { app, form, field, upload, routes, cached, history, storage, listeners, get pushes() { return pushes; }, get backs() { return backs; }, saved: () => JSON.parse(storage.get(key)), url: () => window.location.pathname + window.location.search + window.location.hash };
 }
 
 for (const entry of ["manual", "upload", "reload", "direct", "only", "fresh"]) {
@@ -226,6 +226,22 @@ test("after a refresh during a check, the page waits for the saved answers and o
     assert.ok(sent.every((u) => !u.includes("predict")), "no second check is sent");
     assert.deepEqual(h.routes, ["/business/answers?ids=case-us%2Ccase-ca"]);
     assert.equal(h.storage.has("unde.business-check.running"), false);
+  } finally { h.app.unmount(); globalThis.fetch = original; }
+});
+
+// #1277: a reload aborts the open requests as the page goes. The record
+// stays, so the reloaded page can say the check is still running.
+test("a reload mid-check keeps the running record", async () => {
+  const h = setup({ url: "/business/check?step=2", retained: draft() });
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => {
+    for (const f of [...h.listeners]) f({ type: "pagehide" });
+    throw new TypeError("Failed to fetch");
+  };
+  try {
+    await h.form().props.onSubmit(event);
+    await tick();
+    assert.equal(JSON.parse(h.storage.get("unde.business-check.running")).name, "Workshop fan");
   } finally { h.app.unmount(); globalThis.fetch = original; }
 });
 
