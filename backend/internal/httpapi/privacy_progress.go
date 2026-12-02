@@ -63,7 +63,13 @@ func (w *privacyProgress) Flush() {
 		w.out.Header().Set("Content-Type", "text/event-stream")
 		_, _ = w.out.Write([]byte("event: error\ndata: {\"code\":\"privacy_blocked\",\"message\":\"privacy protection could not safely prepare this result\"}\n\n"))
 	}
-	if f, ok := w.out.ResponseWriter.(http.Flusher); ok {
-		f.Flush()
-	}
+	flushOut(w.out.ResponseWriter)
+}
+
+// flushOut sends what is written so far to the client. The writer is wrapped
+// (status and audit recorders) and only offers Unwrap, so a type assertion
+// never found Flush and every stage waited for the end (#1181).
+// ResponseController follows Unwrap.
+func flushOut(w http.ResponseWriter) {
+	_ = http.NewResponseController(w).Flush()
 }
