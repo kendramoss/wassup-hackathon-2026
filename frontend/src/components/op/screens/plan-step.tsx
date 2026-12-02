@@ -67,15 +67,16 @@ export function NoPlanTemplate({ id, family }: { id: string; family?: string }) 
       <Main className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="flex flex-col gap-3">
           <p className="eyebrow">{stepNo} · Plan</p>
-          <h1 className="text-xl tracking-[-0.04em]">No plan template for this product yet</h1>
+          <h1 className="text-xl tracking-[-0.04em]">No production changes to show for this product yet</h1>
           <p className="duo max-w-[72ch] text-sm text-dim">
-            The plan search moves work between plants using a template of the product family&apos;s production steps. {family ? "This product's family has no template yet" : "This product has no product family"}, so
-            the search can&apos;t run here. Draft a ruling request for a broker to review the origin instead.
+            To find changes that could lower the import tax, UndeLabs needs to know the product type and which production step each part
+            belongs to. {family ? "This product type is not covered yet." : "This check has no product type."} Check the product again with a
+            product type, or ask a customs broker to review the answer you have.
           </p>
         </div>
         <NextSteps
           steps={[{ label: "Draft for the current setup", href: `/cases/${encodeURIComponent(id)}/draft` }]}
-          suggestions={[{ label: "Start a new check with a product family", href: `/cases/new?from=${encodeURIComponent(id)}` }]}
+          suggestions={[{ label: "Check again with a product type", href: `/cases/new?from=${encodeURIComponent(id)}` }]}
         />
       </Main>
       <Footer>

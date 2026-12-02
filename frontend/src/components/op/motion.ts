@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useState, type RefObject } from "react";
+import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 
 // One motion for every page and tab switch: the content you switch to fades
 // in, 200 ms, ease-out, opacity only. No direction, no movement. Nothing
@@ -39,13 +39,69 @@ export function createFader() {
   };
 }
 
+// The container a tab panel sits in stays on screen; when the new content is
+// taller or shorter, the container eases to its new height instead of
+// jumping (2 Dec). Same ease as the tab pill. No height change, no motion.
+export const HEIGHT_MS = 260;
+export const HEIGHT_EASE = "cubic-bezier(.65, 0, .35, 1)";
+type Sizable = Pick<HTMLElement, "animate" | "getBoundingClientRect" | "style">;
+const resizing = new WeakMap<object, Animation>();
+
+export function easeHeight(box: Sizable | null | undefined, from: number | undefined): Animation | null {
+  if (!box || typeof box.animate !== "function" || from === undefined) return null;
+  resizing.get(box)?.cancel();
+  if (reducedMotion()) return null;
+  const to = box.getBoundingClientRect().height;
+  if (Math.abs(to - from) < 1) return null;
+  const overflow = box.style.overflow;
+  box.style.overflow = "hidden";
+  const a = box.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: HEIGHT_MS, easing: HEIGHT_EASE });
+  resizing.set(box, a);
+  const done = () => {
+    if (resizing.get(box) === a) {
+      box.style.overflow = overflow;
+      resizing.delete(box);
+    }
+  };
+  a.addEventListener?.("finish", done);
+  a.addEventListener?.("cancel", done);
+  return a;
+}
+
 // Runs before paint, so the new content never shows once at full strength.
-// `target` is an element id or a ref to the panel that changes.
-export function useFadeOnChange(target: string | RefObject<HTMLElement | null>, key: unknown) {
+// `target` is an element id or a ref to the panel that changes. The panel's
+// container keeps its place and eases to the new height: `box: "self"` when
+// the panel element stays and its content changes, `"parent"` when each tab
+// has its own panel element in one shared container.
+export function useFadeOnChange(target: string | RefObject<HTMLElement | null>, key: unknown, opts: { box?: "self" | "parent" } = {}) {
   const [fader] = useState(createFader);
+  const heightsRef = useRef({ last: undefined as number | undefined, observed: null as Element | null, ro: null as ResizeObserver | null });
+  const side = opts.box ?? "self";
   useLayoutEffect(() => {
-    fader(key, () => (typeof target !== "string" ? target.current : typeof document === "undefined" ? null : document.getElementById(target)));
-  }, [fader, key, target]);
+    const heights = heightsRef.current;
+    const get = () => (typeof target !== "string" ? target.current : typeof document === "undefined" || typeof document.getElementById !== "function" ? null : document.getElementById(target));
+    const el = get();
+    const box = side === "parent" ? el?.parentElement : el;
+    const from = heights.last;
+    if (fader(key, () => el)) easeHeight(box, from);
+    // Keep the container's settled height for the next switch: now, and
+    // whenever it changes outside a switch (data, images, window width).
+    if (box) {
+      heights.last = box.getBoundingClientRect().height;
+      if (heights.observed !== box && typeof ResizeObserver !== "undefined") {
+        heights.ro?.disconnect();
+        heights.ro = new ResizeObserver(() => {
+          if (!resizing.has(box)) heights.last = box.getBoundingClientRect().height;
+        });
+        heights.ro.observe(box);
+        heights.observed = box;
+      }
+    }
+  }, [fader, key, target, side]);
+  useLayoutEffect(() => {
+    const heights = heightsRef.current;
+    return () => heights.ro?.disconnect();
+  }, []);
 }
 
 // Next keeps earlier pages mounted but hidden, so there can be several #main.
