@@ -383,7 +383,7 @@ export function ProductStep() {
   const [drafting, setDrafting] = useState<{ since: number } | null>(null);
   const [drafted, setDrafted] = useState<string[] | null>(null);
   // Set when the draft was read from an image or scan (not pasted text).
-  const [draftMedia, setDraftMedia] = useState<{ simulated: boolean; sheet?: boolean } | null>(null);
+  const [draftMedia, setDraftMedia] = useState<{ simulated: boolean; sheet?: boolean; scan?: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [busySince, setBusySince] = useState(0);
   const [stages, setStages] = useState<PredictStage[]>([]);
@@ -805,7 +805,7 @@ export function ProductStep() {
 
           {drafted && tab === "parts" && (
             <div role={draftMedia ? "status" : undefined} className="mt-5 border border-ask-line bg-ask-wash px-4 py-3 text-[13px]">
-              <p className="font-medium text-ask">{draftMedia ? mediaBanner(draftMedia.simulated, draftMedia.sheet) : "Drafted from your text. Check these before you continue."}</p>
+              <p className="font-medium text-ask">{draftMedia ? mediaBanner(draftMedia.simulated, draftMedia.sheet, draftMedia.scan) : "Drafted from your text. Check these before you continue."}</p>
               {drafted.length > 0 && (
                 <ul className="duo mt-1.5 flex list-disc flex-col gap-1 pl-5 text-ask">
                   {drafted.map((w) => (
@@ -943,7 +943,7 @@ export function ProductStep() {
                   setExtra((x) => ({ ...x, facts: undefined, baseline: undefined }));
                   // The banner itself says a draft is simulated; do not repeat it.
                   setDrafted((r.warnings ?? []).filter((w) => !(r.simulated && w.startsWith("Simulated draft:"))));
-                  setDraftMedia({ simulated: Boolean(r.simulated), sheet: (r as { source?: string }).source === "sheet" });
+                  setDraftMedia({ simulated: Boolean(r.simulated), sheet: (r as { source?: string }).source === "sheet", scan: (r as { source?: string }).source === "ocr" });
                   setImportFailed(false);
                   setTab("parts");
                 }}
