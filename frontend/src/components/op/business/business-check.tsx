@@ -142,6 +142,15 @@ const sameTable = (a: { parts: Part[]; assembly: string }, b: { parts: Part[]; a
 };
 
 const stepInUrl = (): 1 | 2 => (new URLSearchParams(window.location.search).get("step") === "2" ? 2 : 1);
+const stepUrl = (step: 1 | 2) => {
+  const q = new URLSearchParams(window.location.search);
+  q.delete("only");
+  q.delete("fresh");
+  q.delete("step");
+  if (step === 2) q.set("step", "2");
+  const search = q.toString();
+  return `${window.location.pathname}${search ? `?${search}` : ""}${window.location.hash}`;
+};
 
 // The draft and the step exist only in the browser, so the form is drawn
 // there, starting from them; the server sends the bar and an empty page.
@@ -205,8 +214,9 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
   // between the steps.
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
-    if (q.has("only") || q.has("fresh")) window.history.replaceState(null, "", initialStep === 2 ? `${window.location.pathname}?step=2` : window.location.pathname);
-    else if (initialStep === 1 && stepInUrl() === 2) window.history.replaceState(null, "", window.location.pathname);
+    if (q.has("only") || q.has("fresh") || (initialStep === 1 && stepInUrl() === 2)) {
+      window.history.replaceState(window.history.state, "", stepUrl(initialStep));
+    }
     const onPop = () => {
       moved.current = true;
       setProblem(null);
@@ -237,8 +247,8 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
     moved.current = true;
     setProblem(null);
     setErrors({});
-    if (s === 2) window.history.pushState(null, "", `${window.location.pathname}?step=2`);
-    else if (stepInUrl() === 2) window.history.back();
+    if (s === 1) window.history.replaceState(window.history.state, "", stepUrl(1));
+    else if (stepInUrl() !== 2) window.history.pushState(window.history.state, "", stepUrl(2));
     setStep(s);
   };
 
@@ -254,13 +264,13 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
     setProblem(null);
     if (n.trim()) {
       setErrors({});
-      if (step === 1) goTo(2);
+      goTo(2);
       return;
     }
     // The file gave no product name (#1179): say the list was read and ask
     // for the name, instead of staying on step 1 with no sign of it.
     const count = t.parts.length;
-    if (step === 2) goTo(1);
+    goTo(1);
     setErrors({ [`${id}-name`]: `Your parts list is read: ${count} part${count === 1 ? "" : "s"}. Add the product name to continue.` });
     setTimeout(() => focusField(`${id}-name`), 0);
   };
@@ -379,7 +389,7 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
       setProblem(
         isSigninRequired(err)
           ? "Sign in with Google to check a product. The button is at the top right."
-          : err instanceof ApiError && err.code === "privacy_blocked"
+          : err instanceof ApiError && (err.code === "privacy_blocked" || (err.status === 400 && err.code === "invalid_input"))
             ? err.message
             : unavailableMessage(err) ?? "The check did not finish. Nothing is lost. Try again in a moment.",
       );
@@ -788,7 +798,9 @@ function CheckProgress({ stages, parts, runs }: { stages: PredictStage[]; parts:
                   {x.text}
                   <span className="sr-only">{st === "done" ? " (done)" : st === "now" ? " (in progress)" : ""}</span>
                 </span>
-                <span className="mono ms">{ms !== undefined ? `${(ms / 1000).toFixed(1)} s` : ""}</span>
+                <span className="mono ms">
+                  {st === "now" ? <span className="biz-working" aria-hidden="true">Working{".".repeat(secs % 3 + 1)}</span> : ms !== undefined ? `${(ms / 1000).toFixed(1)} s` : ""}
+                </span>
               </li>
             );
           })}

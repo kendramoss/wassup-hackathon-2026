@@ -1,0 +1,179 @@
+import "./render-support.mjs";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { test } from "node:test";
+import ts from "typescript";
+import { React, tick } from "./lib/hook-runtime.mjs";
+import { deepMount, textOf } from "./lib/deep-mount.mjs";
+const { ApiError, unavailableMessage, streamPredict } = await import("../src/lib/api/client.ts");
+const { isSigninRequired } = await import("../src/lib/roles.ts");
+const { matchCountry, suggestCountry } = await import("../src/lib/country-match.ts");
+const { predictBody } = await import("../src/lib/product-facts-reconcile.ts");
+
+const source = await readFile(new URL("../src/components/op/business/business-check.tsx", import.meta.url), "utf8");
+const js = ts.transpileModule(source.replace(/^import .*$/gm, "").replace(/^export .* from .*$/gm, "").replace(/\bexport /g, ""), { compilerOptions: { target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React } }).outputText;
+const key = "unde.business-check.draft";
+const draft = () => ({ name: "Workshop fan", markets: ["us", "ca"], parts: [{ name: "Motor", country: "China" }], assembly: "Thailand", productHs: "8414", bom: null });
+const imported = { product: { name: "Imported fan", components: [{ name: "Fan housing", made_in: "China" }], plants: [{ id: "p1", country: "Thailand" }], operations: [{ name: "Assembly", plant: "p1" }] }, family: "general", source_id: "source-test", warnings: [] };
+const event = { preventDefault() {} };
+
+function setup({ url = "/business/check", retained = null } = {}) {
+  const storage = new Map(retained ? [[key, JSON.stringify(retained)]] : []);
+  globalThis.sessionStorage = { getItem: (k) => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v) };
+  const entries = [{ url: new URL(url, "http://localhost"), state: { next: "keep", custom: 7 } }];
+  let at = 0;
+  let backs = 0;
+  let pushes = 0;
+  const listeners = new Set();
+  const history = {
+    get state() { return entries[at].state; },
+    pushState(state, _, value) { entries.splice(at + 1); entries.push({ url: new URL(value, entries[at].url), state }); at++; pushes++; },
+    replaceState(state, _, value) { entries[at] = { url: new URL(value, entries[at].url), state }; },
+    back() { backs++; if (at > 0) { at--; listeners.forEach((f) => f()); } },
+    forward() { if (at + 1 < entries.length) { at++; listeners.forEach((f) => f()); } },
+  };
+  globalThis.window = { dispatchEvent() {}, get location() { return entries[at].url; }, history, addEventListener: (_, fn) => listeners.add(fn), removeEventListener: (_, fn) => listeners.delete(fn) };
+  globalThis.document = { getElementById: () => ({ focus() {}, scrollIntoView() {} }) };
+  const routes = [];
+  const cached = [];
+  const context = {
+    React, useState: React.useState, useRef: React.useRef, useEffect: React.useEffect, useId: React.useId, useSyncExternalStore: () => true,
+    useRouter: () => ({ push: (url) => routes.push(url) }), canCreate: () => true, useWorkspaceRole: () => "owner", useSignedIn: () => true,
+    ApiError, unavailableMessage, streamPredict, isSigninRequired, matchCountry, suggestCountry, predictBody,
+    allCountries: [], familyName: (s) => s, pasteIntoParts: () => null, put: (...args) => cached.push(args),
+    BusinessBar: () => null, BomDrop: () => null, Link: ({ children }) => children,
+  };
+  const { BusinessCheck } = new Function(...Object.keys(context), js + ";return {BusinessCheck};")(...Object.values(context));
+  const app = deepMount(React.createElement(BusinessCheck));
+  app.refresh();
+  const form = () => app.find((e) => e.type === "form")[0];
+  const field = (suffix) => app.find((e) => e.type === "input" && e.props.id?.endsWith(suffix))[0];
+  const upload = () => app.find((e) => e.type === context.BomDrop)[0].props.onImported;
+  return { app, form, field, upload, routes, cached, history, storage, get pushes() { return pushes; }, get backs() { return backs; }, saved: () => JSON.parse(storage.get(key)), url: () => window.location.pathname + window.location.search + window.location.hash };
+}
+
+for (const entry of ["manual", "upload", "reload", "direct", "only", "fresh"]) {
+  test(`form Back is local and preserves the draft after ${entry}`, async () => {
+    const suffix = entry === "reload" || entry === "direct" ? "?step=2" : entry === "only" ? "?only=ca" : entry === "fresh" ? "?fresh=1" : "";
+    const h = setup({ url: `/business/check${suffix}`, retained: draft() });
+    try {
+      if (entry === "upload") h.upload()(imported, "parts.csv");
+      else if (entry === "manual" || entry === "fresh") {
+        if (entry === "fresh") h.app.find((e) => e.type === "input" && e.props.type === "checkbox")[0].props.onChange();
+        await h.app.flush();
+        h.form().props.onSubmit(event);
+      }
+      await h.app.flush();
+      assert.ok(h.app.btn("Back"));
+      const before = h.saved();
+      h.app.btn("Back").props.onClick();
+      await h.app.flush();
+      assert.equal(h.backs, 0, "the form Back must never traverse browser history");
+      assert.equal(h.url(), "/business/check");
+      assert.equal(h.field("-name").props.value, before.name);
+      assert.deepEqual(h.saved(), before);
+      assert.deepEqual(h.history.state, { next: "keep", custom: 7 });
+      h.form().props.onSubmit(event);
+      await h.app.flush();
+      assert.equal(h.field("-p0-name").props.value, before.parts[0].name);
+      assert.equal(h.field("-assembly").props.value, before.assembly);
+    } finally { h.app.unmount(); }
+  });
+}
+
+test("direct step 2 without a draft returns to the form and preserves unrelated URL/state", () => {
+  const h = setup({ url: "/business/check?step=2&ref=local#details" });
+  try {
+    assert.ok(h.field("-name"));
+    assert.equal(h.url(), "/business/check?ref=local#details");
+    assert.deepEqual(h.history.state, { next: "keep", custom: 7 });
+  } finally { h.app.unmount(); }
+});
+
+test("Next is idempotent; browser Back/Forward and a late import use the current URL, not a captured step", async () => {
+  const h = setup({ url: "/business/check?ref=local#details", retained: draft() });
+  try {
+    const lateImport = h.upload();
+    const next = h.form().props.onSubmit;
+    next(event);
+    next(event);
+    await h.app.flush();
+    assert.equal(h.pushes, 1);
+    assert.equal(h.url(), "/business/check?ref=local&step=2#details");
+    lateImport(imported, "parts.csv");
+    await h.app.flush();
+    assert.equal(h.pushes, 1, "upload begun on step 1 must not push duplicate step 2");
+    const before = h.saved();
+    h.history.back();
+    await h.app.flush();
+    assert.ok(h.field("-name"));
+    assert.deepEqual(h.saved(), before);
+    const fromStepOne = h.upload();
+    h.history.forward();
+    await h.app.flush();
+    assert.ok(h.app.btn("Back"));
+    assert.deepEqual(h.saved(), before);
+    fromStepOne(imported, "later.csv");
+    await h.app.flush();
+    assert.equal(h.pushes, 1);
+    h.app.btn("Back").props.onClick();
+    await h.app.flush();
+    assert.equal(h.url(), "/business/check?ref=local#details");
+    assert.deepEqual(h.history.state, { next: "keep", custom: 7 });
+  } finally { h.app.unmount(); }
+});
+
+test("an import callback captured on step 2 advances again after form Back", async () => {
+  const h = setup({ url: "/business/check?step=2", retained: draft() });
+  try {
+    const lateImport = h.upload();
+    h.app.btn("Back").props.onClick();
+    await h.app.flush();
+    lateImport(imported, "late.csv");
+    await h.app.flush();
+    assert.ok(h.app.btn("Back"));
+    assert.equal(h.url(), "/business/check?step=2");
+    assert.equal(h.saved().bom.source_id, "source-test");
+  } finally { h.app.unmount(); }
+});
+
+const guidance = 'Name the unclear part: "item 7". Keep the supplier’s wording.';
+for (const [label, status, body, expected] of [
+  ["invalid input", 400, { code: "invalid_input", message: guidance }, guidance],
+  ["other 400", 400, { code: "model_error", message: guidance }, "The check did not finish. Nothing is lost. Try again in a moment."],
+  ["502 invalid_input", 502, { code: "invalid_input", message: guidance }, "The check did not finish. Nothing is lost. Try again in a moment."],
+  ["closed stream", 200, null, "The check did not finish. Nothing is lost. Try again in a moment."],
+  ["sign in", 401, { code: "unauthenticated", message: "Private detail" }, "Sign in with Google to check a product. The button is at the top right."],
+  ["privacy", 400, { code: "privacy_blocked", message: "Remove the private details." }, "Remove the private details."],
+  ["unavailable", 503, { code: "privacy_unavailable", message: "Private detail" }, "Your private files cannot be opened right now, so nothing was sent. Try again in a minute."],
+]) {
+  test(`${label} keeps the expected guidance and retains the draft`, async () => {
+    const h = setup({ url: "/business/check?step=2", retained: { ...draft(), markets: ["us"] } });
+    const original = globalThis.fetch;
+    globalThis.fetch = async () => body ? new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } }) : new Response("event: stage\ndata: {\"name\":\"router\",\"status\":\"started\",\"ms\":0}\n\n", { headers: { "content-type": "text/event-stream" } });
+    try {
+      const before = h.saved();
+      await h.form().props.onSubmit(event);
+      await h.app.flush();
+      const alert = h.app.find((e) => e.props.role === "alert")[0];
+      assert.equal(textOf(alert), expected);
+      assert.deepEqual(h.saved(), before);
+      assert.equal(h.field("-p0-name").props.value, "Motor");
+      assert.equal(h.routes.length, 0);
+    } finally { h.app.unmount(); globalThis.fetch = original; }
+  });
+}
+
+test("partial success still opens the completed country with the failed country retained", async () => {
+  const h = setup({ url: "/business/check?step=2", retained: draft() });
+  const original = globalThis.fetch;
+  globalThis.fetch = async (_, init) => JSON.parse(init.body).jurisdiction === "us" ? new Response(JSON.stringify({ id: "case-stub" }), { headers: { "content-type": "application/json" } }) : new Response(JSON.stringify({ code: "invalid_input", message: guidance }), { status: 400, headers: { "content-type": "application/json" } });
+  try {
+    const before = h.saved();
+    await h.form().props.onSubmit(event);
+    await tick();
+    assert.deepEqual(h.routes, ["/business/answers?ids=case-stub&failed=ca"]);
+    assert.deepEqual(h.cached.map(([k]) => k), ["case:case-stub"]);
+    assert.deepEqual(h.saved(), before);
+  } finally { h.app.unmount(); globalThis.fetch = original; }
+});
