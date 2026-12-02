@@ -11,6 +11,7 @@ import { Elapsed, ErrorBox, Main } from "../chrome";
 import { Button, Chip, Country, ScrollX, StatusChip, cx } from "../ui";
 import { VIEWER_REASON, canCreate } from "@/lib/roles";
 import { useWorkspaceRole } from "@/lib/use-role";
+import { useSignedIn } from "../sign-in";
 
 // Portfolio triage (DESIGN.md, backend D47, locked 16 Oct, option 1 of
 // c-batch.html; frames p-batch-upload, p-batch-running, p-batch).
@@ -33,6 +34,8 @@ const usd = (n: number | null | undefined) => (n == null ? "—" : `$${n.toFixed
 
 export function TriagePage() {
   const noCreate = !canCreate(useWorkspaceRole());
+  // Signed out: say so before the upload, as Check a product does (#1285).
+  const signedIn = useSignedIn();
   const inputId = useId();
   const [file, setFile] = useState<File | null>(null);
   const [rows, setRows] = useState<Preview | null>(null);
@@ -146,6 +149,11 @@ export function TriagePage() {
           <p className="read mt-2 max-w-[70ch] text-lg text-body">
             Up to {MAX} products. Each one becomes a check with its likely country.
           </p>
+          {signedIn === false && (
+            <p role="note" className="mt-4 max-w-[70ch] border border-line bg-sheet px-4 py-3 text-[15px] text-body">
+              Sign in with Google to check these products. The button is at the top right. You can choose your file first.
+            </p>
+          )}
 
           {file && (
             <section className="mt-8 border border-edge bg-sheet shadow-[4px_4px_0_var(--shadow)]" aria-label="File to check">
