@@ -110,7 +110,7 @@ func Fill(letter string, s store.FilingSubmitter) string {
 		rep("[FILL IN: legal name, address, email and telephone]", contact)
 	}
 	rep("[FILL IN: importer, exporter or other interest]", s.Interest)
-	rep("[FILL IN: name, address and importer number, or \"the requester\"]", s.ImporterOfRecord)
+	rep("[FILL IN: name and address with the importer number (or \"the requester\")]", s.ImporterOfRecord)
 	if s.PortOfEntry != "" {
 		rep("[FILL IN: the port or ports where the merchandise will be entered, if known]", s.PortOfEntry)
 	} else {
@@ -156,7 +156,7 @@ func Fill(letter string, s store.FilingSubmitter) string {
 // fillManufacturers fills each "- Manufacturer, <plant> (<country>): [FILL IN
 // ...]" line from the plant's entry.
 func fillManufacturers(letter string, m map[string]string) string {
-	const ph = "[FILL IN: legal name, address and manufacturer identification (MID) code]"
+	const ph = "[FILL IN: legal name and address with the manufacturer identification (MID) code]"
 	if len(m) == 0 {
 		return letter
 	}
