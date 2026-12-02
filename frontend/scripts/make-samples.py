@@ -92,8 +92,10 @@ def browser():
 
 
 def write_pdf():
+    # The PDF states the HTS code in its header only: an extra column made the
+    # table narrow enough that OCR split names across columns (#1199).
     cells = "".join(
-        "<tr>" + "".join(f"<td>{html.escape(str(v))}</td>" for v in row) + "</tr>" for row in TABLE
+        "<tr>" + "".join(f"<td>{html.escape(str(v))}</td>" for v in row[:-1]) + "</tr>" for row in TABLE
     )
     doc = f"""<!doctype html><meta charset="utf-8"><style>
 @page {{ size: A4 landscape; margin: 14mm; }}
@@ -109,7 +111,7 @@ footer {{ margin-top: 5mm; font-size: 8pt; color: #47566f; }}
 <h1>{html.escape(TITLE)}</h1>
 <p>Northbay Tool Works (example) · Rayong plant, Thailand · Rev. C · 16 Oct 2026</p>
 <div class="meta"><div><b>Assembled in</b>Thailand</div><div><b>Plants</b>Rayong plant (TH), Ningbo plant (CN)</div><div><b>Family</b>motorised tools and small appliances</div><div><b>HTS code</b>{HTS}</div></div>
-<table><thead><tr>{"".join(f"<th>{h}</th>" for h in HEAD)}</tr></thead><tbody>{cells}</tbody></table>
+<table><thead><tr>{"".join(f"<th>{h}</th>" for h in HEAD[:-1])}</tr></thead><tbody>{cells}</tbody></table>
 <footer>{html.escape(NOTE)}</footer>"""
     src = os.path.join(OUT, "_bom.html")
     with open(src, "w", encoding="utf-8") as f:

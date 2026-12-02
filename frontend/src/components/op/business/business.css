@@ -757,3 +757,6 @@
 @media (max-width: 720px) {
   .biz-check .biz-ptable.with-hs th:nth-child(2), .biz-check .biz-ptable.with-hs th:nth-child(3) { width: 28%; }
 }
+
+/* #1204: "Use Thailand" after a close typo */
+.biz-check .biz-field-error .biz-suggest { padding: 0; border: 0; background: none; font: inherit; font-weight: 500; color: var(--accent, #1d4ed8); text-decoration: underline; cursor: pointer; min-height: 0; }

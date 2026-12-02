@@ -2,9 +2,11 @@
 
 import Link from "next/link";
 import { useId, useRef, useState } from "react";
-import { api, type BatchResponse } from "@/lib/api/client";
+import { ApiError, api, type BatchResponse } from "@/lib/api/client";
 import { originConf, originConfCaption, seconds } from "@/lib/format";
-import { csvNumber, csvText, preview, type Preview } from "@/lib/triage-csv";
+import { marketOf } from "@/lib/market";
+import { MARKET_CODES, csvNumber, csvText, fileKind, fileProblem as checkFileProblem, inspectCsv, inspectXlsxRows, marketProblems, serverUnreadable, type Preview } from "@/lib/triage-csv";
+import { xlsxRows } from "@/lib/xlsx-rows";
 import { Elapsed, ErrorBox, Main } from "../chrome";
 import { Button, Chip, Country, ScrollX, StatusChip, cx } from "../ui";
 import { VIEWER_REASON, canCreate } from "@/lib/roles";
@@ -38,30 +40,63 @@ export function TriagePage() {
   const [since, setSince] = useState<number | null>(null);
   const [result, setResult] = useState<BatchResponse | null>(null);
   const [error, setError] = useState<unknown>(null);
+  // A file that cannot be checked, in plain words (#1206).
+  const [fileProblem, setFileProblem] = useState<string | null>(null);
   const abort = useRef<AbortController | null>(null);
+  const picked = useRef(0);
+  const [asFile, setAsFile] = useState(false);
 
   const pick = async (f: File) => {
+    const mine = ++picked.current;
     setError(null);
     setResult(null);
     setFile(f);
-    setRows(/\.csv$/i.test(f.name) || f.type === "text/csv" ? preview(await f.text()) : null);
+    setRows(null);
+    setFileProblem(null);
+    setAsFile(false);
+    const kind = fileKind(f);
+    let found: { rows: Preview } | { error: string };
+    try {
+      if (!kind) found = { error: checkFileProblem(f) ?? "Save your product list as .csv or .xlsx" };
+      else if (kind === "xlsx") {
+        try {
+          found = inspectXlsxRows(await xlsxRows(new Uint8Array(await f.arrayBuffer())));
+        } catch (e) {
+          found = { error: e instanceof Error ? e.message : "We could not read this Excel file" };
+        }
+      } else found = inspectCsv(await f.text());
+    } catch {
+      found = { error: "We could not read this file. Pick it again, or save it as .csv or .xlsx" };
+    }
+    if (mine !== picked.current) return;
+    setAsFile(kind === "xlsx");
+    if ("error" in found) setFileProblem(found.error);
+    else setRows(found.rows);
   };
 
   const loadSample = async () => {
-    const r = await fetch("/samples/portfolio_sample.csv");
-    await pick(new File([await r.blob()], "portfolio_sample.csv", { type: "text/csv" }));
+    const mine = ++picked.current;
+    try {
+      const r = await fetch("/samples/portfolio_sample.csv");
+      if (!r.ok) throw new Error("We could not load the sample. Try again or choose your own file");
+      const blob = await r.blob();
+      if (mine !== picked.current) return;
+      await pick(new File([blob], "portfolio_sample.csv", { type: "text/csv" }));
+    } catch (e) {
+      if (mine === picked.current) setError(e);
+    }
   };
 
   const run = async () => {
-    if (!file || noCreate) return;
+    if (!file || !rows || fileProblem || rows.length === 0 || rows.length > MAX || marketProblems(rows).length > 0 || noCreate) return;
     setError(null);
     setSince(Date.now());
     abort.current = new AbortController();
     try {
       // A CSV is already parsed for the preview. Send those rows, including
       // one with empty facts, so that row comes back failed. The file upload
-      // drops empty facts rows. Excel has no preview and still goes as a file.
-      const result = rows
+      // drops empty facts rows. Excel is previewed but still goes as a file.
+      const result = rows && !asFile
         ? await api.batchItems(
             rows.map((r) => ({ name: r.name, facts: r.facts, ...(r.date ? { date: r.date } : {}), ...(r.market ? { jurisdiction: r.market } : {}) })),
             abort.current.signal,
@@ -69,13 +104,22 @@ export function TriagePage() {
         : await api.batch(file, abort.current.signal);
       setResult(result);
     } catch (e) {
-      if (!(e instanceof DOMException && e.name === "AbortError")) setError(e);
+      if (e instanceof DOMException && e.name === "AbortError") return;
+      const unreadable = asFile && e instanceof ApiError ? serverUnreadable(e) : null;
+      if (e instanceof ApiError && unreadable) {
+        setError(new ApiError(unreadable, e.status, e.code, e.retryable, e.retryAfter));
+        return;
+      }
+      setError(e);
     } finally {
       setSince(null);
     }
   };
 
   const reset = () => {
+    picked.current++;
+    setAsFile(false);
+    setFileProblem(null);
     setFile(null);
     setRows(null);
     setResult(null);
@@ -83,6 +127,8 @@ export function TriagePage() {
   };
 
   const tooMany = rows !== null && rows.length > MAX;
+  // A market the server does not know is flagged here, by row (#1207).
+  const badMarket = rows ? marketProblems(rows) : [];
 
   return (
     <Main>
@@ -110,25 +156,32 @@ export function TriagePage() {
                   Choose another file
                 </label>
               </header>
-              {rows ? (
+              {fileProblem ? (
+                <p role="alert" className="duo px-4 py-3 text-[13px] text-fail">{fileProblem}</p>
+              ) : rows ? (
                 <ol>
                   {rows.slice(0, MAX + 5).map((r, i) => (
                     <li key={i} className="grid grid-cols-[2rem_minmax(0,14rem)_minmax(0,1fr)] gap-3 border-b border-line px-4 py-2.5 text-[13px] last:border-b-0">
-                      <span className="text-dim">{i + 1}</span>
-                      <b className={cx("truncate font-medium", !r.name && "text-dim")}>{r.name || "no name"}</b>
+                      <span className="text-dim">{r.row}</span>
+                      <span className="min-w-0">
+                        <b className={cx("block truncate font-medium", !r.name && "text-dim")}>{r.name || "no name"}</b>
+                        <span className={cx("block break-words", r.marketError ? "text-fail" : "text-dim")}>
+                          {r.marketError ? `Market: ${r.market}` : <>Market: {marketOf(r.market).name}</>}
+                        </span>
+                      </span>
                       <span className={cx("duo truncate", r.facts ? "text-dim" : "text-fail")}>{r.facts.split("\n")[0] || "no facts: this row will fail"}</span>
                     </li>
                   ))}
                 </ol>
               ) : (
-                <p className="duo px-4 py-3 text-[13px] text-dim">Excel file: the products are read when you start.</p>
+                <p className="duo px-4 py-3 text-[13px] text-dim">Reading the file…</p>
               )}
             </section>
           )}
 
-          {file && (
+          {file && !fileProblem && (
             <div className="mt-5 flex flex-wrap items-center gap-4">
-              <Button onClick={run} disabled={tooMany || rows?.length === 0 || noCreate} title={noCreate ? VIEWER_REASON : undefined}>
+              <Button onClick={run} disabled={tooMany || !rows || rows.length === 0 || !!fileProblem || badMarket.length > 0 || noCreate} title={noCreate ? VIEWER_REASON : undefined}>
                 Check {rows ? `${rows.length} product${rows.length === 1 ? "" : "s"}` : "the file"}
               </Button>
               <span className="duo text-[13px] text-dim">
@@ -137,6 +190,15 @@ export function TriagePage() {
                   : "About 1 to 2 minutes and $0.07 for five products · each becomes a check"}
               </span>
             </div>
+          )}
+          {badMarket.length > 0 && (
+            <p role="alert" className="mt-5 border border-fail/40 bg-fail-wash px-4 py-3 text-[14px] text-fail">
+              {badMarket
+                .slice(0, 3)
+                .map((r) => `Row ${r.row}: ${r.message}`)
+                .join(" ")}{" "}
+              Write a country name (Canada, Japan) or one of these codes: {MARKET_CODES.join(", ")}. Leave it empty for the United States.
+            </p>
           )}
           {error ? (
             <div className="mt-5">
@@ -218,6 +280,7 @@ export function TriagePage() {
                   ["name", true, "What you call the product"],
                   ["facts", true, "Where parts are made and what happens where, as you would tell CBP"],
                   ["date", false, "Check date (YYYY-MM-DD); defaults to today"],
+                  ["market", false, "us, eu, uk, ca, jp, kr, au or mx; country names work too. Empty means United States"],
                 ] as const
               ).map(([c, req, what]) => (
                 <tr key={c} className="border-b border-line last:border-b-0">

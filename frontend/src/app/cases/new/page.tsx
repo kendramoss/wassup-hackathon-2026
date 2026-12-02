@@ -16,7 +16,7 @@ export default function NewCasePage() {
   return (
     // Canvas 12 (1 Dec): the business look for everyone.
     <div className={`${instrument.variable} biz-skin`}>
-      <Suspense fallback={<AppBar active="cases" />}>
+      <Suspense fallback={<AppBar />}>
         <NewCaseBar />
       </Suspense>
       {/* #685: phone tap targets and type (globals.css) */}

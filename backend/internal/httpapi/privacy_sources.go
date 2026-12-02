@@ -221,7 +221,10 @@ func (a *api) extractSource(w http.ResponseWriter, r *http.Request) {
 	// as /v1/products/import did: each part keeps the group and each plant
 	// the capabilities its own columns state (#1180), with no model call.
 	// Anything else (PDFs, photos, sheets that do not parse) is read by AI.
-	draft, fromSheet := sheetDraft(sf, name, family, tm)
+	draft, fromSheet, why := sheetDraftWhy(sf, name, family, tm)
+	if !fromSheet {
+		a.d.Logger.InfoContext(r.Context(), "source extract: sheet read by AI", "request_id", requestRef(r.Context()), "why", why)
+	}
 	if !fromSheet {
 		draft, fromSheet = ocrDraft(sf, name, family, tm)
 	}
@@ -478,28 +481,186 @@ func (a *api) guessSourceFamily(r *http.Request, name, facts string) (family, re
 	return res.Family, res.Reason
 }
 
-// sheetDraft builds a draft from the stored rows of one uploaded spreadsheet,
-// when there is exactly one sheet table and bom.Parse reads at least one
-// part from it (#1180). The rows are the stored, privacy-projected cells, as
+// sheetDraft builds a draft from the stored rows of an uploaded spreadsheet,
+// when every table is a sheet and bom.Parse reads at least one part from one
+// of them (#1180). The rows are the stored, privacy-projected cells, as
 // the AI reader would see them; the response is restored the same way.
 func sheetDraft(sf *extract.SheetFacts, name, family string, tm *planner.Template) (extract.Draft, bool) {
-	if sf == nil || len(sf.Tables) != 1 || sf.Tables[0].Source != extract.TableSheet {
-		return extract.Draft{}, false
+	d, ok, _ := sheetDraftWhy(sf, name, family, tm)
+	return d, ok
+}
+
+// sheetDraftWhy is sheetDraft with a fixed, value-free reason when no sheet
+// was read by code, for the log.
+func sheetDraftWhy(sf *extract.SheetFacts, name, family string, tm *planner.Template) (extract.Draft, bool, string) {
+	if sf == nil || len(sf.Tables) == 0 {
+		return extract.Draft{}, false, "no_tables"
 	}
-	var rows [][]string
-	for _, rf := range sf.Tables[0].Rows {
-		if rf.Kind == "" && len(rf.Cells) > 0 {
-			rows = append(rows, rf.Cells)
+	for _, t := range sf.Tables {
+		if t.Source != extract.TableSheet {
+			return extract.Draft{}, false, "not_a_sheet"
 		}
 	}
-	p, warnings, err := bom.Parse(rows, bom.Options{Name: name, Family: family, Template: tm})
-	if err != nil || len(p.Components) == 0 {
-		return extract.Draft{}, false
+	// A workbook may hold a cover or notes sheet too: the first sheet that
+	// reads as a parts list and states its parts' groups is the draft. A
+	// sheet with no group column is better read by AI, which assigns them.
+	why := ""
+	for i, t := range sf.Tables {
+		var rows [][]string
+		for _, rf := range t.Rows {
+			if rf.Kind == "" && len(rf.Cells) > 0 {
+				rows = append(rows, rf.Cells)
+			}
+		}
+		rows = unmaskGroupCells(rows, tm)
+		if sheetRowsHook != nil {
+			sheetRowsHook(rows)
+		}
+		n := name
+		if n == "" {
+			// A sheet sent without a product name: a stand-in the draft shows
+			// for the user to change, so the rows are still read by code.
+			n = "Your product"
+		}
+		p, warnings, err := bom.Parse(rows, bom.Options{Name: n, Family: family, Template: tm})
+		switch {
+		case len(rows) == 0:
+			why += fmt.Sprintf("+s%d:no_rows:%d", i+1, len(t.Rows))
+			continue
+		case err != nil:
+			why += fmt.Sprintf("+s%d:%s:%d", i+1, parseErrKind(err), len(rows))
+			continue
+		case !statesGroups(p):
+			n := 0
+			for _, c := range p.Components {
+				if c.Group == "" {
+					n++
+				}
+			}
+			why += fmt.Sprintf("+s%d:no_group:%d/%d", i+1, n, len(p.Components))
+			continue
+		}
+		if warnings == nil {
+			warnings = []string{}
+		}
+		return extract.Draft{Source: "sheet", Product: p, Plants: []extract.Plant{}, Components: []extract.Row{}, Operations: []extract.Row{}, Warnings: warnings, Questions: []extract.Question{}}, true, ""
 	}
-	if warnings == nil {
-		warnings = []string{}
+	return extract.Draft{}, false, strings.TrimPrefix(why, "+")
+}
+
+// maskToken is one privacy token, such as [PERSON_l7s7iflf3pwk].
+var maskToken = regexp.MustCompile(`\[[A-Z]+(?:_[A-Z]+)*_[a-z0-9]+\]`)
+
+// unmaskGroupCells restores group ids in the Group and capabilities columns
+// that the privacy layer masked in part (#1180): a part named "fan" is
+// private, so motor_fan_assembly arrives as motor_[PERSON_x]_assembly. Group
+// ids are a public, closed list, so a masked id that fits exactly one of the
+// template's ids is that id. Other cells are left as they are.
+func unmaskGroupCells(rows [][]string, tm *planner.Template) [][]string {
+	if tm == nil || len(rows) == 0 {
+		return rows
 	}
-	return extract.Draft{Source: "sheet", Product: p, Plants: []extract.Plant{}, Components: []extract.Row{}, Operations: []extract.Row{}, Warnings: warnings, Questions: []extract.Question{}}, true
+	var cols []int
+	for i, h := range rows[0] {
+		h = strings.ToLower(h)
+		if strings.Contains(h, "group") || strings.Contains(h, "capabilit") {
+			cols = append(cols, i)
+		}
+	}
+	if len(cols) == 0 {
+		return rows
+	}
+	fix := func(piece string) string {
+		v := strings.TrimSpace(piece)
+		if !maskToken.MatchString(v) || !strings.Contains(maskToken.ReplaceAllString(v, ""), "_") {
+			return piece
+		}
+		var pat strings.Builder
+		pat.WriteString("^")
+		last := 0
+		for _, m := range maskToken.FindAllStringIndex(v, -1) {
+			pat.WriteString(regexp.QuoteMeta(v[last:m[0]]))
+			pat.WriteString("[a-z0-9]+(?:_[a-z0-9]+)*")
+			last = m[1]
+		}
+		pat.WriteString(regexp.QuoteMeta(v[last:]))
+		pat.WriteString("$")
+		re, err := regexp.Compile(pat.String())
+		if err != nil {
+			return piece
+		}
+		found := ""
+		for _, g := range tm.Groups {
+			if re.MatchString(g.ID) {
+				if found != "" {
+					return piece // two ids fit: leave it
+				}
+				found = g.ID
+			}
+		}
+		if found == "" {
+			return piece
+		}
+		return strings.Replace(piece, v, found, 1)
+	}
+	out := make([][]string, len(rows))
+	out[0] = rows[0]
+	for r, row := range rows[1:] {
+		nr := append([]string(nil), row...)
+		for _, c := range cols {
+			if c >= len(nr) || !strings.Contains(nr[c], "[") {
+				continue
+			}
+			parts := strings.Split(nr[c], ";")
+			for i := range parts {
+				parts[i] = fix(parts[i])
+			}
+			nr[c] = strings.Join(parts, ";")
+		}
+		out[r+1] = nr
+	}
+	return out
+}
+
+// sheetRowsHook sees the rows the code reader gets; tests only, nil in use.
+var sheetRowsHook func(rows [][]string)
+
+// parseErrKind names a bom.Parse error without any cell value.
+func parseErrKind(err error) string {
+	m := err.Error()
+	switch {
+	case strings.Contains(m, "product name is required"):
+		return "no_name"
+	case strings.Contains(m, "made_in is required"):
+		return "made_in"
+	case strings.Contains(m, "hts"):
+		return "hts"
+	case strings.Contains(m, "header row needs"):
+		return "header"
+	case strings.Contains(m, "name and country are required"):
+		return "name_or_country"
+	case strings.Contains(m, "plant"):
+		return "plant"
+	case strings.Contains(m, "rows; the limit"):
+		return "too_many_rows"
+	case strings.Contains(m, "needs a header row"):
+		return "no_parts"
+	}
+	return "other"
+}
+
+// statesGroups is whether a parsed sheet has parts and gives every part a
+// group of the template (#1180).
+func statesGroups(p domain.Product) bool {
+	if len(p.Components) == 0 {
+		return false
+	}
+	for _, c := range p.Components {
+		if c.Group == "" {
+			return false
+		}
+	}
+	return true
 }
 
 var spacedCode = regexp.MustCompile(`^[A-Za-z0-9]+(-\s*[A-Za-z0-9]+)+$`)

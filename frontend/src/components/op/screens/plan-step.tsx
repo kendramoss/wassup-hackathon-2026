@@ -470,7 +470,7 @@ function PlanSearch({ id, c, setCase }: CaseCtx) {
       ) : result ? (
         <NoneBand target={target} demoted={demoted > 0} stale={stale} />
       ) : (
-        <StartBand target={target} c={c} />
+        <StartBand target={target} c={c} rates={economics.duty_rates} />
       )}
       <Main className="flex flex-col gap-8">
         {error ? isNoTemplateError(error) ? <NoPlanTemplateNote id={id} /> : <ErrorBox error={error} onRetry={run} demoTitle={c.display_name} /> : null}
@@ -781,9 +781,14 @@ function NoneBand({ target, demoted, stale }: { target: string; demoted?: boolea
   );
 }
 
-function StartBand({ target, c }: { target: string; c: CaseResponse }) {
+function StartBand({ target, c, rates }: { target: string; c: CaseResponse; rates?: Record<string, number> }) {
   const stepNo = useStepLabel("plan", "Step 3 of 4");
   const cur = currentOrigin(c);
+  const today = cur?.country ?? c.prediction?.origin_country;
+  // #1218: a move to a country with a higher import tax is not a saving. Say
+  // so before the search, with both rates.
+  const pct = (x: number) => `${Math.round(x * 1000) / 10}%`;
+  const higher = today && rates?.[target] !== undefined && rates?.[today] !== undefined && rates[target] >= rates[today] ? { to: rates[target], now: rates[today] } : null;
   return (
     <Band>
       <div>
@@ -794,6 +799,11 @@ function StartBand({ target, c }: { target: string; c: CaseResponse }) {
         <p className="duo mt-3 text-sm text-dim">
           Today: <Country name={cur?.country ?? c.prediction?.origin_country} /> {cur?.ruling ? <>(CBP, <RulingLink id={cur.ruling} />)</> : "(likely origin)"}. Moves only go to plants your product lists.
         </p>
+        {higher && (
+          <p role="note" className="duo mt-3 border border-ask-line bg-ask-wash px-3 py-2 text-sm text-ask">
+            A move to {target} would not lower the U.S. import tax: {target} {pct(higher.to)}, {today} (today) {pct(higher.now)}. Your parts list has no plant in a country with a lower tax. To compare one, add a plant in that country in the full form.
+          </p>
+        )}
       </div>
     </Band>
   );

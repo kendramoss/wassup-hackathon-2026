@@ -144,3 +144,20 @@ func TestDetectNorthernIreland(t *testing.T) {
 		}
 	}
 }
+
+func TestFromName(t *testing.T) {
+	for in, want := range map[string]string{
+		"Canada": CA, " USA ": US, "U.S.": US, "United States": US, "UK": UK, "United Kingdom": UK,
+		"EU": EU, "European Union": EU, "Japan": JP, "South Korea": KR, "Korea": KR,
+		"Australia": AU, "Mexico": MX, "ca": CA, "mx": MX, "": "",
+	} {
+		if got, ok := FromName(in); !ok || got != want {
+			t.Errorf("FromName(%q) = %q, %v; want %q", in, got, ok, want)
+		}
+	}
+	for _, in := range []string{"canda", "Thailand", "other"} {
+		if got, ok := FromName(in); ok {
+			t.Errorf("FromName(%q) = %q, want unknown", in, got)
+		}
+	}
+}

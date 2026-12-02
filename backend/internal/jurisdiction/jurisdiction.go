@@ -9,6 +9,7 @@ package jurisdiction
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/domain"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/engine"
@@ -252,4 +253,31 @@ func (r *Registry) List() []map[string]any {
 		out = append(out, map[string]any{"code": m.Code, "name": m.Name, "supported": r.Supported(m.Code), "follow_ups": r.FollowUps(m.Code)})
 	}
 	return out
+}
+
+var marketNames = map[string]string{
+	"united states": US, "united states of america": US, "usa": US, "america": US,
+	"european union": EU, "europe": EU,
+	"united kingdom": UK, "great britain": UK, "britain": UK, "gb": UK, "england": UK,
+	"canada": CA, "japan": JP,
+	"south korea": KR, "republic of korea": KR, "korea": KR,
+	"australia": AU, "mexico": MX,
+}
+
+// FromName reads a market a person typed (a code or a country name) as one of
+// the eight codes a batch takes. Empty stays empty (the caller decides the
+// default); anything else that is not one of them is not ok.
+func FromName(s string) (string, bool) {
+	v := strings.Join(strings.Fields(strings.ToLower(strings.ReplaceAll(s, ".", ""))), " ")
+	if v == "" {
+		return "", true
+	}
+	if c, ok := marketNames[v]; ok {
+		return c, true
+	}
+	switch v {
+	case US, EU, UK, CA, JP, KR, AU, MX:
+		return v, true
+	}
+	return "", false
 }

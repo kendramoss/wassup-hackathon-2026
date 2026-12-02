@@ -8,7 +8,7 @@ export const metadata: Metadata = { title: "Check" };
 export default function Page() {
   return (
     <>
-      <AppBar active="cases" />
+      <AppBar />
       <Suspense fallback={<PageLoading label="Loading the case…" />}>
         <CaseRedirect />
       </Suspense>
