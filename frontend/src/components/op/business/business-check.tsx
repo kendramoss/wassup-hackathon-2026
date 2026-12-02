@@ -199,10 +199,15 @@ export function BusinessCheck() {
   // again, the form starts over from the draft and the URL.
   // React's development double run hides and shows at once, so only a page
   // that was hidden for a moment (a real navigation) starts over.
-  const [visit, setVisit] = useState(0);
+  // The address is read here, before the old form's effects run again and
+  // tidy ?only and ?fresh out of it.
+  const [visit, setVisit] = useState<{ n: number; search: string | null }>({ n: 0, search: null });
   const hiddenAt = useRef<number | null>(null);
   useLayoutEffect(() => {
-    if (hiddenAt.current !== null && Date.now() - hiddenAt.current > 50) setVisit((v) => v + 1);
+    if (hiddenAt.current !== null && Date.now() - hiddenAt.current > 50) {
+      const search = window.location.search;
+      setVisit((v) => ({ n: v.n + 1, search }));
+    }
     hiddenAt.current = null;
     return () => {
       hiddenAt.current = Date.now();
@@ -219,9 +224,9 @@ export function BusinessCheck() {
   // From the answers page (#1185): "Check again" (?only=ca) re-checks only
   // the country that did not finish, on step 2 with the same parts; "another
   // country" (?fresh=1) keeps the parts but unticks the countries checked.
-  const q = new URLSearchParams(window.location.search);
+  const q = new URLSearchParams(visit.search ?? window.location.search);
   const only = ordered((q.get("only") ?? "").split(",").filter((c): c is MarketCode => marketCodes.has(c)));
-  let step: 1 | 2 = stepInUrl() === 2 && draft?.name.trim() ? 2 : 1;
+  let step: 1 | 2 = q.get("step") === "2" && draft?.name.trim() ? 2 : 1;
   if (draft && only.length) {
     draft.markets = only;
     if (draft.name.trim() && draft.parts.some((p) => p.name.trim())) step = 2;
@@ -231,7 +236,7 @@ export function BusinessCheck() {
   }
   // "Add the codes" on the answers page (#1255): step 2 with the tariff code
   // fields of that country, the first empty one focused.
-  return <CheckForm key={visit} draft={draft} initialStep={step} focusCodes={step === 2 && q.get("codes") === "1"} />;
+  return <CheckForm key={visit.n} draft={draft} initialStep={step} focusCodes={step === 2 && q.get("codes") === "1"} />;
 }
 
 function CheckForm({ draft, initialStep, focusCodes = false }: { draft: Draft | null; initialStep: 1 | 2; focusCodes?: boolean }) {
@@ -269,7 +274,7 @@ function CheckForm({ draft, initialStep, focusCodes = false }: { draft: Draft | 
   // between the steps.
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
-    if (q.has("only") || q.has("fresh") || q.has("codes") || (initialStep === 1 && stepInUrl() === 2)) {
+    if (q.has("only") || q.has("fresh") || q.has("codes") || stepInUrl() !== initialStep) {
       window.history.replaceState(window.history.state, "", stepUrl(initialStep));
     }
     const onPop = () => {
