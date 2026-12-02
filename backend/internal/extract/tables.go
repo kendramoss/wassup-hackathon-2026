@@ -373,6 +373,18 @@ func fallbackUnit(file int, pages []pageBody, reasons []string) TableFact {
 		Rows: []RowFact{{Kind: RowRaw, Text: b.String()}}}
 }
 
+// flattenNote writes the cells of a printed line that sits above a table as one
+// line of text: blank cells are dropped and the rest are joined with "; ".
+func flattenNote(line string) string {
+	var parts []string
+	for _, c := range strings.Split(line, " | ") {
+		if c = strings.TrimSpace(c); c != "" && c != "(blank)" {
+			parts = append(parts, c)
+		}
+	}
+	return strings.Join(parts, "; ")
+}
+
 func dedupe(in []string) []string {
 	var out []string
 	seen := map[string]bool{}
@@ -432,9 +444,21 @@ func ocrUnits(file int, pages []pageBody, tables []media.TableProv) ([]TableFact
 			}
 		}
 		first := true
+		firstLine := 0
+		for n := range byLine {
+			if firstLine == 0 || n < firstLine {
+				firstLine = n
+			}
+		}
 		for _, n := range pg.order {
 			l, structured := byLine[n]
 			if !structured {
+				if n < firstLine && strings.Contains(pg.lines[n], " | ") {
+					// A block of cells above the table's header (a ship-to
+					// line, a family and a code) is a note, not a row of it.
+					u.Rows = append(u.Rows, RowFact{Row: n, Kind: RowText, Text: flattenNote(pg.lines[n])})
+					continue
+				}
 				if strings.Contains(pg.lines[n], " | ") {
 					return []TableFact{fallbackUnit(file, pages, reasons)}, true
 				}
