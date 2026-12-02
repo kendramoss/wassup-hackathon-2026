@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/bom"
@@ -220,6 +222,9 @@ func (a *api) extractSource(w http.ResponseWriter, r *http.Request) {
 	// the capabilities its own columns state (#1180), with no model call.
 	// Anything else (PDFs, photos, sheets that do not parse) is read by AI.
 	draft, fromSheet := sheetDraft(sf, name, family, tm)
+	if !fromSheet {
+		draft, fromSheet = ocrDraft(sf, name, family, tm)
+	}
 	if !fromSheet {
 		var err error
 		draft, err = a.d.Extractor.Extract(r.Context(), facts, name, tm)
@@ -495,4 +500,126 @@ func sheetDraft(sf *extract.SheetFacts, name, family string, tm *planner.Templat
 		warnings = []string{}
 	}
 	return extract.Draft{Source: "sheet", Product: p, Plants: []extract.Plant{}, Components: []extract.Row{}, Operations: []extract.Row{}, Warnings: warnings, Questions: []extract.Question{}}, true
+}
+
+var spacedCode = regexp.MustCompile(`^[A-Za-z0-9]+(-\s*[A-Za-z0-9]+)+$`)
+
+// ocrDraft builds a draft from the OCR tables of a scanned parts list, one
+// record per table row, when bom.Parse reads at least one part from them
+// (#1199). A cell OCR could not read is left empty and named in a warning; a
+// printed line that is not a row is counted in a warning, never made a part.
+func ocrDraft(sf *extract.SheetFacts, name, family string, tm *planner.Template) (extract.Draft, bool) {
+	if sf == nil || len(sf.Tables) == 0 {
+		return extract.Draft{}, false
+	}
+	for _, t := range sf.Tables {
+		if t.Source != extract.TableOCR {
+			return extract.Draft{}, false
+		}
+	}
+	set := extract.ReadOCRRecords(withCarriedHeaders(sf.Tables))
+	if len(set.Records) < 2 {
+		return extract.Draft{}, false
+	}
+	head := set.Records[0]
+	col := func(words ...string) int {
+		for j, h := range head {
+			h = strings.ToLower(h)
+			for _, w := range words {
+				if strings.Contains(h, w) {
+					return j
+				}
+			}
+		}
+		return -1
+	}
+	typ, nameCol, qty, part := col("type"), col("name", "description"), col("qty", "quantity"), col("part")
+	unclear := map[string]bool{}
+	var columns []string
+	guessed := 0
+	rows := [][]string{head}
+	for _, rec := range set.Records[1:] {
+		row := make([]string, len(rec))
+		for j, c := range rec {
+			c = strings.TrimSpace(c)
+			if spacedCode.MatchString(c) {
+				c = strings.Join(strings.Fields(c), "")
+			}
+			if strings.Contains(c, "[unclear]") {
+				label := "column " + strconv.Itoa(j+1)
+				if j < len(head) && strings.TrimSpace(head[j]) != "" {
+					label = strings.TrimSpace(head[j])
+				}
+				if !unclear[label] {
+					unclear[label] = true
+					columns = append(columns, label)
+				}
+				if j == nameCol {
+					// A name keeps the words OCR read; the rest is named in the warning.
+					c = strings.Join(strings.Fields(strings.ReplaceAll(c, "[unclear]", "")), " ")
+				} else {
+					c = ""
+				}
+			}
+			row[j] = c
+		}
+		if nameCol >= 0 && nameCol < len(row) && row[nameCol] == "" && part >= 0 && part < len(row) {
+			row[nameCol] = row[part]
+		}
+		if typ >= 0 && typ < len(row) && row[typ] == "" && qty >= 0 && qty < len(row) {
+			// A row whose type OCR could not read is a step when it has no
+			// quantity, as every step of a parts list does, and a part otherwise.
+			row[typ] = "component"
+			if row[qty] == "" {
+				row[typ] = "operation"
+			}
+			guessed++
+		}
+		rows = append(rows, row)
+	}
+	p, warnings, err := bom.Parse(rows, bom.Options{Name: name, Family: family, Template: tm})
+	if err != nil || len(p.Components) == 0 {
+		return extract.Draft{}, false
+	}
+	if warnings == nil {
+		warnings = []string{}
+	}
+	if len(columns) > 0 {
+		warnings = append(warnings, "Some cells of the scan could not be read and are left empty ("+strings.Join(columns, ", ")+"). Fill them in from the document.")
+	}
+	if guessed > 0 {
+		warnings = append(warnings, fmt.Sprintf("The type of %d rows could not be read: rows with a quantity are parts, rows without one are steps. Check them.", guessed))
+	}
+	skipped := 0
+	for _, r := range set.Rejected {
+		if r.Reason != extract.RejectRepeatedHeader {
+			skipped++
+		}
+	}
+	if skipped > 0 {
+		warnings = append(warnings, fmt.Sprintf("%d printed lines of the table were not read as rows. Check the parts against the document.", skipped))
+	}
+	return extract.Draft{Source: "ocr", Product: p, Plants: []extract.Plant{}, Components: []extract.Row{}, Operations: []extract.Row{}, Warnings: warnings, Questions: []extract.Question{}}, true
+}
+
+// withCarriedHeaders gives each later page's carried header the cells of the
+// first page's header. Privacy projection never renders carried cells, and
+// without them a page that continues the table reads as a new table.
+func withCarriedHeaders(ts []extract.TableFact) []extract.TableFact {
+	var head []string
+	out := make([]extract.TableFact, len(ts))
+	for i, t := range ts {
+		out[i] = t
+		for j, r := range t.Rows {
+			if r.Kind == extract.RowData && len(r.Cells) > 0 && head == nil {
+				head = r.Cells
+			}
+			if r.Kind == extract.RowCarry && len(r.Cells) == 0 && head != nil {
+				rows := append([]extract.RowFact(nil), t.Rows...)
+				rows[j].Cells = append([]string(nil), head...)
+				out[i].Rows = rows
+			}
+		}
+	}
+	return out
 }
