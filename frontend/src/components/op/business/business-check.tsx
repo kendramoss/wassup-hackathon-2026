@@ -762,7 +762,7 @@ function CheckForm({ draft, initialStep, focusCodes = false }: { draft: Draft | 
                   {waiting
                     ? "The page was reloaded during the check. The check goes on, and its answer opens here when it is saved."
                     : busy
-                      ? "This usually takes 30 to 60 seconds. Your parts are kept if you go back."
+                      ? "This usually takes about a minute. Your parts are kept if you go back."
                       : "For each part, say which country makes it. Start with the biggest parts."}
                 </p>
               </div>
@@ -928,7 +928,7 @@ function CheckForm({ draft, initialStep, focusCodes = false }: { draft: Draft | 
               <aside aria-label="What happens next" className="biz-next">
                 <h2>What happens next</h2>
                 <ol>
-                  <li><span className="mono">1</span>{markets.length > 1 ? `You see an answer for each of the ${markets.length} countries. It takes 30 to 60 seconds.` : "You see the likely country. It takes 30 to 60 seconds."}</li>
+                  <li><span className="mono">1</span>{markets.length > 1 ? `You see an answer for each of the ${markets.length} countries. It takes about a minute.` : "You see the likely country. It takes about a minute."}</li>
                   <li><span className="mono">2</span>UndeLabs may ask a few questions about how the parts are made. Answering is optional.</li>
                   <li><span className="mono">3</span>{markets.includes("us") ? "You see which production changes could lower the U.S. tax." : "Plans for production changes are for the United States only for now."}</li>
                 </ol>

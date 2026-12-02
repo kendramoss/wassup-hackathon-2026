@@ -125,8 +125,10 @@ type Deps struct {
 	Router    Router
 	Planner   Planner
 	Clarifier Clarifier
-	Agent     CaseAgent
-	Extractor ProductExtractor
+	// ClarifyTimeout bounds the clarify review (#1263); 0: no extra bound.
+	ClarifyTimeout time.Duration
+	Agent          CaseAgent
+	Extractor      ProductExtractor
 	// MediaExtractor drafts a product from images and scanned PDFs; nil
 	// leaves POST /v1/products/extract-media unregistered.
 	MediaExtractor MediaExtractor
@@ -780,8 +782,16 @@ func (a *api) analyse(r *http.Request, sc *store.Case, c domain.Case, st *stages
 			}
 		}
 		st.begin("clarify")
-		cr, err := a.d.Clarifier.Review(r.Context(), c.Facts, pred, ps)
-		st.end("clarify") // a failed review is done too: the case stays needs_review
+		// The questions are optional and the answer is already known, so the
+		// review gets its own short deadline (#1263): a slow or queued model
+		// call no longer holds the answer back for up to two minutes.
+		cctx, cancel := r.Context(), context.CancelFunc(func() {})
+		if a.d.ClarifyTimeout > 0 {
+			cctx, cancel = context.WithTimeout(r.Context(), a.d.ClarifyTimeout)
+		}
+		cr, err := a.d.Clarifier.Review(cctx, c.Facts, pred, ps)
+		cancel()
+		st.end("clarify") // a failed or timed-out review is done too: the case stays needs_review
 		if err != nil {
 			a.d.Logger.WarnContext(r.Context(), "clarify failed; staying needs_review", "request_id", requestRef(r.Context()), "err", logsafe.Err(err))
 		} else {
