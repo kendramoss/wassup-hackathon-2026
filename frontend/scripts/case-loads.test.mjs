@@ -41,11 +41,13 @@ test("a failed load is tried again by the next caller", async () => {
   assert.equal(await load("x", () => Promise.resolve("ok")), "ok");
 });
 
-test("the example list and the cards share one load per case", () => {
+test("only explicit card details use the shared full-case loader", () => {
   const client = read("../src/lib/api/client.ts");
   const home = read("../src/components/op/screens/cases-home.tsx");
   assert.match(client, /exampleCase:/);
-  assert.match(client, /await api\.exampleCase\(d\.pinned_case_id!\)/);
+  const fallback = client.slice(client.indexOf("publicDemoCases:"), client.indexOf("  getCase:"));
+  assert.doesNotMatch(fallback, /exampleCase|\/cases\//);
+  assert.match(fallback, /map\(publicDemoRow\)/);
   assert.match(home, /api\.exampleCase\(c\.id\)/);
   assert.doesNotMatch(home, /api\.getCase\(c\.id\)/);
 });
