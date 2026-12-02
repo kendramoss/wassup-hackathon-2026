@@ -422,9 +422,14 @@ func (a *api) errorFor(r *http.Request, err error) (int, string, string) {
 	if errors.Is(err, confidential.ErrTabularParty) {
 		return http.StatusUnprocessableEntity, "privacy_blocked", confidential.TabularPartyMessage
 	}
-	for _, blocked := range []error{confidential.ErrDenied, confidential.ErrStale, confidential.ErrNotFound, confidential.ErrDeleted, confidential.ErrLeaseExpired, confidential.ErrUnknownToken, confidential.ErrInvalidScope, confidential.ErrUntrustedPolicy, confidential.ErrInputTooLarge, confidential.ErrAmbiguousEntity, confidential.ErrDanglingRef, store.ErrPrivacySourceChanged} {
-		if errors.Is(err, blocked) {
-			return http.StatusUnprocessableEntity, "privacy_blocked", "privacy protection could not safely prepare this request"
+	for _, blocked := range privacyBlocks {
+		if errors.Is(err, blocked.err) {
+			attrs := []any{"request_id", requestRef(r.Context()), "privacy_reason", blocked.reason}
+			if r.Pattern != "" {
+				attrs = append(attrs, "route", r.Pattern)
+			}
+			a.d.Logger.WarnContext(r.Context(), "privacy blocked", attrs...)
+			return http.StatusUnprocessableEntity, "privacy_blocked", blocked.message
 		}
 	}
 	for _, unavailable := range []error{confidential.ErrStoreUnavailable, confidential.ErrAuthorizerUnavailable, confidential.ErrInvalidKey} {

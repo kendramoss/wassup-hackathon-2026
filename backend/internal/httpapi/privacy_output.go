@@ -132,7 +132,7 @@ func (a *api) flushPrivacyResponse(w http.ResponseWriter, r *http.Request, b *pr
 			code = "privacy_blocked"
 		}
 		msg := "the request could not be completed safely"
-		if m, _ := v["message"].(string); m == confidential.TabularPartyMessage {
+		if m, _ := v["message"].(string); m == confidential.TabularPartyMessage || isPrivacyBlockMessage(m) {
 			msg = m
 		} else if f := unknownRequestField.FindStringSubmatch(m); f != nil && b.status == http.StatusBadRequest {
 			msg = "unknown field " + strconv.Quote(f[1])

@@ -280,6 +280,9 @@ func (a *api) sourceBody(r *http.Request, body any, ctx context.Context, p confi
 		return nil, nil, nil, confidential.ErrDenied
 	}
 	ref, sealed, err := a.d.PrivacyAuthority.ResolveUpload(ctx, p, sourceID)
+	if errors.Is(err, confidential.ErrDenied) || errors.Is(err, confidential.ErrStale) {
+		return nil, nil, nil, fmt.Errorf("%w: %w", errSourceGone, err)
+	}
 	if err != nil {
 		return nil, nil, nil, err
 	}
