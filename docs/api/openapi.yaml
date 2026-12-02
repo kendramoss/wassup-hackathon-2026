@@ -5964,6 +5964,7 @@ components:
       required: [date]
       properties:
         source_id: { type: string, pattern: '^src_[a-f0-9]{40}$', description: Authenticated upload or draft reference; carries prepared facts and token context automatically }
+        source_expires_at: { type: string, format: date-time, description: The expiry the upload response gave. Accepted and ignored; the stored expiry is authoritative and a later value never revives an expired source }
         date: { type: string, format: date, description: Case date; only rulings dated strictly before it are used }
         facts: { type: string, maxLength: 12000 }
         product: { $ref: "#/components/schemas/Product" }

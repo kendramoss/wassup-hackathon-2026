@@ -7,6 +7,8 @@ import (
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential/workflow"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/logsafe"
 	"net/http"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -14,6 +16,8 @@ import (
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential/enforce"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/store"
 )
+
+var unknownRequestField = regexp.MustCompile(`json: unknown field "([a-z][a-z0-9_]{0,63})"$`)
 
 type privacyBuffer struct {
 	header http.Header
@@ -118,6 +122,8 @@ func (a *api) flushPrivacyResponse(w http.ResponseWriter, r *http.Request, b *pr
 		msg := "the request could not be completed safely"
 		if m, _ := v["message"].(string); m == confidential.TabularPartyMessage {
 			msg = m
+		} else if f := unknownRequestField.FindStringSubmatch(m); f != nil && b.status == http.StatusBadRequest {
+			msg = "unknown field " + strconv.Quote(f[1])
 		}
 		writeError(w, b.status, code, msg, nil)
 		return

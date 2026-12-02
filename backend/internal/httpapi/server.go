@@ -102,7 +102,7 @@ func NewHandler(logger *slog.Logger, info Info, deps ...Deps) http.Handler {
 		mux.HandleFunc("PATCH /v1/cases/{id}", a.cheap(a.renameCase))
 		mux.HandleFunc("POST /v1/cases/{id}/plan", a.limit(heavy, a.plan))
 		if _, ok := d.Planner.(Estimator); ok {
-			mux.HandleFunc("POST /v1/cases/{id}/plan/estimate", a.rateOnly(light, a.planEstimate))
+			mux.HandleFunc("POST /v1/cases/{id}/plan/estimate", a.rateOnly(light, a.privacyWorkflow(a.planEstimate)))
 		}
 		mux.HandleFunc("POST /v1/cases/{id}/export", a.cheap(a.export))
 		mux.HandleFunc("POST /v1/cases/{id}/answers", a.limit(light, a.answers))

@@ -178,8 +178,14 @@ func tablesOfRows(rows []row, file, page int, prior *TableProv, b *provBudget) [
 	// Continuation: the page repeats the geometry of an earlier anchored
 	// page of the same file, shown by its own rows.
 	var tableRows []int
+	var priorAnchors []int
+	if prior != nil {
+		for _, bd := range prior.Bands {
+			priorAnchors = append(priorAnchors, bd.AX)
+		}
+	}
 	for i := range rows {
-		if ncell[i] >= 2 {
+		if ncell[i] >= 2 || ncell[i] == 1 && len(priorAnchors) > 0 && onAnchors(rows[i], priorAnchors, tol) {
 			tableRows = append(tableRows, i)
 		}
 	}
@@ -214,22 +220,59 @@ func tablesOfRows(rows []row, file, page int, prior *TableProv, b *provBudget) [
 		return []TableProv{t}
 	}
 
-	hdr := -1
+	// The header is the candidate row whose table covers the most rows: the
+	// first row with three cells can be a note block above the table (a
+	// shipper, a family and a code in one line), not the column header.
+	var cands []int
 	for i := range rows {
 		if ncell[i] >= minTableCells {
-			hdr = i
-			break
+			cands = append(cands, i)
+			if len(cands) == maxHeaderCandidates {
+				break
+			}
 		}
 	}
-	if hdr < 0 {
+	if len(cands) == 0 {
 		return nil
 	}
+	// A later row is the header only when its table covers more rows than any
+	// table read from an earlier row: a table that fails to anchor never gives
+	// way to one of its own rows used as a header.
+	var best *TableProv
+	var bestFill func()
+	bestEnd, seen := 0, 0
+	for ci, hdr := range cands {
+		t, data, fillIt := tryHeader(rows, ncell, hdr, tol, gapMin, mkTP(), b)
+		switch {
+		case ci == 0:
+			best, bestFill, bestEnd = t, fillIt, hdr+len(data)
+		case t.Unanchored:
+		case best.Unanchored && len(data) > seen:
+			best, bestFill, bestEnd = t, fillIt, hdr+len(data)
+		case !best.Unanchored && hdr+len(data) == bestEnd && len(t.Bands) > len(best.Bands):
+			// The same rows split into more columns: the earlier row was a
+			// block of notes whose cells line up with some of them.
+			best, bestFill = t, fillIt
+		}
+		seen = max(seen, len(data))
+	}
+	if bestFill != nil {
+		bestFill()
+	}
+	b.tables--
+	return []TableProv{*best}
+}
+
+const maxHeaderCandidates = 6
+
+// tryHeader builds the table for one candidate header row. fillIt cuts the
+// cells and spends the budget; it is nil when the table is unanchored.
+func tryHeader(rows []row, ncell []int, hdr, tol, gapMin int, t0 TableProv, b *provBudget) (*TableProv, []int, func()) {
+	t := &t0
 	hcells := splitCells(rows[hdr])
-	t := mkTP()
 	if len(hcells) > maxColumns {
 		t.Unanchored, t.Reason = true, []string{reasonTooManyBands}
-		b.tables--
-		return []TableProv{t}
+		return t, nil, nil
 	}
 	anchors := make([]int, len(hcells))
 	hwords := headerWords(rows[hdr], hcells)
@@ -237,8 +280,12 @@ func tablesOfRows(rows []row, file, page int, prior *TableProv, b *provBudget) [
 		anchors[i] = c.x0
 	}
 	var data []int
-	for i := hdr + 1; i < len(rows) && ncell[i] >= 2; i++ {
-		data = append(data, i)
+	for i := hdr + 1; i < len(rows); i++ {
+		if ncell[i] >= 2 || ncell[i] == 1 && onAnchors(rows[i], anchors, tol) {
+			data = append(data, i)
+			continue
+		}
+		break
 	}
 	t.Bands = candidateBands(rows, hdr, data, anchors, tol)
 	for i := range t.Bands {
@@ -264,10 +311,25 @@ func tablesOfRows(rows []row, file, page int, prior *TableProv, b *provBudget) [
 		for i := range t.Bands {
 			t.Bands[i].Anchor = true
 		}
-		fill(&t, rows, append([]int{hdr}, data...), anchors, b)
+		return t, data, func() { fill(t, rows, append([]int{hdr}, data...), anchors, b) }
 	}
-	b.tables--
-	return []TableProv{t}
+	return t, data, nil
+}
+
+// onAnchors reports whether a one-cell row starts at a column anchor after the
+// first: a wrapped line of a table cell, as opposed to a note, a footer or a
+// page number, which start at the left edge of the first column.
+func onAnchors(r row, anchors []int, tol int) bool {
+	if len(r.words) == 0 || len(anchors) < 2 {
+		return false
+	}
+	left := r.words[0].left
+	for _, a := range anchors[1:] {
+		if abs(left-a) <= tol {
+			return true
+		}
+	}
+	return false
 }
 
 func need(n int) int { return max(2, (n+1)/2) }
@@ -275,16 +337,27 @@ func need(n int) int { return max(2, (n+1)/2) }
 type evidence struct {
 	hits     []int // data rows that show a word starting at each anchor
 	crossing []int // anchors a data word crosses
+	occupied []int // data rows with any word in each band
+	ragged   []int // data rows whose first word in a band does not start at its anchor
 }
 
+// ok reports whether every band is shown by the data. A band most rows fill
+// at its anchor is shown. A sparse band (a cell most rows leave empty, such as
+// a quantity on a step row) is shown when it is empty in every row, or when
+// every row that has text in it starts that text at the anchor.
+// Text that starts anywhere else in a band is a guess, so it never shows it.
 func (e evidence) ok(n int) bool {
 	if n < 2 {
 		return false
 	}
-	for _, h := range e.hits {
-		if h < need(n) {
-			return false
+	for k, h := range e.hits {
+		if h >= need(n) {
+			continue
 		}
+		if k < len(e.occupied) && e.ragged[k] == 0 {
+			continue
+		}
+		return false
 	}
 	return true
 }
@@ -297,15 +370,15 @@ func (e evidence) ok(n int) bool {
 // cross often. Only a straddle that cannot be placed that way is reported in
 // crossing. Linear in words x anchors (<=16).
 func validate(rows []row, idx []int, anchors []int, tol, gapMin int) evidence {
-	ev := evidence{hits: make([]int, len(anchors))}
+	ev := evidence{hits: make([]int, len(anchors)), occupied: make([]int, len(anchors)), ragged: make([]int, len(anchors))}
 	crossed := make([]bool, len(anchors))
 	wide := 0
 	for _, ri := range idx {
 		ws := rows[ri].words
 		hit := make([]bool, len(anchors))
-		for wi, w := range ws {
+		for wi := range ws {
 			for k, a := range anchors {
-				if abs(w.left-a) <= tol && (wi == 0 || w.left-(ws[wi-1].left+ws[wi-1].w) >= gapMin) {
+				if startsAt(ws, wi, a, tol, gapMin) {
 					hit[k] = true
 				}
 			}
@@ -313,6 +386,17 @@ func validate(rows []row, idx []int, anchors []int, tol, gapMin int) evidence {
 		for k, h := range hit {
 			if h {
 				ev.hits[k]++
+			}
+		}
+		first := map[int]bool{}
+		for wi, w := range ws {
+			k := bandIndex(anchors, tol, w.left)
+			if !first[k] {
+				first[k] = true
+				ev.occupied[k]++
+				if !startsAt(ws, wi, anchors[k], tol, gapMin) {
+					ev.ragged[k]++
+				}
 			}
 		}
 		rs, bad := crossRuns(ws, anchors, tol)
@@ -334,6 +418,20 @@ func validate(rows []row, idx []int, anchors []int, tol, gapMin int) evidence {
 		}
 	}
 	return ev
+}
+
+// startsAt reports whether word wi starts at anchor a, set off from the word
+// before it. A stray rule or dash glyph between two cells is not text, so the
+// gap is measured from the last word before it.
+func startsAt(ws []word, wi, a, tol, gapMin int) bool {
+	if abs(ws[wi].left-a) > tol {
+		return false
+	}
+	p := wi - 1
+	for p >= 0 && punctOnly(ws[p].text) {
+		p--
+	}
+	return p < 0 || ws[wi].left-(ws[p].left+ws[p].w) >= gapMin
 }
 
 // crossedAnchors lists the anchors a word of the row straddles.
