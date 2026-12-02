@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useId, useRef, useState } from "react";
 import { ApiError, api, type BatchResponse } from "@/lib/api/client";
 import { originConf, originConfCaption, seconds } from "@/lib/format";
-import { csvNumber, csvText, preview, previewProblem, type Preview } from "@/lib/triage-csv";
+import { MARKET_CODES, csvNumber, csvText, isMarket, preview, previewProblem, type Preview } from "@/lib/triage-csv";
 import { Elapsed, ErrorBox, Main } from "../chrome";
 import { Button, Chip, Country, ScrollX, StatusChip, cx } from "../ui";
 import { VIEWER_REASON, canCreate } from "@/lib/roles";
@@ -108,6 +108,8 @@ export function TriagePage() {
   };
 
   const tooMany = rows !== null && rows.length > MAX;
+  // A market the server does not know is flagged here, by row (#1207).
+  const badMarket = rows?.map((r, i) => ({ r, i })).filter(({ r }) => r.market && !isMarket(r.market)) ?? [];
 
   return (
     <Main>
@@ -153,7 +155,7 @@ export function TriagePage() {
 
           {file && (
             <div className="mt-5 flex flex-wrap items-center gap-4">
-              <Button onClick={run} disabled={tooMany || rows?.length === 0 || noCreate} title={noCreate ? VIEWER_REASON : undefined}>
+              <Button onClick={run} disabled={tooMany || rows?.length === 0 || badMarket.length > 0 || noCreate} title={noCreate ? VIEWER_REASON : undefined}>
                 Check {rows ? `${rows.length} product${rows.length === 1 ? "" : "s"}` : "the file"}
               </Button>
               <span className="duo text-[13px] text-dim">
@@ -162,6 +164,15 @@ export function TriagePage() {
                   : "About 1 to 2 minutes and $0.07 for five products · each becomes a check"}
               </span>
             </div>
+          )}
+          {badMarket.length > 0 && (
+            <p role="alert" className="mt-5 border border-fail/40 bg-fail-wash px-4 py-3 text-[14px] text-fail">
+              {badMarket
+                .slice(0, 3)
+                .map(({ r, i }) => `Row ${i + 1}: the market "${r.market}" is not one we know.`)
+                .join(" ")}{" "}
+              Write a country name (Canada, Japan) or one of these codes: {MARKET_CODES.join(", ")}. Leave it empty for the United States.
+            </p>
           )}
           {fileProblem && (
             <p role="alert" className="mt-5 border border-fail/40 bg-fail-wash px-4 py-3 text-[14px] text-fail">

@@ -64,3 +64,14 @@ test("previewProblem names what is missing", async () => {
   assert.match(previewProblem("name,description\n"), /No products below the header row/);
   assert.equal(previewProblem("name,description\nKettle,steel body\n"), null);
 });
+
+// #1207: market names map to codes; anything else is not a market.
+test("market names become codes; unknown ones are flagged", async () => {
+  const { marketCode, isMarket } = await import("../src/lib/triage-csv.ts");
+  assert.equal(marketCode(" Canada "), "ca");
+  assert.equal(marketCode("USA"), "us");
+  assert.equal(marketCode("EU"), "eu");
+  assert.equal(isMarket(marketCode("canda")), false);
+  assert.equal(isMarket(marketCode("Thailand")), false);
+  assert.equal(isMarket("jp"), true);
+});

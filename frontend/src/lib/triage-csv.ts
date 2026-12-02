@@ -50,6 +50,21 @@ export function previewProblem(text: string): string | null {
   return null;
 }
 
+// Market codes the server takes, and the names people write for them
+// (#1207): "Canada" sends ca. Anything else is flagged before the check.
+export const MARKET_CODES = ["us", "eu", "uk", "ca", "jp", "kr", "au", "mx"] as const;
+const MARKET_NAMES: Record<string, string> = {
+  usa: "us", "u.s.": "us", "u.s.a.": "us", "united states": "us", america: "us",
+  "european union": "eu", europe: "eu",
+  "united kingdom": "uk", gb: "uk", "great britain": "uk", britain: "uk", england: "uk",
+  canada: "ca", japan: "jp", korea: "kr", "south korea": "kr", australia: "au", mexico: "mx",
+};
+export function marketCode(v: string): string {
+  const t = v.trim().replace(/\s+/g, " ").toLowerCase();
+  return MARKET_NAMES[t] ?? t;
+}
+export const isMarket = (code: string) => (MARKET_CODES as readonly string[]).includes(code);
+
 export function preview(text: string): Preview {
   const [head, ...body] = parseCsv(text);
   if (!head) return [];
@@ -71,7 +86,7 @@ export function preview(text: string): Preview {
     date: (di >= 0 ? r[di] : "")?.trim() ?? "",
     // The market column the server reads from a file; sent with the row so a
     // CSV keeps it too.
-    market: (mi >= 0 ? r[mi] : "")?.trim().toLowerCase() ?? "",
+    market: marketCode((mi >= 0 ? r[mi] : "") ?? ""),
   }));
 }
 
