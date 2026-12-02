@@ -1,7 +1,7 @@
 // Pure CSV helpers for portfolio triage, kept free of React/Next imports so
 // they can be exercised with `node --test` without a browser or dev server.
 
-export type Preview = { name: string; facts: string; date: string }[];
+export type Preview = { name: string; facts: string; date: string; market: string }[];
 
 // Enough CSV to preview the file before sending it: quoted fields may hold
 // commas, quotes ("") and line breaks. The backend parses it for real.
@@ -44,14 +44,19 @@ export function preview(text: string): Preview {
   const nameAliases = ["name", "product", "product name", "sku"];
   const factsAliases = ["facts", "description", "product description"];
   const dateAliases = ["date", "case date"];
+  const marketAliases = ["jurisdiction", "market"];
   const ni = h.findIndex((c) => nameAliases.includes(c));
   const fi = h.findIndex((c) => factsAliases.includes(c));
   const di = h.findIndex((c) => dateAliases.includes(c));
+  const mi = h.findIndex((c) => marketAliases.includes(c));
   if (fi < 0) return [];
   return body.map((r) => ({
     name: (ni >= 0 ? r[ni] : "")?.trim() ?? "",
     facts: r[fi]?.trim() ?? "",
     date: (di >= 0 ? r[di] : "")?.trim() ?? "",
+    // The market column the server reads from a file; sent with the row so a
+    // CSV keeps it too.
+    market: (mi >= 0 ? r[mi] : "")?.trim().toLowerCase() ?? "",
   }));
 }
 

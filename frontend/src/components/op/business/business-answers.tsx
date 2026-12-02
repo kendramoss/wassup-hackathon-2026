@@ -16,16 +16,22 @@ import "./business.css";
 type Row = { id: string; c: CaseResponse | null; failed: boolean };
 
 // The likely country in a few words, or "Not sure" when the engine asks for
-// more (needs_info) or gave no country.
-function verdict(c: CaseResponse): { stamp: string; sure: boolean } {
+// more (needs_info) or gave no country. A country the engine is not sure
+// enough of to accept on its own (needs_review) is shown, in amber, with a
+// note that a broker should check it (#1184).
+function verdict(c: CaseResponse): { stamp: string; tone: "sure" | "check" | "unsure"; note: string } {
   const o = c.prediction?.origin_country?.trim();
+  const us = c.jurisdiction === "us";
   if (!o || c.triage?.route === "needs_info")
-    return { stamp: "NOT SURE", sure: false };
-  return {
-    stamp:
-      c.jurisdiction === "us" ? `MADE IN ${o.toUpperCase()}` : o.toUpperCase(),
-    sure: true,
-  };
+    return {
+      stamp: "NOT SURE",
+      tone: "unsure",
+      note: us ? "Needs a few answers about the parts" : "Needs the tariff codes (HS codes) of the parts",
+    };
+  const stamp = us ? `MADE IN ${o.toUpperCase()}` : o.toUpperCase();
+  if (c.triage?.route === "needs_review")
+    return { stamp, tone: "check", note: "Likely, but not certain. A customs broker should check this one." };
+  return { stamp, tone: "sure", note: "Likely “made in” country" };
 }
 
 function basis(c: CaseResponse): string {
@@ -168,18 +174,14 @@ export function BusinessAnswers() {
                     </div>
                     <div className="biz-band-stamp">
                       <span
-                        className={v.sure ? "biz-stamp red" : "biz-stamp amber"}
+                        className={v.tone === "sure" ? "biz-stamp red" : "biz-stamp amber"}
                       >
                         {v.stamp}
                       </span>
-                      <span className="biz-help">
-                        {v.sure
-                          ? "Likely “made in” country"
-                          : "Needs a few answers about the parts"}
-                      </span>
+                      <span className="biz-help">{v.note}</span>
                     </div>
                     <p>{basis(c)}</p>
-                    {us ? (
+                    {us && c.product?.family ? (
                       <Link
                         href={`/cases/${encodeURIComponent(id)}/plan`}
                         className="biz-btn ink biz-band-go"
@@ -187,12 +189,21 @@ export function BusinessAnswers() {
                         See the tax and changes that lower it
                       </Link>
                     ) : (
-                      <Link
-                        href={`/cases/${encodeURIComponent(id)}/origin`}
-                        className="biz-link biz-band-go"
-                      >
-                        {v.sure ? "Why this answer" : "Answer the questions"}
-                      </Link>
+                      <span className="biz-band-go">
+                        <Link
+                          href={`/cases/${encodeURIComponent(id)}/origin`}
+                          className="biz-link"
+                        >
+                          {v.tone !== "unsure" ? "Why this answer" : us ? "Answer the questions" : "Add the codes"}
+                        </Link>
+                        {us && (
+                          <span className="biz-help">
+                            {/* #1178: no product type, no plan: say so here, not on a dead-end page. */}
+                            To see changes that lower the tax, check the product in the{" "}
+                            <Link href="/cases/new?via=business" className="biz-link">full form</Link> and pick its product type.
+                          </span>
+                        )}
+                      </span>
                     )}
                   </section>
                 );
@@ -207,7 +218,7 @@ export function BusinessAnswers() {
                     This check did not finish. Your parts are kept: check this
                     country again.
                   </p>
-                  <Link href="/business/check" className="biz-link biz-band-go">
+                  <Link href={`/business/check?only=${encodeURIComponent(code)}`} className="biz-link biz-band-go">
                     Check again
                   </Link>
                 </section>
@@ -216,7 +227,7 @@ export function BusinessAnswers() {
           )}
 
           <div className="biz-answers-foot">
-            <Link href="/business/check" className="biz-btn soft">
+            <Link href="/business/check?fresh=1" className="biz-btn soft">
               + Check the same parts for another country
             </Link>
           </div>

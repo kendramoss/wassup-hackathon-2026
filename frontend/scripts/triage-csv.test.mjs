@@ -6,12 +6,12 @@ import { csvNumber, csvText, preview } from "../src/lib/triage-csv.ts";
 // #310: the preview must accept every alias the backend parser accepts.
 test("preview accepts product name / product description aliases", () => {
   const rows = preview("Product Name,Product Description,Case Date\nWidget,Made in Thailand,2026-01-02");
-  assert.deepEqual(rows, [{ name: "Widget", facts: "Made in Thailand", date: "2026-01-02" }]);
+  assert.deepEqual(rows, [{ name: "Widget", facts: "Made in Thailand", date: "2026-01-02", market: "" }]);
 });
 
 test("preview accepts the original aliases too", () => {
   const rows = preview("sku,description\nSKU-1,Facts here");
-  assert.deepEqual(rows, [{ name: "SKU-1", facts: "Facts here", date: "" }]);
+  assert.deepEqual(rows, [{ name: "SKU-1", facts: "Facts here", date: "", market: "" }]);
 });
 
 test("preview still rejects a CSV with no facts column", () => {
@@ -49,4 +49,9 @@ test("triage CSV labels the model's own confidence column", () => {
   const src = readFileSync(new URL("../src/components/op/screens/triage-page.tsx", import.meta.url), "utf8");
   assert.match(src, /\[\s*"confidence",\s*"stated_confidence"\s*\]/);
   assert.doesNotMatch(src, /\[\s*"name",\s*"case_id",\s*"predicted_origin",\s*"confidence"/);
+});
+
+test("preview keeps a market column so a CSV sends it like a file does", () => {
+  const rows = preview("name,facts,market\nWidget,Made in Thailand,CA");
+  assert.deepEqual(rows, [{ name: "Widget", facts: "Made in Thailand", date: "", market: "ca" }]);
 });

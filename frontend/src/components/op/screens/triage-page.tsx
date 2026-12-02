@@ -63,7 +63,7 @@ export function TriagePage() {
       // drops empty facts rows. Excel has no preview and still goes as a file.
       const result = rows
         ? await api.batchItems(
-            rows.map((r) => ({ name: r.name, facts: r.facts, ...(r.date ? { date: r.date } : {}) })),
+            rows.map((r) => ({ name: r.name, facts: r.facts, ...(r.date ? { date: r.date } : {}), ...(r.market ? { jurisdiction: r.market } : {}) })),
             abort.current.signal,
           )
         : await api.batch(file, abort.current.signal);
@@ -102,12 +102,12 @@ export function TriagePage() {
           </p>
 
           {file && (
-            <section className="mt-8 border border-edge bg-sheet shadow-[4px_4px_0_var(--shadow)]" aria-label="File to triage">
+            <section className="mt-8 border border-edge bg-sheet shadow-[4px_4px_0_var(--shadow)]" aria-label="File to check">
               <header className="flex flex-wrap items-center gap-3 border-b border-line bg-paper px-4 py-2.5 text-[13px]">
                 <b className="font-medium">{file.name}</b>
                 {rows && <span className="text-dim">{rows.length} products</span>}
                 <label htmlFor={inputId} className="ml-auto cursor-pointer text-ok hover:underline">
-                  replace file
+                  Choose another file
                 </label>
               </header>
               {rows ? (
@@ -133,8 +133,8 @@ export function TriagePage() {
               </Button>
               <span className="duo text-[13px] text-dim">
                 {tooMany
-                  ? `This file has ${rows!.length} products; the limit is ${MAX}. Split it and triage each part.`
-                  : "About 15–45 s and $0.07 for five products · each becomes a check"}
+                  ? `This file has ${rows!.length} products; the limit is ${MAX}. Split it and check each part.`
+                  : "About 1 to 2 minutes and $0.07 for five products · each becomes a check"}
               </span>
             </div>
           )}
@@ -193,7 +193,7 @@ export function TriagePage() {
               </svg>
               Download the template
             </a>
-            <span className="text-dim">· about 30 s and $0.07 for 5 products</span>
+            <span className="text-dim">· about 1 to 2 minutes and $0.07 for 5 products</span>
           </div>
 
           <details className="group mt-6">
@@ -242,7 +242,7 @@ export function TriagePage() {
 function Running({ count, since, onCancel }: { count?: number; since: number; onCancel: () => void }) {
   return (
     <section className="mt-8 border border-edge bg-sheet px-6 py-6 shadow-[4px_4px_0_var(--shadow)]" aria-live="polite">
-      <p className="eyebrow">Triaging{count ? ` ${count} products` : ""}</p>
+      <p className="eyebrow">Checking{count ? ` ${count} products` : ""}</p>
       <p className="mt-2 text-[44px] leading-none tracking-[-0.05em]">
         {/* #548: this section is a live region; hide the ticking counter so
             screen readers announce the status once, not a new second each time. */}
@@ -250,13 +250,14 @@ function Running({ count, since, onCancel }: { count?: number; since: number; on
           <Elapsed since={since} />
         </span>
       </p>
-      <div className="relative mt-5 h-1 overflow-hidden bg-wash" role="progressbar" aria-label="Triaging">
+      <div className="relative mt-5 h-1 overflow-hidden bg-wash" role="progressbar" aria-label="Checking">
         <i className="absolute inset-y-0 w-1/3 animate-[slide_1.6s_ease-in-out_infinite] bg-ok" />
       </div>
-      <p className="duo mt-3 text-[13px] text-dim">Each product is predicted, triaged and saved as a case. Usually 15–45 s for five; no partial results.</p>
+      <p className="duo mt-3 text-[13px] text-dim">Each product gets its likely country and is saved as a check. Usually 1 to 2 minutes for five. Results show when all are done.</p>
       <Button variant="ghost" className="mt-4" onClick={onCancel}>
-        Cancel
+        Stop waiting
       </Button>
+      <p className="duo mt-2 text-xs text-dim">Checks already started still finish and are saved in My products.</p>
     </section>
   );
 }
@@ -270,10 +271,10 @@ function Results({ file, result, onAgain }: { file: File | null; result: BatchRe
   const out = s.out_of_scope ?? 0;
   const look = total - auto - failed;
   const split = [
-    { n: auto, label: "auto-accepted", cls: "bg-ok" },
+    { n: auto, label: "sure", cls: "bg-ok" },
     { n: s.needs_info ?? 0, label: "needs more facts", cls: "bg-ask" },
-    { n: (s.needs_review ?? 0) - out, label: "needs expert review", cls: "bg-ask-line" },
-    { n: out, label: "out of scope", cls: "bg-dim" },
+    { n: (s.needs_review ?? 0) - out, label: "a broker should check", cls: "bg-ask-line" },
+    { n: out, label: "not covered", cls: "bg-dim" },
     { n: failed, label: "failed", cls: "bg-fail" },
   ].filter((x) => x.n > 0);
 
@@ -315,7 +316,7 @@ function Results({ file, result, onAgain }: { file: File | null; result: BatchRe
           <dl className="flex flex-wrap gap-x-10 gap-y-3">
             {[
               [total, "products"],
-              [auto, "auto-accepted"],
+              [auto, "sure"],
               [look, "need a look"],
               [failed, "failed"],
             ].map(([n, l]) => (
@@ -340,8 +341,8 @@ function Results({ file, result, onAgain }: { file: File | null; result: BatchRe
           </p>
         </div>
         <div className="border-t border-dashed border-guide pt-4 text-[13px] lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0">
-          <p className="duo">On 377 held-out rulings, 79.6% were auto-accepted.</p>
-          <p className="duo mt-1 text-xs text-dim">A few products can land far from that; it isn&apos;t the fast-path rate.</p>
+          <p className="duo">In our test on 377 past rulings, UndeLabs was sure of 79.6% of them.</p>
+          <p className="duo mt-1 text-xs text-dim">Your own list can land far from that.</p>
           <p className="mt-3 text-xs text-dim">
             {usd(s.cost_usd)} · {s.latency_ms != null ? seconds(s.latency_ms) : "—"}
           </p>
@@ -379,7 +380,7 @@ function Results({ file, result, onAgain }: { file: File | null; result: BatchRe
                       "—"
                     )}
                   </td>
-                  <td className="px-3.5 py-3">{r.error ? <Chip tone="fail">Failed</Chip> : r.out_of_scope ? <Chip>Out of scope</Chip> : <StatusChip route={r.triage_route} />}</td>
+                  <td className="px-3.5 py-3">{r.error ? <Chip tone="fail">Failed</Chip> : r.out_of_scope ? <Chip>Not covered</Chip> : <StatusChip route={r.triage_route} />}</td>
                   <td className="px-3.5 py-3 text-dim">{r.cost_usd != null ? usd(r.cost_usd) : "—"}</td>
                   <td className="whitespace-nowrap px-3.5 py-3 text-right">
                     {r.case_id && (
@@ -398,12 +399,12 @@ function Results({ file, result, onAgain }: { file: File | null; result: BatchRe
       <div className="mt-6 flex flex-wrap items-center gap-3">
         <Button onClick={download}>Download results (CSV)</Button>
         <Button variant="ghost" onClick={onAgain}>
-          Triage another file
+          Check another file
         </Button>
         <span className="text-[13px] text-dim">
           All {total - failed} are saved on{" "}
-          <Link href="/examples" className="text-ok underline underline-offset-2">
-            Cases
+          <Link href="/cases" className="text-ok underline underline-offset-2">
+            My products
           </Link>
         </span>
       </div>

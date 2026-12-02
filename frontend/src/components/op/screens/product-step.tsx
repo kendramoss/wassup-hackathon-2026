@@ -383,7 +383,7 @@ export function ProductStep() {
   const [drafting, setDrafting] = useState<{ since: number } | null>(null);
   const [drafted, setDrafted] = useState<string[] | null>(null);
   // Set when the draft was read from an image or scan (not pasted text).
-  const [draftMedia, setDraftMedia] = useState<{ simulated: boolean } | null>(null);
+  const [draftMedia, setDraftMedia] = useState<{ simulated: boolean; sheet?: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [busySince, setBusySince] = useState(0);
   const [stages, setStages] = useState<PredictStage[]>([]);
@@ -611,7 +611,7 @@ export function ProductStep() {
           <p className="eyebrow">Check a product{demoTitle && <> · example: {demoTitle}</>}</p>
           <h1 className="mt-1 text-[34px] font-medium leading-tight tracking-[-0.03em] sm:text-[40px]">What are you making?</h1>
           <p className="read mt-2 max-w-[760px] text-lg text-body">
-            {japan ? copy.japan.scope : "A name, where it is sold, and its parts. The first answer comes in about 5 seconds."}{" "}
+            {japan ? copy.japan.scope : "A name, where it is sold, and its parts. The first answer comes in 30 to 60 seconds."}{" "}
             {!demoId && (
               <Link href="/examples" className="text-base text-ok underline underline-offset-2">
                 Or open an example.
@@ -638,7 +638,7 @@ export function ProductStep() {
                     setNameIsAuto(false);
                     setName(e.target.value);
                   }}
-                  placeholder="e.g. Kobalt 12.5-amp heat gun"
+                  placeholder="e.g. Heat gun, 12.5 A"
                 />
               )}
             </Field>
@@ -805,7 +805,7 @@ export function ProductStep() {
 
           {drafted && tab === "parts" && (
             <div role={draftMedia ? "status" : undefined} className="mt-5 border border-ask-line bg-ask-wash px-4 py-3 text-[13px]">
-              <p className="font-medium text-ask">{draftMedia ? mediaBanner(draftMedia.simulated) : "Drafted from your text. Check these before you continue."}</p>
+              <p className="font-medium text-ask">{draftMedia ? mediaBanner(draftMedia.simulated, draftMedia.sheet) : "Drafted from your text. Check these before you continue."}</p>
               {drafted.length > 0 && (
                 <ul className="duo mt-1.5 flex list-disc flex-col gap-1 pl-5 text-ask">
                   {drafted.map((w) => (
@@ -943,7 +943,7 @@ export function ProductStep() {
                   setExtra((x) => ({ ...x, facts: undefined, baseline: undefined }));
                   // The banner itself says a draft is simulated; do not repeat it.
                   setDrafted((r.warnings ?? []).filter((w) => !(r.simulated && w.startsWith("Simulated draft:"))));
-                  setDraftMedia({ simulated: Boolean(r.simulated) });
+                  setDraftMedia({ simulated: Boolean(r.simulated), sheet: (r as { source?: string }).source === "sheet" });
                   setImportFailed(false);
                   setTab("parts");
                 }}
