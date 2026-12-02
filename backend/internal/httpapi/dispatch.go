@@ -84,6 +84,9 @@ type Dispatch struct {
 	// Hidden is set when privacy replaced at least one value in this case
 	// before any model saw it.
 	Hidden bool
+	// CheckReason, when set, is why the answer post-checks sent a U.S.
+	// answer to review (checkAnswer).
+	CheckReason string
 }
 
 // Regime is the regime whose engine actually produced Result.
@@ -152,6 +155,9 @@ func (a *api) dispatch(ctx context.Context, c domain.Case, st *stages, pin *pinn
 	if err == nil {
 		if op, ok := enforce.OperationFrom(ctx); ok && op.Ref().Entries > 0 {
 			d.Hidden = true
+		}
+		if !a.d.AnswerChecksOff && !d.Unsupported && d.Authority == "" {
+			d.CheckReason = checkAnswer(c, &d.Result.Prediction, a.d.Precedents, d.Hidden || a.d.Privacy != nil)
 		}
 	}
 	return d, err
@@ -325,6 +331,14 @@ func (a *api) decide(d Dispatch) (domain.Triage, bool) {
 		return marketTriage(d.Result.Prediction, auth), false
 	}
 	tr, inScope := a.decideUS(d)
+	if d.CheckReason != "" {
+		// A failed answer check is for an expert, not for clarify questions.
+		reason := d.CheckReason
+		if tr.Route != domain.RouteAuto && tr.Reason != "" {
+			reason += "; " + tr.Reason
+		}
+		tr, inScope = domain.Triage{Route: domain.RouteNeedsReview, Reason: reason}, false
+	}
 	if d.Hidden && tr.Route == domain.RouteAuto && d.Result.Prediction.Confidence < PrivacyFastPath {
 		tr = domain.Triage{Route: domain.RouteNeedsReview, Reason: fmt.Sprintf("confidence %.2f below %.2f: names were hidden from the model", d.Result.Prediction.Confidence, PrivacyFastPath)}
 	}
