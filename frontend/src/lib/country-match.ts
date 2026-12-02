@@ -9,7 +9,20 @@ const EXTRA: [string, string][] = [
   ["prc", "cn"], ["mainland china", "cn"], ["people's republic of china", "cn"],
   ["korea", "kr"], ["republic of korea", "kr"], ["great britain", "gb"], ["england", "gb"], ["holland", "nl"],
   ["burma", "mm"], ["한국", "kr"], ["jepun", "jp"], ["jepang", "jp"], ["tiongkok", "cn"],
+  // ERP exports and other languages (#1249).
+  ["britain", "gb"], ["great britain", "gb"], ["deutschland", "de"], ["the netherlands", "nl"], ["czechia", "cz"],
+  ["taiwan, province of china", "tw"], ["taiwan (province of china)", "tw"], ["korea, republic of", "kr"],
+  ["south korea", "kr"], ["viet nam", "vn"], ["russian federation", "ru"], ["hong kong sar", "hk"], ["macao", "mo"],
 ];
+// ISO 3166 alpha-3 codes of the countries parts usually come from (#1249).
+// Every alpha-2 code on the list is matched too (CN, DE, VN).
+const ALPHA3: [string, string][] = Object.entries({
+  chn: "cn", usa: "us", vnm: "vn", tha: "th", mys: "my", idn: "id", phl: "ph", ind: "in", jpn: "jp", kor: "kr", twn: "tw",
+  hkg: "hk", sgp: "sg", khm: "kh", bgd: "bd", pak: "pk", lka: "lk", mmr: "mm", lao: "la", deu: "de", fra: "fr", ita: "it",
+  esp: "es", gbr: "gb", nld: "nl", bel: "be", pol: "pl", cze: "cz", aut: "at", che: "ch", swe: "se", hun: "hu", rou: "ro",
+  prt: "pt", irl: "ie", tur: "tr", mex: "mx", can: "ca", bra: "br", arg: "ar", chl: "cl", aus: "au", nzl: "nz", isr: "il",
+  zaf: "za", egy: "eg", mar: "ma",
+});
 const LATIN = /^[\p{Script=Latin}\s.'’()-]+$/u;
 
 // Case, width and spacing never matter; accents don't for Latin letters.
@@ -29,7 +42,8 @@ function build(): Index {
     const n = nameOfCode.get(code);
     if (n && !byKey.has(norm(alias))) byKey.set(norm(alias), n);
   }
-  for (const [alias, code] of EXTRA) {
+  for (const [n, code] of allCountries) if (!byKey.has(code)) byKey.set(code, n);
+  for (const [alias, code] of [...EXTRA, ...ALPHA3]) {
     const n = nameOfCode.get(code);
     if (n) byKey.set(norm(alias), n);
   }
@@ -65,13 +79,29 @@ const get = () => (index ??= build());
 export const resetCountryIndex = () => void (index = null);
 
 // "ประเทศไทย" is "country Thailand": a leading word for "country" is dropped.
-const PREFIX = /^(ประเทศ|nuoc |negara )/u;
+// "Made in China" and "Origin: China", as labels and exports write them (#1249).
+const PREFIX = /^(ประเทศ|nuoc |negara |made in |country of origin:? ?|origin:? ?|coo:? ?)/u;
 
 export function matchCountry(typed: string): string | null {
   const t = norm(typed);
   if (!t) return null;
   const { byKey } = get();
-  return byKey.get(t) ?? byKey.get(t.replace(PREFIX, "")) ?? null;
+  return byKey.get(t) ?? byKey.get(t.replace(PREFIX, "").trim()) ?? null;
+}
+
+// Two or more countries in one field ("Japan/China", "China and Vietnam"):
+// the part needs one row per country (#1249).
+export function severalCountries(typed: string): boolean {
+  if (matchCountry(typed)) return false;
+  const bits = typed.split(/\s*(?:\/|,|;|&|\+|\band\b|\bor\b)\s*/i).filter((x) => x.trim());
+  return bits.length >= 2 && bits.filter((b) => matchCountry(b)).length >= 2;
+}
+
+// The list's name when it differs from what was typed beyond case and
+// spaces ("Korea" is South Korea), so the page can show the match (#1249).
+export function matchedAs(typed: string): string | null {
+  const m = matchCountry(typed);
+  return m && norm(m) !== norm(typed) ? m : null;
 }
 
 // Edit distance where swapping two neighbouring letters counts as one.

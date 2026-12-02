@@ -7,7 +7,7 @@ import { React, tick } from "./lib/hook-runtime.mjs";
 import { deepMount, textOf } from "./lib/deep-mount.mjs";
 const { api, ApiError, unavailableMessage, streamPredict } = await import("../src/lib/api/client.ts");
 const { isSigninRequired } = await import("../src/lib/roles.ts");
-const { matchCountry, suggestCountry } = await import("../src/lib/country-match.ts");
+const { matchCountry, suggestCountry, severalCountries, matchedAs } = await import("../src/lib/country-match.ts");
 const { predictBody } = await import("../src/lib/product-facts-reconcile.ts");
 
 const source = await readFile(new URL("../src/components/op/business/business-check.tsx", import.meta.url), "utf8");
@@ -40,7 +40,7 @@ function setup({ url = "/business/check", retained = null, running = null } = {}
   const context = {
     React, useState: React.useState, useRef: React.useRef, useEffect: React.useEffect, useLayoutEffect: React.useLayoutEffect, api, useId: React.useId, useSyncExternalStore: () => true,
     useRouter: () => ({ push: (url) => routes.push(url) }), canCreate: () => true, useWorkspaceRole: () => "owner", useSignedIn: () => true,
-    ApiError, unavailableMessage, streamPredict, isSigninRequired, matchCountry, suggestCountry, predictBody,
+    ApiError, unavailableMessage, streamPredict, isSigninRequired, matchCountry, suggestCountry, severalCountries, matchedAs, predictBody,
     allCountries: [], familyName: (s) => s, pasteIntoParts: () => null, put: (...args) => cached.push(args),
     BusinessBar: () => null, BomDrop: () => null, Link: ({ children }) => children,
   };

@@ -25,7 +25,7 @@ import { useWorkspaceRole } from "@/lib/use-role";
 import type { MarketCode } from "@/lib/market";
 import { put } from "@/lib/page-cache";
 import { allCountries } from "@/lib/countries";
-import { matchCountry, suggestCountry } from "@/lib/country-match";
+import { matchCountry, matchedAs, severalCountries, suggestCountry } from "@/lib/country-match";
 import { pasteIntoParts, type PasteField } from "@/lib/paste-parts";
 import { BusinessBar } from "./business-bar";
 import { useSignedIn } from "../sign-in";
@@ -75,6 +75,7 @@ const PARTS_MAX = 40;
 // The message for a country that is not on the list: a close typo names the
 // country it likely means (#1204).
 const notListed = (typed: string) => {
+  if (severalCountries(typed)) return "Pick one country. If the part comes from both, add it twice, one row per country.";
   const meant = suggestCountry(typed);
   return meant ? `Not on the list. Did you mean ${meant}?` : "Choose a country from the list.";
 };
@@ -125,6 +126,7 @@ function readRunning(now = Date.now()): Running | null {
     return null;
   }
 }
+const startRunning = (name: string, count: number) => setRunning({ startedAt: Date.now(), name, count });
 const setRunning = (r: Running | null) => {
   try {
     if (r) sessionStorage.setItem(RUNNING_KEY, JSON.stringify(r));
@@ -188,11 +190,16 @@ export function BusinessCheck() {
   // coming back would show the old state: a finished "Checking" screen or
   // the countries of the last check (#1258). Each time the page is shown
   // again, the form starts over from the draft and the URL.
+  // React's development double run hides and shows at once, so only a page
+  // that was hidden for a moment (a real navigation) starts over.
   const [visit, setVisit] = useState(0);
-  const shown = useRef(false);
+  const hiddenAt = useRef<number | null>(null);
   useLayoutEffect(() => {
-    if (shown.current) setVisit((v) => v + 1);
-    shown.current = true;
+    if (hiddenAt.current !== null && Date.now() - hiddenAt.current > 50) setVisit((v) => v + 1);
+    hiddenAt.current = null;
+    return () => {
+      hiddenAt.current = Date.now();
+    };
   }, []);
   if (!inBrowser)
     return (
@@ -285,6 +292,10 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
   // After a refresh during a check: the server keeps running it and saves
   // the answers. Look for them every few seconds and open them when all
   // countries are in, instead of asking for a second check (#1248).
+  const routerRef = useRef(router);
+  useEffect(() => {
+    routerRef.current = router;
+  }, [router]);
   useEffect(() => {
     if (!waiting) return;
     let stopped = false;
@@ -311,7 +322,7 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
       if (stopped) return;
       if (found.length >= waiting.count || (late && found.length)) {
         setRunning(null);
-        router.push(`/business/answers?${new URLSearchParams({ ids: found.join(",") })}`);
+        routerRef.current.push(`/business/answers?${new URLSearchParams({ ids: found.join(",") })}`);
         return;
       }
       if (late) {
@@ -327,7 +338,7 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
       stopped = true;
       clearTimeout(timer);
     };
-  }, [waiting, router]);
+  }, [waiting]);
   const stopWaiting = () => {
     setRunning(null);
     setWaiting(null);
@@ -402,6 +413,7 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
       if (needsCodes && !hsOk(p.hs)) errs[`${id}-p${i}-hs`] = "Write the code as digits, for example 8501.10.";
     }
     if (!assembly.trim()) errs[`${id}-assembly`] = "Add the country where the product is put together.";
+    else if (severalCountries(assembly)) errs[`${id}-assembly`] = "Pick one country: where the final assembly happens.";
     else if (!matchCountry(assembly)) errs[`${id}-assembly`] = notListed(assembly);
     if (needsCodes && !hsOk(productHs)) errs[`${id}-product-hs`] = "Write the code as digits, for example 8419.89.";
     return errs;
@@ -426,7 +438,7 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
     sending.current = true;
     setProblem(null);
     setStages([]);
-    setRunning({ startedAt: Date.now(), name: name.trim(), count: ordered(markets).length });
+    startRunning(name.trim(), ordered(markets).length);
     moved.current = true;
     setBusy(true);
     // The assembly country becomes one plant with one final assembly step,
@@ -562,6 +574,12 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
       setPart(i, "country", country);
     }
     document.getElementById(fid)?.focus();
+  };
+  // What a typed country was matched to, when it reads differently
+  // ("Korea" → South Korea, "CN" → China), so nothing changes unseen (#1249).
+  const matchHint = (fid: string, typed: string) => {
+    const m = errors[fid] ? null : matchedAs(typed);
+    return m ? <span className="biz-help biz-matched">Read as {m}</span> : null;
   };
   const fieldError = (fid: string) => {
     const msg = errors[fid];
@@ -745,6 +763,7 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
                             <td>
                               <input id={cf} type="text" aria-label={`Country that makes part ${i + 1}`} list={`${id}-countries`} value={p.country} maxLength={PART_MAX} aria-invalid={err(cf) ? true : undefined} aria-describedby={described(cf)} onChange={(e) => setPart(i, "country", e.target.value)} onPaste={(e) => pasteRows(i, "country", e)} onKeyDown={onTableKey} placeholder={i === 0 ? "For example: China" : ""} autoComplete="off" />
                               {fieldError(cf)}
+                              {matchHint(cf, p.country)}
                             </td>
                             {needsCodes && (
                               <td>
@@ -792,6 +811,7 @@ function CheckForm({ draft, initialStep }: { draft: Draft | null; initialStep: 1
                       autoComplete="off"
                     />
                     {fieldError(`${id}-assembly`)}
+                    {matchHint(`${id}-assembly`, assembly)}
                   </div>
                   {needsCodes && (
                     <div className="biz-field">
