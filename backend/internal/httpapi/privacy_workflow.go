@@ -328,7 +328,9 @@ func (a *api) beginPrivacy(r *http.Request, body any) (*http.Request, func(), an
 // whose sheets keep their rows for the code parser (#1180). The facts were already
 // regenerated from the rows, the draft never carries them, and they would
 // double the body the handler's size limit counts, halving the size of
-// document that can be extracted.
+// document that can be extracted. A scanned document whose tables all came
+// from OCR keeps its rows when they fit: the handler reads them as a parts
+// list by code (#1199).
 func withoutHandlerTables(source string, body any) any {
 	m, ok := body.(map[string]any)
 	if !ok || source != "extract" {
@@ -341,6 +343,11 @@ func withoutHandlerTables(source string, body any) any {
 	tables, ok := sf["tables"].([]any)
 	if !ok {
 		return body
+	}
+	if allOCR(tables) {
+		if b, err := json.Marshal(m); err == nil && len(b) <= maxBody {
+			return body
+		}
 	}
 	// Spreadsheet sheets small enough to be a parts list keep their rows: the
 	// handler reads it with code (sheetDraft), keeping the file's own groups
@@ -385,6 +392,15 @@ func withoutHandlerTables(source string, body any) any {
 	scp["tables"] = slim
 	cp["sheet_facts"] = scp
 	return cp
+}
+
+func allOCR(tables []any) bool {
+	for _, t := range tables {
+		if tm, ok := t.(map[string]any); !ok || tm["source"] != extract.TableOCR {
+			return false
+		}
+	}
+	return len(tables) > 0
 }
 
 func (a *api) privacyAccess(r *http.Request, initial principal) func(context.Context, store.PrivacyHeader, confidential.Purpose) error {

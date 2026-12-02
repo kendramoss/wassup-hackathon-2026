@@ -31,12 +31,12 @@ func TestHandlerTablesKeepOneSheetsRows(t *testing.T) {
 	}
 }
 
-// A PDF or photo table, alone or with a sheet, still goes without rows.
+// Small OCR-only inputs keep rows; mixed sources still drop them.
 func TestHandlerTablesDropOtherRows(t *testing.T) {
 	rows := []any{map[string]any{"row": 1, "cells": []any{"a"}}}
 	out := withoutHandlerTables("extract", tableBody(map[string]any{"file": 1, "part": 1, "source": extract.TableOCR, "rows": rows}))
-	if _, ok := rowsOf(t, out, 0); ok {
-		t.Fatal("an OCR table kept its rows")
+	if got, ok := rowsOf(t, out, 0); !ok || len(got.([]any)) != len(rows) {
+		t.Fatal("an OCR-only table lost its rows")
 	}
 	mixed := withoutHandlerTables("extract", tableBody(
 		map[string]any{"file": 1, "part": 1, "source": extract.TableSheet, "rows": rows},

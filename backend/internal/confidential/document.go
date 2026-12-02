@@ -302,12 +302,58 @@ var (
 	rePercentCell = regexp.MustCompile(`^\d+(?:\.\d+)?\s*%$`)
 )
 
-// stemCell reports whether a cell holds a party word: the squashed form (its
-// lookalikes folded, intra-word spaces closed) contains a party stem.
+// stemCell reports whether a cell holds a party word: a squashed word (its
+// lookalikes folded) contains a party stem, or consecutive words join into
+// one ("Sup plier", "S u p p l i e r", "sold to"). A stem that only spans
+// words by accident ("manufacture roller", "sold together") does not count.
 func stemCell(cell string) bool {
-	q := strings.ReplaceAll(squash(TokenPattern.ReplaceAllString(cell, " ")), " ", "")
+	words := strings.Fields(squash(TokenPattern.ReplaceAllString(cell, " ")))
+	for _, w := range words {
+		if stemWord(w) {
+			return true
+		}
+	}
+	for i := range words {
+		joined := words[i]
+		for j := i + 1; j < len(words) && j-i < 16; j++ {
+			joined += words[j]
+			if joinedStem(joined, len(words[i]), len(words[j])) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// joinedStem reports whether joined words hold a party stem that starts in
+// the first word and ends in the last, with nothing before it in the first
+// word but "sub" and nothing after it in the last but a plural ending or a
+// generic label word.
+func joinedStem(joined string, first, last int) bool {
 	for _, st := range partyStems {
-		if strings.Contains(q, st) {
+		for off := 0; ; {
+			k := strings.Index(joined[off:], st)
+			if k < 0 {
+				break
+			}
+			s := off + k
+			e := s + len(st)
+			off = s + 1
+			if s >= first || e <= len(joined)-last {
+				continue
+			}
+			pre, suf := joined[:s], joined[e:]
+			if (pre == "" || pre == "sub") && joinedSuffix(suf) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func joinedSuffix(suf string) bool {
+	for _, p := range []string{"", "s", "es"} {
+		if rest, ok := strings.CutPrefix(suf, p); ok && (rest == "" || genericLabelWords[rest]) {
 			return true
 		}
 	}
