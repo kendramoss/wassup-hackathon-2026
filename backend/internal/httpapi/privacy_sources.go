@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/bom"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential/enforce"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential/workflow"
@@ -214,10 +215,18 @@ func (a *api) extractSource(w http.ResponseWriter, r *http.Request) {
 	if name == "" && sf != nil && strings.TrimSpace(sf.Product) != "" {
 		name, nameSource = strings.TrimSpace(sf.Product), "file"
 	}
-	draft, err := a.d.Extractor.Extract(r.Context(), facts, name, tm)
-	if err != nil {
-		a.fail(w, r, err)
-		return
+	// A single spreadsheet whose rows read as a parts list is parsed by code,
+	// as /v1/products/import did: each part keeps the group and each plant
+	// the capabilities its own columns state (#1180), with no model call.
+	// Anything else (PDFs, photos, sheets that do not parse) is read by AI.
+	draft, fromSheet := sheetDraft(sf, name, family, tm)
+	if !fromSheet {
+		var err error
+		draft, err = a.d.Extractor.Extract(r.Context(), facts, name, tm)
+		if err != nil {
+			a.fail(w, r, err)
+			return
+		}
 	}
 	if name == "" && draft.Product.Name != "" {
 		nameSource = "ai"
@@ -462,4 +471,28 @@ func (a *api) guessSourceFamily(r *http.Request, name, facts string) (family, re
 		return "", ""
 	}
 	return res.Family, res.Reason
+}
+
+// sheetDraft builds a draft from the stored rows of one uploaded spreadsheet,
+// when there is exactly one sheet table and bom.Parse reads at least one
+// part from it (#1180). The rows are the stored, privacy-projected cells, as
+// the AI reader would see them; the response is restored the same way.
+func sheetDraft(sf *extract.SheetFacts, name, family string, tm *planner.Template) (extract.Draft, bool) {
+	if sf == nil || len(sf.Tables) != 1 || sf.Tables[0].Source != extract.TableSheet {
+		return extract.Draft{}, false
+	}
+	var rows [][]string
+	for _, rf := range sf.Tables[0].Rows {
+		if rf.Kind == "" && len(rf.Cells) > 0 {
+			rows = append(rows, rf.Cells)
+		}
+	}
+	p, warnings, err := bom.Parse(rows, bom.Options{Name: name, Family: family, Template: tm})
+	if err != nil || len(p.Components) == 0 {
+		return extract.Draft{}, false
+	}
+	if warnings == nil {
+		warnings = []string{}
+	}
+	return extract.Draft{Source: "sheet", Product: p, Plants: []extract.Plant{}, Components: []extract.Row{}, Operations: []extract.Row{}, Warnings: warnings, Questions: []extract.Question{}}, true
 }

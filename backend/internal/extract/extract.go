@@ -80,7 +80,7 @@ type Draft struct {
 	Paragraphs int            `json:"paragraphs"`
 	Trace      domain.Trace   `json:"trace"`
 	// Set only by ExtractMedia.
-	Source     string       `json:"source,omitempty"` // "media"
+	Source     string       `json:"source,omitempty"` // "media", or "sheet" for a spreadsheet parsed by code
 	Files      []media.Info `json:"files,omitempty"`
 	Unreadable []Unreadable `json:"unreadable,omitempty"`
 	// Simulated is true when the draft came from the local fake model: it
