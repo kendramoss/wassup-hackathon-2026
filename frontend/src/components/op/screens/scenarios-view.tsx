@@ -19,8 +19,9 @@ import { groupName } from "../plan-bits";
 import { hasPlanTemplate } from "@/lib/families";
 import { plantOption } from "@/lib/plant-label";
 import { ReviewNote } from "../review-note";
-import { exampleDrafts, initialDrafts, scenarioBody, type Draft } from "@/lib/scenario-drafts";
+import { editDraft, exampleDrafts, initialDrafts, scenarioBody, type Draft } from "@/lib/scenario-drafts";
 import { engineLabel, highestNet, planCheckOf, planCheckWords, readsDiffer } from "@/lib/plan-check";
+import { costSplit } from "@/lib/cost-split";
 import { Button, ButtonLink, Chip, Country, Flag, Fold, Panel, PanelHead, ScrollX, Spinner, StatusChip, cx } from "../ui";
 
 export function ScenariosView() {
@@ -279,7 +280,7 @@ function MoneyStrip({ c, onEdit, locked }: { c: CaseResponse; onEdit?: () => voi
 export function Editor({ drafts, setDrafts, c, groups }: { drafts: Draft[]; setDrafts: (d: Draft[]) => void; c: CaseResponse; groups: string[] }) {
   // Changing a move's groups or plant means the stored variant no longer applies.
   const set = (i: number, d: Partial<Draft>) =>
-    setDrafts(drafts.map((x, j) => (j === i ? { ...x, ...d, ...("groups" in d || "plant" in d ? { stored: undefined } : {}) } : x)));
+    setDrafts(drafts.map((x, j) => (j === i ? editDraft(c, x, d) : x)));
   return (
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
       {drafts.map((d, i) => (
@@ -290,7 +291,7 @@ export function Editor({ drafts, setDrafts, c, groups }: { drafts: Draft[]; setD
           <label className="eyebrow block" htmlFor={`sl${i}`}>
             Label
           </label>
-          <input id={`sl${i}`} className="mt-1.5 w-full rounded-[2px] border border-line bg-white px-3 py-2 text-sm" value={d.label} onChange={(e) => set(i, { label: e.target.value })} />
+          <input id={`sl${i}`} className="mt-1.5 w-full rounded-[2px] border border-line bg-white px-3 py-2 text-sm" value={d.label} onChange={(e) => set(i, { label: e.target.value, ownLabel: true })} />
           {c.product && d.mode === "move" ? (
             <fieldset className="mt-3">
               <legend className="eyebrow">Move these groups</legend>
@@ -404,7 +405,7 @@ function Cards({ sc, c }: { sc: Scenario[]; c: CaseResponse }) {
                   <p className="mt-1 font-mono text-[28px] leading-none tracking-[-0.03em]">{money(cmp.net_usd)}</p>
                   {!nothingMoves ? (
                     <p className="mt-1.5 text-xs text-dim">
-                      {money(cmp.duty_savings_usd)} less tax − {money(cmp.added_cost_usd)} extra cost
+                      {costSplit(cmp.duty_savings_usd, cmp.added_cost_usd, money)}
                       {p.origin_country && live.has(p.origin_country) ? ` (${MFN_ONLY})` : ""}
                       {!s.product && cmp.origin_differs_from_current ? " · if the predicted origin holds" : ""}
                     </p>

@@ -7,7 +7,28 @@ export type Draft = {
   // its groups or plant are edited, so choices the move picker cannot show
   // (a component's country, a single operation's plant) are not lost.
   stored?: Product;
+  // The user typed the label; moves no longer rename it (#1296).
+  ownLabel?: boolean;
 };
+
+// The label a move draft gets from its groups and plant.
+export function moveLabel(c: CaseResponse, groups: string[], plantId: string): string {
+  const product = c.product;
+  if (!product || groups.length === 0) return "As today";
+  const madeWith = planTemplateVersion(c);
+  const country = product.plants?.find((p) => p.id === plantId)?.country;
+  return `${groups.map((g) => groupName(g, product.family, product, madeWith)).join(" + ")} moved${country ? ` to ${country}` : ""}`;
+}
+
+// Applies an edit to a draft: a new groups or plant drops the stored variant
+// and, unless the user typed the label, renames it to match the move.
+export function editDraft(c: CaseResponse, x: Draft, d: Partial<Draft>): Draft {
+  const next = { ...x, ...d };
+  if (!("groups" in d || "plant" in d)) return next;
+  next.stored = undefined;
+  if (!next.ownLabel && next.mode === "move") next.label = moveLabel(c, next.groups, next.plant);
+  return next;
+}
 
 // Moves the chosen operation groups to a plant: their parts take that plant
 // and its country, their operations that plant.

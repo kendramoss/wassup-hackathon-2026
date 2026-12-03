@@ -30,6 +30,7 @@ import { regimeOf } from "@/lib/regime";
 import { hasFollowUps, marketOf } from "@/lib/market";
 import { MarketTag } from "../market-picker";
 import { blankAnswers, buildAnswerPayload, reconcileAnswers, type AnswerState } from "@/lib/answer-state";
+import { sureLine } from "@/lib/sure-line";
 
 export function OriginStep() {
   return <CaseShell tab="origin">{(ctx) => <Result {...ctx} />}</CaseShell>;
@@ -344,7 +345,6 @@ export function VerdictBand({ c }: { c: CaseResponse }) {
   const o = originConf(p);
   const enc = encodeURIComponent(c.id ?? "");
   const target = planTarget(c);
-  const pct = (v: number | null | undefined) => (typeof v === "number" ? `${Math.round(v * 100)}%` : "—");
   const qs = c.clarify?.questions?.length ?? 0;
   const market = marketOf(c.jurisdiction);
   // Plans and ruling requests are for U.S. Customs only (#1255). A rules
@@ -393,7 +393,7 @@ export function VerdictBand({ c }: { c: CaseResponse }) {
           <StatusChip route={route} explain />
         </span>
         <p className="text-[15px] leading-[22px]">
-          {pct(o.value)} sure. {route === "auto" ? `It answers on its own from ${pct(o.bar)}.` : `It answers on its own from ${pct(o.bar)}, so a person checks this one.`}
+          {sureLine(o.value, o.bar, route)}
         </p>
         <OriginMeter value={o.value} bar={o.bar} />
         {regime ? (
