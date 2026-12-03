@@ -649,6 +649,8 @@ func newHedgedModel(ctx context.Context, cfg config.Config, logger *slog.Logger,
 	default:
 		return nil, fmt.Errorf("eval needs a real model provider, got %q", cfg.LLMProvider)
 	}
+	// ROUTER_THINKING as the server sets it (#1347): only router-model calls.
+	base = llm.WithThinking(base, cfg.RouterModel, cfg.RouterThinking)
 	base = llm.WithPace(base, cfg.LLMCallGap, llm.NewGate(cfg.LLMMaxInFlight, cfg.LLMCoolDown))
 	base = llm.WithHedge(base, hedgeAfter)
 	return llm.WithLogging(llm.WithRetry(base, cfg.LLMMaxRetries, 2*time.Second), logger), nil
