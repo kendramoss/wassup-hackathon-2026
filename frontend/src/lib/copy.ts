@@ -13,6 +13,27 @@ export const copy = {
     "Calibrated values come in steps: the map gives one value to each band of stated confidence (every stated confidence under 0.90 becomes 0.60, and 0.98 or more becomes 0.99), so many cases share the same value.",
   name: "UndeLabs",
   tagline: "Predicts the country of origin U.S. Customs would likely assign, citing earlier CBP rulings, and finds production moves that earlier rulings support.",
+  // The background task queue, bottom right on every page: checks and plan
+  // searches sent to the background so another check can start meanwhile.
+  queue: {
+    title: "Running in the background",
+    toBackground: "Run in background",
+    toBackgroundHint: "Start another check while this one runs. It shows at the bottom right.",
+    keepOpen: "Keep this tab open until it finishes.",
+    running: { check: "Checking…", plan: "Planning moves…" } as Record<string, string>,
+    done: { check: "Check done", plan: "Moves planned" } as Record<string, string>,
+    failed: { check: "Check did not finish", plan: "Plan search did not finish" } as Record<string, string>,
+    open: { check: "See the origin", plan: "See the moves" } as Record<string, string>,
+    retry: "Try again",
+    reopen: "Open",
+    dismiss: (label: string) => `Remove ${label} from the list`,
+    hide: "Hide the list",
+    showList: "Show the list",
+    show: (n: number) => `${n} running`,
+    allDone: "All done",
+    someFailed: "One did not finish",
+    to: (country: string) => `to ${country}`,
+  },
   nav: { cases: "Examples", accuracy: "Accuracy", accuracyShort: "Accuracy", method: "Method", api: "For developers" },
 
   cases: {
