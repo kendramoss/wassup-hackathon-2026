@@ -6490,6 +6490,13 @@ components:
             no-cost mode prices the duty side alone). False: the search ran and could not, so a 0 is unknown and any
             nonzero figure rests on blanks read as 0. Absent: the plan was stored before this field, so its pricing
             can't be proven either way.
+        costs_not_given:
+          type: array
+          items: { type: string }
+          description: |
+            Moved groups with no cost entered at their current or their new plant (#1319). The plan is still priced on duty, but these groups'
+            extra cost at the new plant is not counted, so net_per_year may be too high. Absent when every moved group
+            was costed, or when the plan is not priced.
         operations: { $ref: "#/components/schemas/PlanOperations" }
         shown: { type: boolean }
         rejection_reason: { type: string }

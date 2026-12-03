@@ -171,3 +171,11 @@ export function notModelledLine(o: PlanOperations): string {
 }
 
 export const isCostRejection = (p: Pick<Plan, "rejection_kind">) => p.rejection_kind === "operationally_infeasible" || p.rejection_kind === "net_costlier";
+
+// #1319: moved groups whose cost at the current or the new plant was not
+// given. The plan is priced on duty, but their extra cost is not counted.
+export function costsNotGivenLine(p: { costs_not_given?: string[] }): string | null {
+  const g = p.costs_not_given;
+  if (!g || g.length === 0) return null;
+  return `Extra cost not given for ${g.map((id) => groupName(id)).join(", ")}, so it is not counted. Add the new plant's cost in Money inputs.`;
+}

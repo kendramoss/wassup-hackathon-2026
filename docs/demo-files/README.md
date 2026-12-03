@@ -19,8 +19,8 @@ The parts, countries, plants, groups and operations are from the ruling. **The c
 | `06-led-tub-light-n350085.csv` | N350085 | China | China, Thailand, + Vietnam | $2,100,000 (150,000 × $14.00) |
 | `07-speed-sensor-n350727.csv` | N350727 | China | China, Thailand, + Mexico | $2,040,000 (300,000 × $6.80) |
 
-## Known gap: moves show no yearly saving yet
+## How moves are priced
 
-A parts list can only give a group's cost at the plant that makes it today. Once a file has any group costs, a move is priced only when the cost at **both** plants is known (`knownAddedCost`, `backend/internal/planner/compare.go`). So none of the 46 possible single-group moves in these files is priced, and no yearly saving is shown. The fix is tracked in the issue that links to this folder. Until then, add the destination plant's group cost in **Money inputs**.
+A parts list can only give a group's cost at the plant that makes it today. Since #1319, a move is still priced on duty when the destination plant's cost is missing: the yearly saving shows, and a note names the moved groups whose extra cost at the new plant is not counted (`costs_not_given`). For a full net, add the destination plant's group cost in **Money inputs**.
 
 Regenerate with `python3 docs/demo-files/generate.py` if the fixtures change.

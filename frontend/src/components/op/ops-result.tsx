@@ -6,7 +6,7 @@ import { copy } from "@/lib/copy";
 import { money } from "@/lib/format";
 import { VIEWER_REASON } from "@/lib/roles";
 import { Button, cx } from "./ui";
-import { opsMoney, NOT_MODELLED, UNKNOWN, checkText, componentRows, feasibilityText, figureText, netText, notModelledLine, opsNet, unknownLine, type PlanOperations } from "./ops-view";
+import { opsMoney, NOT_MODELLED, UNKNOWN, checkText, componentRows, feasibilityText, figureText, netText, costsNotGivenLine, notModelledLine, opsNet, unknownLine, type PlanOperations } from "./ops-view";
 import { groupName } from "./plan-bits";
 
 type Objective = components["schemas"]["PlanObjective"];
@@ -199,6 +199,7 @@ export function BandNet({ plan, below, stale, objective }: { plan: Plan; below?:
           {figureText(ops.components.duty_effect_per_year, ops, ["duty"])} duty effect · {figureText(ops.components.operating_delta_per_year, ops, ["operating", "group_cost", "labour", "logistics"])} operating change ·{" "}
           {figureText(ops.components.amortized_one_time_per_year, ops, ["amortized_one_time", "one_time", "capex", "retooling", "horizon"])} one-time a year
         </p>
+        <NotGiven plan={plan} />
         <OpsScope ops={ops} className="mt-2" />
         <OpsUnknown ops={ops} className="mt-2" />
         <OpsDetail ops={ops} objective={objective} className="mt-2" />
@@ -218,6 +219,12 @@ export function BandNet({ plan, below, stale, objective }: { plan: Plan; below?:
         )}
         {money(plan.duty_effect_per_year)} duty saved − {money(plan.added_cost_per_year)} added cost
       </p>
+      <NotGiven plan={plan} />
     </>
   );
+}
+
+function NotGiven({ plan }: { plan: Plan }) {
+  const line = costsNotGivenLine(plan);
+  return line ? <p className="mt-2 text-xs text-ask">{line}</p> : null;
 }
