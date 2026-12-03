@@ -88,7 +88,10 @@ func TestPlanRecordsWhetherItWasPriced(t *testing.T) {
 			t.Errorf("shown=%v duty=%v net=%v, want a priced zero", shown, res.Plans[0].DutyEffectYear, res.Plans[0].NetYear)
 		}
 	})
-	t.Run("duty known but a moved group has a cost at only one plant: not priced", func(t *testing.T) {
+	// #1319: a parts list gives each group's cost only at today's plant. The
+	// duty side is still priced; the group's extra cost is named as not given
+	// and adds nothing, instead of a blank read as 0 inflating the net.
+	t.Run("duty known but a moved group has a cost at only one plant: priced on duty, cost named as not given", func(t *testing.T) {
 		shown, rejected, res := pricedFlags(t, func(e *Economics) {
 			for g, byPlant := range e.GroupCosts {
 				kept := map[string]float64{}
@@ -100,18 +103,37 @@ func TestPlanRecordsWhetherItWasPriced(t *testing.T) {
 				e.GroupCosts[g] = kept
 			}
 		})
-		if !allEqual(shown, false) || !allEqual(rejected, false) {
-			t.Errorf("shown=%v rejected=%v, want none priced", shown, rejected)
+		if !allEqual(shown, true) || !allEqual(rejected, true) {
+			t.Errorf("shown=%v rejected=%v, want all priced", shown, rejected)
 		}
-		// The arithmetic and ranking are unchanged: blanks still read as 0 there.
-		if res.Plans[0].AddedCostYear >= 0 {
-			t.Errorf("planner arithmetic changed: added cost %v", res.Plans[0].AddedCostYear)
+		p := res.Plans[0]
+		if p.AddedCostYear != 0 || p.NetYear != p.DutyEffectYear || len(p.CostsNotGiven) != len(p.Move) {
+			t.Errorf("added=%v net=%v duty=%v not given=%v move=%v", p.AddedCostYear, p.NetYear, p.DutyEffectYear, p.CostsNotGiven, p.Move)
 		}
 	})
-	t.Run("costs entered only for an unrelated group: not priced", func(t *testing.T) {
-		shown, _, _ := pricedFlags(t, func(e *Economics) { e.GroupCosts = map[string]map[string]float64{"other": {"cn": 1, "th": 2}} })
-		if !allEqual(shown, false) {
-			t.Errorf("shown=%v, want not priced", shown)
+	t.Run("costs entered only for an unrelated group: priced on duty, moved groups named", func(t *testing.T) {
+		shown, _, res := pricedFlags(t, func(e *Economics) { e.GroupCosts = map[string]map[string]float64{"other": {"cn": 1, "th": 2}} })
+		if !allEqual(shown, true) || len(res.Plans[0].CostsNotGiven) == 0 {
+			t.Errorf("shown=%v not given=%v", shown, res.Plans[0].CostsNotGiven)
+		}
+	})
+	t.Run("costs at both plants: nothing named as not given", func(t *testing.T) {
+		_, _, res := pricedFlags(t, func(*Economics) {})
+		for _, p := range res.Plans {
+			if len(p.CostsNotGiven) != 0 {
+				t.Errorf("%s: not given %v", p.Move.Key(), p.CostsNotGiven)
+			}
+		}
+	})
+	t.Run("no duty rate: not priced and nothing named", func(t *testing.T) {
+		_, _, res := pricedFlags(t, func(e *Economics) {
+			e.DutyRates = nil
+			e.GroupCosts = map[string]map[string]float64{"other": {"cn": 1}}
+		})
+		for _, p := range res.Plans {
+			if len(p.CostsNotGiven) != 0 {
+				t.Errorf("%s: an unpriced plan names %v", p.Move.Key(), p.CostsNotGiven)
+			}
 		}
 	})
 	t.Run("no group costs at all (intentional no-cost mode): priced on duty alone", func(t *testing.T) {

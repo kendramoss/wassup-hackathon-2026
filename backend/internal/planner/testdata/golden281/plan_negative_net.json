@@ -129,7 +129,10 @@
    "duty_effect_per_year": 500000,
    "added_cost_per_year": 650000,
    "net_per_year": -150000,
-   "net_priced": false,
+   "net_priced": true,
+   "costs_not_given": [
+    "switch_cord_minor_parts"
+   ],
    "shown": true,
    "tier": "clear_margin",
    "parts_moved": 4
@@ -181,7 +184,10 @@
    "duty_effect_per_year": 500000,
    "added_cost_per_year": 650000,
    "net_per_year": -150000,
-   "net_priced": false,
+   "net_priced": true,
+   "costs_not_given": [
+    "cord_knobs_covers"
+   ],
    "shown": true,
    "tier": "clear_margin",
    "parts_moved": 4
@@ -281,7 +287,10 @@
    "duty_effect_per_year": 500000,
    "added_cost_per_year": 800000,
    "net_per_year": -300000,
-   "net_priced": false,
+   "net_priced": true,
+   "costs_not_given": [
+    "switch_cord_minor_parts"
+   ],
    "shown": true,
    "tier": "clear_margin",
    "parts_moved": 6
@@ -333,7 +342,10 @@
    "duty_effect_per_year": 500000,
    "added_cost_per_year": 800000,
    "net_per_year": -300000,
-   "net_priced": false,
+   "net_priced": true,
+   "costs_not_given": [
+    "cord_knobs_covers"
+   ],
    "shown": true,
    "tier": "clear_margin",
    "parts_moved": 6
@@ -441,7 +453,10 @@
    "duty_effect_per_year": 500000,
    "added_cost_per_year": 1450000,
    "net_per_year": -950000,
-   "net_priced": false,
+   "net_priced": true,
+   "costs_not_given": [
+    "switch_cord_minor_parts"
+   ],
    "shown": true,
    "tier": "clear_margin",
    "parts_moved": 7
@@ -497,7 +512,10 @@
    "duty_effect_per_year": 500000,
    "added_cost_per_year": 1450000,
    "net_per_year": -950000,
-   "net_priced": false,
+   "net_priced": true,
+   "costs_not_given": [
+    "cord_knobs_covers"
+   ],
    "shown": true,
    "tier": "clear_margin",
    "parts_moved": 7
@@ -575,7 +593,10 @@
    "duty_effect_per_year": 500000,
    "added_cost_per_year": 0,
    "net_per_year": 500000,
-   "net_priced": false,
+   "net_priced": true,
+   "costs_not_given": [
+    "switch_cord_minor_parts"
+   ],
    "shown": false,
    "rejection_reason": "precedent-supported but verifier confidence 0.70 is below 0.85",
    "rejection_kind": "below_confidence_bar"
@@ -623,7 +644,10 @@
    "duty_effect_per_year": 500000,
    "added_cost_per_year": 0,
    "net_per_year": 500000,
-   "net_priced": false,
+   "net_priced": true,
+   "costs_not_given": [
+    "cord_knobs_covers"
+   ],
    "shown": false,
    "rejection_reason": "precedent-supported but verifier confidence 0.70 is below 0.85",
    "rejection_kind": "below_confidence_bar"
@@ -675,7 +699,11 @@
    "duty_effect_per_year": 500000,
    "added_cost_per_year": 0,
    "net_per_year": 500000,
-   "net_priced": false,
+   "net_priced": true,
+   "costs_not_given": [
+    "switch_cord_minor_parts",
+    "cord_knobs_covers"
+   ],
    "shown": false,
    "rejection_reason": "precedent-supported but verifier confidence 0.70 is below 0.85",
    "rejection_kind": "below_confidence_bar"

@@ -197,7 +197,7 @@ func applyMoney(req Request, tm Template, pl *domain.Plan, m domain.Move, baseOr
 		return
 	}
 	var priced bool
-	pl.DutyEffectYear, pl.AddedCostYear, priced = economics(req, m, baseOrigin, pl.Prediction.Origin)
+	pl.DutyEffectYear, pl.AddedCostYear, priced, pl.CostsNotGiven = economics(req, m, baseOrigin, pl.Prediction.Origin)
 	pl.NetPriced = &priced
 	pl.NetYear = pl.DutyEffectYear - pl.AddedCostYear
 }

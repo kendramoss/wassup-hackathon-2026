@@ -20,7 +20,10 @@
   "targets": [
    {
     "best": {
-     "added_cost_per_year": -150000,
+     "added_cost_per_year": 0,
+     "costs_not_given": [
+      "pcba"
+     ],
      "description": "Move the PCBA (SMT) to Thailand",
      "duty_effect_per_year": 500000,
      "move": [
@@ -29,8 +32,8 @@
        "to_plant": "th"
       }
      ],
-     "net_per_year": 650000,
-     "net_priced": false,
+     "net_per_year": 500000,
+     "net_priced": true,
      "parts_moved": 1,
      "plan_id": "pcba@th",
      "prediction": {
@@ -244,7 +247,10 @@
    "family": "motorised_tools_small_appliances",
    "plans": [
     {
-     "added_cost_per_year": -150000,
+     "added_cost_per_year": 0,
+     "costs_not_given": [
+      "pcba"
+     ],
      "description": "Move the PCBA (SMT) to Thailand",
      "duty_effect_per_year": 500000,
      "move": [
@@ -253,8 +259,8 @@
        "to_plant": "th"
       }
      ],
-     "net_per_year": 650000,
-     "net_priced": false,
+     "net_per_year": 500000,
+     "net_priced": true,
      "parts_moved": 1,
      "plan_id": "pcba@th",
      "prediction": {
@@ -299,7 +305,11 @@
      }
     },
     {
-     "added_cost_per_year": -150000,
+     "added_cost_per_year": 0,
+     "costs_not_given": [
+      "pcba",
+      "switch_cord_minor_parts"
+     ],
      "description": "Move the PCBA (SMT) and the switch, wiring and minor parts to Thailand",
      "duty_effect_per_year": 500000,
      "move": [
@@ -312,8 +322,8 @@
        "to_plant": "th"
       }
      ],
-     "net_per_year": 650000,
-     "net_priced": false,
+     "net_per_year": 500000,
+     "net_priced": true,
      "parts_moved": 4,
      "plan_id": "pcba@th+switch_cord_minor_parts@th",
      "prediction": {
@@ -357,7 +367,11 @@
      }
     },
     {
-     "added_cost_per_year": -150000,
+     "added_cost_per_year": 0,
+     "costs_not_given": [
+      "pcba",
+      "cord_knobs_covers"
+     ],
      "description": "Move the PCBA (SMT) and the power cord, knobs and covers to Thailand",
      "duty_effect_per_year": 500000,
      "move": [
@@ -370,8 +384,8 @@
        "to_plant": "th"
       }
      ],
-     "net_per_year": 650000,
-     "net_priced": false,
+     "net_per_year": 500000,
+     "net_priced": true,
      "parts_moved": 4,
      "plan_id": "pcba@th+cord_knobs_covers@th",
      "prediction": {
@@ -400,188 +414,6 @@
      "shown": true,
      "tier": "clear_margin",
      "variant_facts": "The merchandise under consideration is a Kobalt 12.5-amp heat gun, model 5208257. It features two fan speeds and a variable temperature control dial and is rated at 1500 watts. The main components are a plastic molded housing that encompasses a heating element, motor-fan assembly, power switch and power cord. It delivers hot air for heat shrinking, stripping paint, bending plastic, drying and thawing. The Kobalt 12.5-amp heat gun, model 5208257 is assembled in Thailand using components sourced from Thailand and China.\n\nThe main housing, front cover, heating element, printed circuit board assembly (PCBA), power cord, knob and back cover are produced in Thailand. The electric motor, fan, motor support, switch, wiring and support ring, heat insulator and fasteners are sourced from China. \n\nIn Thailand, the printed circuit board assembly (PCBA) will be produced in-house: SMT placement and reflow of the printed circuit board assembly; test the PCBA (assumed from the product-family template; no operations were supplied for this group).\n\nIn Thailand, the power cord, knob and back cover will be produced in-house: make the power cord; mould the knobs and the back cover (assumed from the product-family template; no operations were supplied for this group).\n\nFinal assembly in Thailand: press fit the fan to the motor spindle and attach the fan cover; crimp plugs to the heating element wires, add heat shrink tubing, solder wires to the switch and plug the heating element into the switch and PCBA; fasten the PCBA to the main housing, assemble the temperature knob, connect the PCBA to the motor, add the back cover and motor support; secure the power cord, add the switch slider, close the housing with screws, test, label and pack.\n",
-     "verdict": {
-      "confidence": 0.97,
-      "precedent_supported": true,
-      "reasoning": "",
-      "supporting_ruling": "N325810",
-      "trace": {
-       "input_tokens": 0,
-       "llm_provider": "",
-       "model_id": "",
-       "output_tokens": 0,
-       "prompt_version": ""
-      }
-     }
-    },
-    {
-     "added_cost_per_year": -30000,
-     "description": "Move the motor-fan assembly and the PCBA (SMT) to Thailand",
-     "duty_effect_per_year": 500000,
-     "move": [
-      {
-       "group": "motor_fan_assembly",
-       "to_plant": "th"
-      },
-      {
-       "group": "pcba",
-       "to_plant": "th"
-      }
-     ],
-     "net_per_year": 530000,
-     "net_priced": false,
-     "parts_moved": 4,
-     "plan_id": "motor_fan_assembly@th+pcba@th",
-     "prediction": {
-      "cited_rulings": [
-       "N350001"
-      ],
-      "confidence": 0.97,
-      "decisive_step": "",
-      "key_factors": [
-       "motor"
-      ],
-      "origin_country": "Thailand",
-      "precedents": [
-       "N350001",
-       "N350002"
-      ],
-      "reasoning": "",
-      "trace": {
-       "input_tokens": 3000,
-       "llm_provider": "fake",
-       "model_id": "gemini-4-argon",
-       "output_tokens": 200,
-       "prompt_version": "engine-v1"
-      }
-     },
-     "shown": true,
-     "tier": "clear_margin",
-     "variant_facts": "The merchandise under consideration is a Kobalt 12.5-amp heat gun, model 5208257. It features two fan speeds and a variable temperature control dial and is rated at 1500 watts. The main components are a plastic molded housing that encompasses a heating element, motor-fan assembly, power switch and power cord. It delivers hot air for heat shrinking, stripping paint, bending plastic, drying and thawing. The Kobalt 12.5-amp heat gun, model 5208257 is assembled in Thailand using components sourced from Thailand and China.\n\nThe main housing, front cover, heating element, electric motor, fan, motor support and printed circuit board assembly (PCBA) are produced in Thailand. The switch, power cord, wiring, knob, back cover and support ring, heat insulator and fasteners are sourced from China. \n\nIn Thailand, the electric motor, fan and motor support will be produced in-house: stamp rotor laminations from silicon steel; stack laminations and wind the rotor; build the stator; assemble the motor; press-fit the fan to the motor spindle (assumed from the product-family template; no operations were supplied for this group).\n\nIn Thailand, the printed circuit board assembly (PCBA) will be produced in-house: SMT placement and reflow of the printed circuit board assembly; test the PCBA (assumed from the product-family template; no operations were supplied for this group).\n\nFinal assembly in Thailand: press fit the fan to the motor spindle and attach the fan cover; crimp plugs to the heating element wires, add heat shrink tubing, solder wires to the switch and plug the heating element into the switch and PCBA; fasten the PCBA to the main housing, assemble the temperature knob, connect the PCBA to the motor, add the back cover and motor support; secure the power cord, add the switch slider, close the housing with screws, test, label and pack.\n",
-     "verdict": {
-      "confidence": 0.97,
-      "precedent_supported": true,
-      "reasoning": "",
-      "supporting_ruling": "N325810",
-      "trace": {
-       "input_tokens": 0,
-       "llm_provider": "",
-       "model_id": "",
-       "output_tokens": 0,
-       "prompt_version": ""
-      }
-     }
-    },
-    {
-     "added_cost_per_year": -30000,
-     "description": "Move the motor-fan assembly, the PCBA (SMT) and the switch, wiring and minor parts to Thailand",
-     "duty_effect_per_year": 500000,
-     "move": [
-      {
-       "group": "motor_fan_assembly",
-       "to_plant": "th"
-      },
-      {
-       "group": "pcba",
-       "to_plant": "th"
-      },
-      {
-       "group": "switch_cord_minor_parts",
-       "to_plant": "th"
-      }
-     ],
-     "net_per_year": 530000,
-     "net_priced": false,
-     "parts_moved": 7,
-     "plan_id": "motor_fan_assembly@th+pcba@th+switch_cord_minor_parts@th",
-     "prediction": {
-      "cited_rulings": [
-       "N350001"
-      ],
-      "confidence": 0.97,
-      "decisive_step": "",
-      "key_factors": [
-       "motor"
-      ],
-      "origin_country": "Thailand",
-      "precedents": [
-       "N350001",
-       "N350002"
-      ],
-      "reasoning": "",
-      "trace": {
-       "input_tokens": 3000,
-       "llm_provider": "fake",
-       "model_id": "gemini-4-argon",
-       "output_tokens": 200,
-       "prompt_version": "engine-v1"
-      }
-     },
-     "shown": true,
-     "tier": "clear_margin",
-     "variant_facts": "The merchandise under consideration is a Kobalt 12.5-amp heat gun, model 5208257. It features two fan speeds and a variable temperature control dial and is rated at 1500 watts. The main components are a plastic molded housing that encompasses a heating element, motor-fan assembly, power switch and power cord. It delivers hot air for heat shrinking, stripping paint, bending plastic, drying and thawing. The Kobalt 12.5-amp heat gun, model 5208257 is assembled in Thailand using components sourced from Thailand and China.\n\nThe main housing, front cover, heating element, electric motor, fan, motor support, printed circuit board assembly (PCBA), switch, wiring and support ring, heat insulator and fasteners are produced in Thailand. The power cord, knob and back cover are sourced from China. \n\nIn Thailand, the electric motor, fan and motor support will be produced in-house: stamp rotor laminations from silicon steel; stack laminations and wind the rotor; build the stator; assemble the motor; press-fit the fan to the motor spindle (assumed from the product-family template; no operations were supplied for this group).\n\nIn Thailand, the printed circuit board assembly (PCBA) will be produced in-house: SMT placement and reflow of the printed circuit board assembly; test the PCBA (assumed from the product-family template; no operations were supplied for this group).\n\nIn Thailand, the switch, wiring and support ring, heat insulator and fasteners will be produced in-house: make the switch, wiring, supports and fasteners (assumed from the product-family template; no operations were supplied for this group).\n\nFinal assembly in Thailand: press fit the fan to the motor spindle and attach the fan cover; crimp plugs to the heating element wires, add heat shrink tubing, solder wires to the switch and plug the heating element into the switch and PCBA; fasten the PCBA to the main housing, assemble the temperature knob, connect the PCBA to the motor, add the back cover and motor support; secure the power cord, add the switch slider, close the housing with screws, test, label and pack.\n",
-     "verdict": {
-      "confidence": 0.97,
-      "precedent_supported": true,
-      "reasoning": "",
-      "supporting_ruling": "N325810",
-      "trace": {
-       "input_tokens": 0,
-       "llm_provider": "",
-       "model_id": "",
-       "output_tokens": 0,
-       "prompt_version": ""
-      }
-     }
-    },
-    {
-     "added_cost_per_year": -30000,
-     "description": "Move the motor-fan assembly, the PCBA (SMT) and the power cord, knobs and covers to Thailand",
-     "duty_effect_per_year": 500000,
-     "move": [
-      {
-       "group": "motor_fan_assembly",
-       "to_plant": "th"
-      },
-      {
-       "group": "pcba",
-       "to_plant": "th"
-      },
-      {
-       "group": "cord_knobs_covers",
-       "to_plant": "th"
-      }
-     ],
-     "net_per_year": 530000,
-     "net_priced": false,
-     "parts_moved": 7,
-     "plan_id": "motor_fan_assembly@th+pcba@th+cord_knobs_covers@th",
-     "prediction": {
-      "cited_rulings": [
-       "N350001"
-      ],
-      "confidence": 0.97,
-      "decisive_step": "",
-      "key_factors": [
-       "motor"
-      ],
-      "origin_country": "Thailand",
-      "precedents": [
-       "N350001",
-       "N350002"
-      ],
-      "reasoning": "",
-      "trace": {
-       "input_tokens": 3000,
-       "llm_provider": "fake",
-       "model_id": "gemini-4-argon",
-       "output_tokens": 200,
-       "prompt_version": "engine-v1"
-      }
-     },
-     "shown": true,
-     "tier": "clear_margin",
-     "variant_facts": "The merchandise under consideration is a Kobalt 12.5-amp heat gun, model 5208257. It features two fan speeds and a variable temperature control dial and is rated at 1500 watts. The main components are a plastic molded housing that encompasses a heating element, motor-fan assembly, power switch and power cord. It delivers hot air for heat shrinking, stripping paint, bending plastic, drying and thawing. The Kobalt 12.5-amp heat gun, model 5208257 is assembled in Thailand using components sourced from Thailand and China.\n\nThe main housing, front cover, heating element, electric motor, fan, motor support, printed circuit board assembly (PCBA), power cord, knob and back cover are produced in Thailand. The switch, wiring and support ring, heat insulator and fasteners are sourced from China. \n\nIn Thailand, the electric motor, fan and motor support will be produced in-house: stamp rotor laminations from silicon steel; stack laminations and wind the rotor; build the stator; assemble the motor; press-fit the fan to the motor spindle (assumed from the product-family template; no operations were supplied for this group).\n\nIn Thailand, the printed circuit board assembly (PCBA) will be produced in-house: SMT placement and reflow of the printed circuit board assembly; test the PCBA (assumed from the product-family template; no operations were supplied for this group).\n\nIn Thailand, the power cord, knob and back cover will be produced in-house: make the power cord; mould the knobs and the back cover (assumed from the product-family template; no operations were supplied for this group).\n\nFinal assembly in Thailand: press fit the fan to the motor spindle and attach the fan cover; crimp plugs to the heating element wires, add heat shrink tubing, solder wires to the switch and plug the heating element into the switch and PCBA; fasten the PCBA to the main housing, assemble the temperature knob, connect the PCBA to the motor, add the back cover and motor support; secure the power cord, add the switch slider, close the housing with screws, test, label and pack.\n",
      "verdict": {
       "confidence": 0.97,
       "precedent_supported": true,
@@ -652,6 +484,70 @@
     },
     {
      "added_cost_per_year": 120000,
+     "costs_not_given": [
+      "pcba"
+     ],
+     "description": "Move the motor-fan assembly and the PCBA (SMT) to Thailand",
+     "duty_effect_per_year": 500000,
+     "move": [
+      {
+       "group": "motor_fan_assembly",
+       "to_plant": "th"
+      },
+      {
+       "group": "pcba",
+       "to_plant": "th"
+      }
+     ],
+     "net_per_year": 380000,
+     "net_priced": true,
+     "parts_moved": 4,
+     "plan_id": "motor_fan_assembly@th+pcba@th",
+     "prediction": {
+      "cited_rulings": [
+       "N350001"
+      ],
+      "confidence": 0.97,
+      "decisive_step": "",
+      "key_factors": [
+       "motor"
+      ],
+      "origin_country": "Thailand",
+      "precedents": [
+       "N350001",
+       "N350002"
+      ],
+      "reasoning": "",
+      "trace": {
+       "input_tokens": 3000,
+       "llm_provider": "fake",
+       "model_id": "gemini-4-argon",
+       "output_tokens": 200,
+       "prompt_version": "engine-v1"
+      }
+     },
+     "shown": true,
+     "tier": "clear_margin",
+     "variant_facts": "The merchandise under consideration is a Kobalt 12.5-amp heat gun, model 5208257. It features two fan speeds and a variable temperature control dial and is rated at 1500 watts. The main components are a plastic molded housing that encompasses a heating element, motor-fan assembly, power switch and power cord. It delivers hot air for heat shrinking, stripping paint, bending plastic, drying and thawing. The Kobalt 12.5-amp heat gun, model 5208257 is assembled in Thailand using components sourced from Thailand and China.\n\nThe main housing, front cover, heating element, electric motor, fan, motor support and printed circuit board assembly (PCBA) are produced in Thailand. The switch, power cord, wiring, knob, back cover and support ring, heat insulator and fasteners are sourced from China. \n\nIn Thailand, the electric motor, fan and motor support will be produced in-house: stamp rotor laminations from silicon steel; stack laminations and wind the rotor; build the stator; assemble the motor; press-fit the fan to the motor spindle (assumed from the product-family template; no operations were supplied for this group).\n\nIn Thailand, the printed circuit board assembly (PCBA) will be produced in-house: SMT placement and reflow of the printed circuit board assembly; test the PCBA (assumed from the product-family template; no operations were supplied for this group).\n\nFinal assembly in Thailand: press fit the fan to the motor spindle and attach the fan cover; crimp plugs to the heating element wires, add heat shrink tubing, solder wires to the switch and plug the heating element into the switch and PCBA; fasten the PCBA to the main housing, assemble the temperature knob, connect the PCBA to the motor, add the back cover and motor support; secure the power cord, add the switch slider, close the housing with screws, test, label and pack.\n",
+     "verdict": {
+      "confidence": 0.97,
+      "precedent_supported": true,
+      "reasoning": "",
+      "supporting_ruling": "N325810",
+      "trace": {
+       "input_tokens": 0,
+       "llm_provider": "",
+       "model_id": "",
+       "output_tokens": 0,
+       "prompt_version": ""
+      }
+     }
+    },
+    {
+     "added_cost_per_year": 120000,
+     "costs_not_given": [
+      "switch_cord_minor_parts"
+     ],
      "description": "Move the motor-fan assembly and the switch, wiring and minor parts to Thailand",
      "duty_effect_per_year": 500000,
      "move": [
@@ -665,7 +561,7 @@
       }
      ],
      "net_per_year": 380000,
-     "net_priced": false,
+     "net_priced": true,
      "parts_moved": 6,
      "plan_id": "motor_fan_assembly@th+switch_cord_minor_parts@th",
      "prediction": {
@@ -710,6 +606,9 @@
     },
     {
      "added_cost_per_year": 120000,
+     "costs_not_given": [
+      "cord_knobs_covers"
+     ],
      "description": "Move the motor-fan assembly and the power cord, knobs and covers to Thailand",
      "duty_effect_per_year": 500000,
      "move": [
@@ -723,7 +622,7 @@
       }
      ],
      "net_per_year": 380000,
-     "net_priced": false,
+     "net_priced": true,
      "parts_moved": 6,
      "plan_id": "motor_fan_assembly@th+cord_knobs_covers@th",
      "prediction": {
@@ -752,6 +651,138 @@
      "shown": true,
      "tier": "clear_margin",
      "variant_facts": "The merchandise under consideration is a Kobalt 12.5-amp heat gun, model 5208257. It features two fan speeds and a variable temperature control dial and is rated at 1500 watts. The main components are a plastic molded housing that encompasses a heating element, motor-fan assembly, power switch and power cord. It delivers hot air for heat shrinking, stripping paint, bending plastic, drying and thawing. The Kobalt 12.5-amp heat gun, model 5208257 is assembled in Thailand using components sourced from Thailand and China.\n\nThe main housing, front cover, heating element, electric motor, fan, motor support, power cord, knob and back cover are produced in Thailand. The printed circuit board assembly (PCBA), switch, wiring and support ring, heat insulator and fasteners are sourced from China. \n\nIn Thailand, the electric motor, fan and motor support will be produced in-house: stamp rotor laminations from silicon steel; stack laminations and wind the rotor; build the stator; assemble the motor; press-fit the fan to the motor spindle (assumed from the product-family template; no operations were supplied for this group).\n\nIn Thailand, the power cord, knob and back cover will be produced in-house: make the power cord; mould the knobs and the back cover (assumed from the product-family template; no operations were supplied for this group).\n\nFinal assembly in Thailand: press fit the fan to the motor spindle and attach the fan cover; crimp plugs to the heating element wires, add heat shrink tubing, solder wires to the switch and plug the heating element into the switch and PCBA; fasten the PCBA to the main housing, assemble the temperature knob, connect the PCBA to the motor, add the back cover and motor support; secure the power cord, add the switch slider, close the housing with screws, test, label and pack.\n",
+     "verdict": {
+      "confidence": 0.97,
+      "precedent_supported": true,
+      "reasoning": "",
+      "supporting_ruling": "N325810",
+      "trace": {
+       "input_tokens": 0,
+       "llm_provider": "",
+       "model_id": "",
+       "output_tokens": 0,
+       "prompt_version": ""
+      }
+     }
+    },
+    {
+     "added_cost_per_year": 120000,
+     "costs_not_given": [
+      "pcba",
+      "switch_cord_minor_parts"
+     ],
+     "description": "Move the motor-fan assembly, the PCBA (SMT) and the switch, wiring and minor parts to Thailand",
+     "duty_effect_per_year": 500000,
+     "move": [
+      {
+       "group": "motor_fan_assembly",
+       "to_plant": "th"
+      },
+      {
+       "group": "pcba",
+       "to_plant": "th"
+      },
+      {
+       "group": "switch_cord_minor_parts",
+       "to_plant": "th"
+      }
+     ],
+     "net_per_year": 380000,
+     "net_priced": true,
+     "parts_moved": 7,
+     "plan_id": "motor_fan_assembly@th+pcba@th+switch_cord_minor_parts@th",
+     "prediction": {
+      "cited_rulings": [
+       "N350001"
+      ],
+      "confidence": 0.97,
+      "decisive_step": "",
+      "key_factors": [
+       "motor"
+      ],
+      "origin_country": "Thailand",
+      "precedents": [
+       "N350001",
+       "N350002"
+      ],
+      "reasoning": "",
+      "trace": {
+       "input_tokens": 3000,
+       "llm_provider": "fake",
+       "model_id": "gemini-4-argon",
+       "output_tokens": 200,
+       "prompt_version": "engine-v1"
+      }
+     },
+     "shown": true,
+     "tier": "clear_margin",
+     "variant_facts": "The merchandise under consideration is a Kobalt 12.5-amp heat gun, model 5208257. It features two fan speeds and a variable temperature control dial and is rated at 1500 watts. The main components are a plastic molded housing that encompasses a heating element, motor-fan assembly, power switch and power cord. It delivers hot air for heat shrinking, stripping paint, bending plastic, drying and thawing. The Kobalt 12.5-amp heat gun, model 5208257 is assembled in Thailand using components sourced from Thailand and China.\n\nThe main housing, front cover, heating element, electric motor, fan, motor support, printed circuit board assembly (PCBA), switch, wiring and support ring, heat insulator and fasteners are produced in Thailand. The power cord, knob and back cover are sourced from China. \n\nIn Thailand, the electric motor, fan and motor support will be produced in-house: stamp rotor laminations from silicon steel; stack laminations and wind the rotor; build the stator; assemble the motor; press-fit the fan to the motor spindle (assumed from the product-family template; no operations were supplied for this group).\n\nIn Thailand, the printed circuit board assembly (PCBA) will be produced in-house: SMT placement and reflow of the printed circuit board assembly; test the PCBA (assumed from the product-family template; no operations were supplied for this group).\n\nIn Thailand, the switch, wiring and support ring, heat insulator and fasteners will be produced in-house: make the switch, wiring, supports and fasteners (assumed from the product-family template; no operations were supplied for this group).\n\nFinal assembly in Thailand: press fit the fan to the motor spindle and attach the fan cover; crimp plugs to the heating element wires, add heat shrink tubing, solder wires to the switch and plug the heating element into the switch and PCBA; fasten the PCBA to the main housing, assemble the temperature knob, connect the PCBA to the motor, add the back cover and motor support; secure the power cord, add the switch slider, close the housing with screws, test, label and pack.\n",
+     "verdict": {
+      "confidence": 0.97,
+      "precedent_supported": true,
+      "reasoning": "",
+      "supporting_ruling": "N325810",
+      "trace": {
+       "input_tokens": 0,
+       "llm_provider": "",
+       "model_id": "",
+       "output_tokens": 0,
+       "prompt_version": ""
+      }
+     }
+    },
+    {
+     "added_cost_per_year": 120000,
+     "costs_not_given": [
+      "pcba",
+      "cord_knobs_covers"
+     ],
+     "description": "Move the motor-fan assembly, the PCBA (SMT) and the power cord, knobs and covers to Thailand",
+     "duty_effect_per_year": 500000,
+     "move": [
+      {
+       "group": "motor_fan_assembly",
+       "to_plant": "th"
+      },
+      {
+       "group": "pcba",
+       "to_plant": "th"
+      },
+      {
+       "group": "cord_knobs_covers",
+       "to_plant": "th"
+      }
+     ],
+     "net_per_year": 380000,
+     "net_priced": true,
+     "parts_moved": 7,
+     "plan_id": "motor_fan_assembly@th+pcba@th+cord_knobs_covers@th",
+     "prediction": {
+      "cited_rulings": [
+       "N350001"
+      ],
+      "confidence": 0.97,
+      "decisive_step": "",
+      "key_factors": [
+       "motor"
+      ],
+      "origin_country": "Thailand",
+      "precedents": [
+       "N350001",
+       "N350002"
+      ],
+      "reasoning": "",
+      "trace": {
+       "input_tokens": 3000,
+       "llm_provider": "fake",
+       "model_id": "gemini-4-argon",
+       "output_tokens": 200,
+       "prompt_version": "engine-v1"
+      }
+     },
+     "shown": true,
+     "tier": "clear_margin",
+     "variant_facts": "The merchandise under consideration is a Kobalt 12.5-amp heat gun, model 5208257. It features two fan speeds and a variable temperature control dial and is rated at 1500 watts. The main components are a plastic molded housing that encompasses a heating element, motor-fan assembly, power switch and power cord. It delivers hot air for heat shrinking, stripping paint, bending plastic, drying and thawing. The Kobalt 12.5-amp heat gun, model 5208257 is assembled in Thailand using components sourced from Thailand and China.\n\nThe main housing, front cover, heating element, electric motor, fan, motor support, printed circuit board assembly (PCBA), power cord, knob and back cover are produced in Thailand. The switch, wiring and support ring, heat insulator and fasteners are sourced from China. \n\nIn Thailand, the electric motor, fan and motor support will be produced in-house: stamp rotor laminations from silicon steel; stack laminations and wind the rotor; build the stator; assemble the motor; press-fit the fan to the motor spindle (assumed from the product-family template; no operations were supplied for this group).\n\nIn Thailand, the printed circuit board assembly (PCBA) will be produced in-house: SMT placement and reflow of the printed circuit board assembly; test the PCBA (assumed from the product-family template; no operations were supplied for this group).\n\nIn Thailand, the power cord, knob and back cover will be produced in-house: make the power cord; mould the knobs and the back cover (assumed from the product-family template; no operations were supplied for this group).\n\nFinal assembly in Thailand: press fit the fan to the motor spindle and attach the fan cover; crimp plugs to the heating element wires, add heat shrink tubing, solder wires to the switch and plug the heating element into the switch and PCBA; fasten the PCBA to the main housing, assemble the temperature knob, connect the PCBA to the motor, add the back cover and motor support; secure the power cord, add the switch slider, close the housing with screws, test, label and pack.\n",
      "verdict": {
       "confidence": 0.97,
       "precedent_supported": true,
@@ -809,6 +840,9 @@
     },
     {
      "added_cost_per_year": 0,
+     "costs_not_given": [
+      "switch_cord_minor_parts"
+     ],
      "description": "Move the switch, wiring and minor parts to Thailand",
      "duty_effect_per_year": 0,
      "move": [
@@ -818,7 +852,7 @@
       }
      ],
      "net_per_year": 0,
-     "net_priced": false,
+     "net_priced": true,
      "plan_id": "switch_cord_minor_parts@th",
      "prediction": {
       "cited_rulings": [
@@ -850,6 +884,9 @@
     },
     {
      "added_cost_per_year": 0,
+     "costs_not_given": [
+      "cord_knobs_covers"
+     ],
      "description": "Move the power cord, knobs and covers to Thailand",
      "duty_effect_per_year": 0,
      "move": [
@@ -859,7 +896,7 @@
       }
      ],
      "net_per_year": 0,
-     "net_priced": false,
+     "net_priced": true,
      "plan_id": "cord_knobs_covers@th",
      "prediction": {
       "cited_rulings": [
@@ -891,6 +928,10 @@
     },
     {
      "added_cost_per_year": 0,
+     "costs_not_given": [
+      "switch_cord_minor_parts",
+      "cord_knobs_covers"
+     ],
      "description": "Move the switch, wiring and minor parts and the power cord, knobs and covers to Thailand",
      "duty_effect_per_year": 0,
      "move": [
@@ -904,7 +945,7 @@
       }
      ],
      "net_per_year": 0,
-     "net_priced": false,
+     "net_priced": true,
      "plan_id": "switch_cord_minor_parts@th+cord_knobs_covers@th",
      "prediction": {
       "cited_rulings": [
@@ -1361,7 +1402,10 @@
    "ranked": [
     {
      "best": {
-      "added_cost_per_year": -150000,
+      "added_cost_per_year": 0,
+      "costs_not_given": [
+       "pcba"
+      ],
       "description": "Move the PCBA (SMT) to Thailand",
       "duty_effect_per_year": 500000,
       "move": [
@@ -1370,8 +1414,8 @@
         "to_plant": "th"
        }
       ],
-      "net_per_year": 650000,
-      "net_priced": false,
+      "net_per_year": 500000,
+      "net_priced": true,
       "parts_moved": 1,
       "plan_id": "pcba@th",
       "prediction": {
@@ -1490,7 +1534,10 @@
    "family": "motorised_tools_small_appliances",
    "plans": [
     {
-     "added_cost_per_year": -150000,
+     "added_cost_per_year": 0,
+     "costs_not_given": [
+      "pcba"
+     ],
      "description": "Move the PCBA (SMT) to Thailand",
      "duty_effect_per_year": 500000,
      "move": [
@@ -1499,8 +1546,8 @@
        "to_plant": "th"
       }
      ],
-     "net_per_year": 650000,
-     "net_priced": false,
+     "net_per_year": 500000,
+     "net_priced": true,
      "parts_moved": 1,
      "plan_id": "pcba@th",
      "prediction": {
@@ -1545,7 +1592,11 @@
      }
     },
     {
-     "added_cost_per_year": -150000,
+     "added_cost_per_year": 0,
+     "costs_not_given": [
+      "pcba",
+      "switch_cord_minor_parts"
+     ],
      "description": "Move the PCBA (SMT) and the switch, wiring and minor parts to Thailand",
      "duty_effect_per_year": 500000,
      "move": [
@@ -1558,8 +1609,8 @@
        "to_plant": "th"
       }
      ],
-     "net_per_year": 650000,
-     "net_priced": false,
+     "net_per_year": 500000,
+     "net_priced": true,
      "parts_moved": 4,
      "plan_id": "pcba@th+switch_cord_minor_parts@th",
      "prediction": {
@@ -1603,7 +1654,11 @@
      }
     },
     {
-     "added_cost_per_year": -150000,
+     "added_cost_per_year": 0,
+     "costs_not_given": [
+      "pcba",
+      "cord_knobs_covers"
+     ],
      "description": "Move the PCBA (SMT) and the power cord, knobs and covers to Thailand",
      "duty_effect_per_year": 500000,
      "move": [
@@ -1616,8 +1671,8 @@
        "to_plant": "th"
       }
      ],
-     "net_per_year": 650000,
-     "net_priced": false,
+     "net_per_year": 500000,
+     "net_priced": true,
      "parts_moved": 4,
      "plan_id": "pcba@th+cord_knobs_covers@th",
      "prediction": {
@@ -1646,188 +1701,6 @@
      "shown": true,
      "tier": "clear_margin",
      "variant_facts": "The merchandise under consideration is a Kobalt 12.5-amp heat gun, model 5208257. It features two fan speeds and a variable temperature control dial and is rated at 1500 watts. The main components are a plastic molded housing that encompasses a heating element, motor-fan assembly, power switch and power cord. It delivers hot air for heat shrinking, stripping paint, bending plastic, drying and thawing. The Kobalt 12.5-amp heat gun, model 5208257 is assembled in Thailand using components sourced from Thailand and China.\n\nThe main housing, front cover, heating element, printed circuit board assembly (PCBA), power cord, knob and back cover are produced in Thailand. The electric motor, fan, motor support, switch, wiring and support ring, heat insulator and fasteners are sourced from China. \n\nIn Thailand, the printed circuit board assembly (PCBA) will be produced in-house: SMT placement and reflow of the printed circuit board assembly; test the PCBA (assumed from the product-family template; no operations were supplied for this group).\n\nIn Thailand, the power cord, knob and back cover will be produced in-house: make the power cord; mould the knobs and the back cover (assumed from the product-family template; no operations were supplied for this group).\n\nFinal assembly in Thailand: press fit the fan to the motor spindle and attach the fan cover; crimp plugs to the heating element wires, add heat shrink tubing, solder wires to the switch and plug the heating element into the switch and PCBA; fasten the PCBA to the main housing, assemble the temperature knob, connect the PCBA to the motor, add the back cover and motor support; secure the power cord, add the switch slider, close the housing with screws, test, label and pack.\n",
-     "verdict": {
-      "confidence": 0.97,
-      "precedent_supported": true,
-      "reasoning": "",
-      "supporting_ruling": "N325810",
-      "trace": {
-       "input_tokens": 0,
-       "llm_provider": "",
-       "model_id": "",
-       "output_tokens": 0,
-       "prompt_version": ""
-      }
-     }
-    },
-    {
-     "added_cost_per_year": -30000,
-     "description": "Move the motor-fan assembly and the PCBA (SMT) to Thailand",
-     "duty_effect_per_year": 500000,
-     "move": [
-      {
-       "group": "motor_fan_assembly",
-       "to_plant": "th"
-      },
-      {
-       "group": "pcba",
-       "to_plant": "th"
-      }
-     ],
-     "net_per_year": 530000,
-     "net_priced": false,
-     "parts_moved": 4,
-     "plan_id": "motor_fan_assembly@th+pcba@th",
-     "prediction": {
-      "cited_rulings": [
-       "N350001"
-      ],
-      "confidence": 0.97,
-      "decisive_step": "",
-      "key_factors": [
-       "motor"
-      ],
-      "origin_country": "Thailand",
-      "precedents": [
-       "N350001",
-       "N350002"
-      ],
-      "reasoning": "",
-      "trace": {
-       "input_tokens": 3000,
-       "llm_provider": "fake",
-       "model_id": "gemini-4-argon",
-       "output_tokens": 200,
-       "prompt_version": "engine-v1"
-      }
-     },
-     "shown": true,
-     "tier": "clear_margin",
-     "variant_facts": "The merchandise under consideration is a Kobalt 12.5-amp heat gun, model 5208257. It features two fan speeds and a variable temperature control dial and is rated at 1500 watts. The main components are a plastic molded housing that encompasses a heating element, motor-fan assembly, power switch and power cord. It delivers hot air for heat shrinking, stripping paint, bending plastic, drying and thawing. The Kobalt 12.5-amp heat gun, model 5208257 is assembled in Thailand using components sourced from Thailand and China.\n\nThe main housing, front cover, heating element, electric motor, fan, motor support and printed circuit board assembly (PCBA) are produced in Thailand. The switch, power cord, wiring, knob, back cover and support ring, heat insulator and fasteners are sourced from China. \n\nIn Thailand, the electric motor, fan and motor support will be produced in-house: stamp rotor laminations from silicon steel; stack laminations and wind the rotor; build the stator; assemble the motor; press-fit the fan to the motor spindle (assumed from the product-family template; no operations were supplied for this group).\n\nIn Thailand, the printed circuit board assembly (PCBA) will be produced in-house: SMT placement and reflow of the printed circuit board assembly; test the PCBA (assumed from the product-family template; no operations were supplied for this group).\n\nFinal assembly in Thailand: press fit the fan to the motor spindle and attach the fan cover; crimp plugs to the heating element wires, add heat shrink tubing, solder wires to the switch and plug the heating element into the switch and PCBA; fasten the PCBA to the main housing, assemble the temperature knob, connect the PCBA to the motor, add the back cover and motor support; secure the power cord, add the switch slider, close the housing with screws, test, label and pack.\n",
-     "verdict": {
-      "confidence": 0.97,
-      "precedent_supported": true,
-      "reasoning": "",
-      "supporting_ruling": "N325810",
-      "trace": {
-       "input_tokens": 0,
-       "llm_provider": "",
-       "model_id": "",
-       "output_tokens": 0,
-       "prompt_version": ""
-      }
-     }
-    },
-    {
-     "added_cost_per_year": -30000,
-     "description": "Move the motor-fan assembly, the PCBA (SMT) and the switch, wiring and minor parts to Thailand",
-     "duty_effect_per_year": 500000,
-     "move": [
-      {
-       "group": "motor_fan_assembly",
-       "to_plant": "th"
-      },
-      {
-       "group": "pcba",
-       "to_plant": "th"
-      },
-      {
-       "group": "switch_cord_minor_parts",
-       "to_plant": "th"
-      }
-     ],
-     "net_per_year": 530000,
-     "net_priced": false,
-     "parts_moved": 7,
-     "plan_id": "motor_fan_assembly@th+pcba@th+switch_cord_minor_parts@th",
-     "prediction": {
-      "cited_rulings": [
-       "N350001"
-      ],
-      "confidence": 0.97,
-      "decisive_step": "",
-      "key_factors": [
-       "motor"
-      ],
-      "origin_country": "Thailand",
-      "precedents": [
-       "N350001",
-       "N350002"
-      ],
-      "reasoning": "",
-      "trace": {
-       "input_tokens": 3000,
-       "llm_provider": "fake",
-       "model_id": "gemini-4-argon",
-       "output_tokens": 200,
-       "prompt_version": "engine-v1"
-      }
-     },
-     "shown": true,
-     "tier": "clear_margin",
-     "variant_facts": "The merchandise under consideration is a Kobalt 12.5-amp heat gun, model 5208257. It features two fan speeds and a variable temperature control dial and is rated at 1500 watts. The main components are a plastic molded housing that encompasses a heating element, motor-fan assembly, power switch and power cord. It delivers hot air for heat shrinking, stripping paint, bending plastic, drying and thawing. The Kobalt 12.5-amp heat gun, model 5208257 is assembled in Thailand using components sourced from Thailand and China.\n\nThe main housing, front cover, heating element, electric motor, fan, motor support, printed circuit board assembly (PCBA), switch, wiring and support ring, heat insulator and fasteners are produced in Thailand. The power cord, knob and back cover are sourced from China. \n\nIn Thailand, the electric motor, fan and motor support will be produced in-house: stamp rotor laminations from silicon steel; stack laminations and wind the rotor; build the stator; assemble the motor; press-fit the fan to the motor spindle (assumed from the product-family template; no operations were supplied for this group).\n\nIn Thailand, the printed circuit board assembly (PCBA) will be produced in-house: SMT placement and reflow of the printed circuit board assembly; test the PCBA (assumed from the product-family template; no operations were supplied for this group).\n\nIn Thailand, the switch, wiring and support ring, heat insulator and fasteners will be produced in-house: make the switch, wiring, supports and fasteners (assumed from the product-family template; no operations were supplied for this group).\n\nFinal assembly in Thailand: press fit the fan to the motor spindle and attach the fan cover; crimp plugs to the heating element wires, add heat shrink tubing, solder wires to the switch and plug the heating element into the switch and PCBA; fasten the PCBA to the main housing, assemble the temperature knob, connect the PCBA to the motor, add the back cover and motor support; secure the power cord, add the switch slider, close the housing with screws, test, label and pack.\n",
-     "verdict": {
-      "confidence": 0.97,
-      "precedent_supported": true,
-      "reasoning": "",
-      "supporting_ruling": "N325810",
-      "trace": {
-       "input_tokens": 0,
-       "llm_provider": "",
-       "model_id": "",
-       "output_tokens": 0,
-       "prompt_version": ""
-      }
-     }
-    },
-    {
-     "added_cost_per_year": -30000,
-     "description": "Move the motor-fan assembly, the PCBA (SMT) and the power cord, knobs and covers to Thailand",
-     "duty_effect_per_year": 500000,
-     "move": [
-      {
-       "group": "motor_fan_assembly",
-       "to_plant": "th"
-      },
-      {
-       "group": "pcba",
-       "to_plant": "th"
-      },
-      {
-       "group": "cord_knobs_covers",
-       "to_plant": "th"
-      }
-     ],
-     "net_per_year": 530000,
-     "net_priced": false,
-     "parts_moved": 7,
-     "plan_id": "motor_fan_assembly@th+pcba@th+cord_knobs_covers@th",
-     "prediction": {
-      "cited_rulings": [
-       "N350001"
-      ],
-      "confidence": 0.97,
-      "decisive_step": "",
-      "key_factors": [
-       "motor"
-      ],
-      "origin_country": "Thailand",
-      "precedents": [
-       "N350001",
-       "N350002"
-      ],
-      "reasoning": "",
-      "trace": {
-       "input_tokens": 3000,
-       "llm_provider": "fake",
-       "model_id": "gemini-4-argon",
-       "output_tokens": 200,
-       "prompt_version": "engine-v1"
-      }
-     },
-     "shown": true,
-     "tier": "clear_margin",
-     "variant_facts": "The merchandise under consideration is a Kobalt 12.5-amp heat gun, model 5208257. It features two fan speeds and a variable temperature control dial and is rated at 1500 watts. The main components are a plastic molded housing that encompasses a heating element, motor-fan assembly, power switch and power cord. It delivers hot air for heat shrinking, stripping paint, bending plastic, drying and thawing. The Kobalt 12.5-amp heat gun, model 5208257 is assembled in Thailand using components sourced from Thailand and China.\n\nThe main housing, front cover, heating element, electric motor, fan, motor support, printed circuit board assembly (PCBA), power cord, knob and back cover are produced in Thailand. The switch, wiring and support ring, heat insulator and fasteners are sourced from China. \n\nIn Thailand, the electric motor, fan and motor support will be produced in-house: stamp rotor laminations from silicon steel; stack laminations and wind the rotor; build the stator; assemble the motor; press-fit the fan to the motor spindle (assumed from the product-family template; no operations were supplied for this group).\n\nIn Thailand, the printed circuit board assembly (PCBA) will be produced in-house: SMT placement and reflow of the printed circuit board assembly; test the PCBA (assumed from the product-family template; no operations were supplied for this group).\n\nIn Thailand, the power cord, knob and back cover will be produced in-house: make the power cord; mould the knobs and the back cover (assumed from the product-family template; no operations were supplied for this group).\n\nFinal assembly in Thailand: press fit the fan to the motor spindle and attach the fan cover; crimp plugs to the heating element wires, add heat shrink tubing, solder wires to the switch and plug the heating element into the switch and PCBA; fasten the PCBA to the main housing, assemble the temperature knob, connect the PCBA to the motor, add the back cover and motor support; secure the power cord, add the switch slider, close the housing with screws, test, label and pack.\n",
      "verdict": {
       "confidence": 0.97,
       "precedent_supported": true,
@@ -1898,6 +1771,70 @@
     },
     {
      "added_cost_per_year": 120000,
+     "costs_not_given": [
+      "pcba"
+     ],
+     "description": "Move the motor-fan assembly and the PCBA (SMT) to Thailand",
+     "duty_effect_per_year": 500000,
+     "move": [
+      {
+       "group": "motor_fan_assembly",
+       "to_plant": "th"
+      },
+      {
+       "group": "pcba",
+       "to_plant": "th"
+      }
+     ],
+     "net_per_year": 380000,
+     "net_priced": true,
+     "parts_moved": 4,
+     "plan_id": "motor_fan_assembly@th+pcba@th",
+     "prediction": {
+      "cited_rulings": [
+       "N350001"
+      ],
+      "confidence": 0.97,
+      "decisive_step": "",
+      "key_factors": [
+       "motor"
+      ],
+      "origin_country": "Thailand",
+      "precedents": [
+       "N350001",
+       "N350002"
+      ],
+      "reasoning": "",
+      "trace": {
+       "input_tokens": 3000,
+       "llm_provider": "fake",
+       "model_id": "gemini-4-argon",
+       "output_tokens": 200,
+       "prompt_version": "engine-v1"
+      }
+     },
+     "shown": true,
+     "tier": "clear_margin",
+     "variant_facts": "The merchandise under consideration is a Kobalt 12.5-amp heat gun, model 5208257. It features two fan speeds and a variable temperature control dial and is rated at 1500 watts. The main components are a plastic molded housing that encompasses a heating element, motor-fan assembly, power switch and power cord. It delivers hot air for heat shrinking, stripping paint, bending plastic, drying and thawing. The Kobalt 12.5-amp heat gun, model 5208257 is assembled in Thailand using components sourced from Thailand and China.\n\nThe main housing, front cover, heating element, electric motor, fan, motor support and printed circuit board assembly (PCBA) are produced in Thailand. The switch, power cord, wiring, knob, back cover and support ring, heat insulator and fasteners are sourced from China. \n\nIn Thailand, the electric motor, fan and motor support will be produced in-house: stamp rotor laminations from silicon steel; stack laminations and wind the rotor; build the stator; assemble the motor; press-fit the fan to the motor spindle (assumed from the product-family template; no operations were supplied for this group).\n\nIn Thailand, the printed circuit board assembly (PCBA) will be produced in-house: SMT placement and reflow of the printed circuit board assembly; test the PCBA (assumed from the product-family template; no operations were supplied for this group).\n\nFinal assembly in Thailand: press fit the fan to the motor spindle and attach the fan cover; crimp plugs to the heating element wires, add heat shrink tubing, solder wires to the switch and plug the heating element into the switch and PCBA; fasten the PCBA to the main housing, assemble the temperature knob, connect the PCBA to the motor, add the back cover and motor support; secure the power cord, add the switch slider, close the housing with screws, test, label and pack.\n",
+     "verdict": {
+      "confidence": 0.97,
+      "precedent_supported": true,
+      "reasoning": "",
+      "supporting_ruling": "N325810",
+      "trace": {
+       "input_tokens": 0,
+       "llm_provider": "",
+       "model_id": "",
+       "output_tokens": 0,
+       "prompt_version": ""
+      }
+     }
+    },
+    {
+     "added_cost_per_year": 120000,
+     "costs_not_given": [
+      "switch_cord_minor_parts"
+     ],
      "description": "Move the motor-fan assembly and the switch, wiring and minor parts to Thailand",
      "duty_effect_per_year": 500000,
      "move": [
@@ -1911,7 +1848,7 @@
       }
      ],
      "net_per_year": 380000,
-     "net_priced": false,
+     "net_priced": true,
      "parts_moved": 6,
      "plan_id": "motor_fan_assembly@th+switch_cord_minor_parts@th",
      "prediction": {
@@ -1956,6 +1893,9 @@
     },
     {
      "added_cost_per_year": 120000,
+     "costs_not_given": [
+      "cord_knobs_covers"
+     ],
      "description": "Move the motor-fan assembly and the power cord, knobs and covers to Thailand",
      "duty_effect_per_year": 500000,
      "move": [
@@ -1969,7 +1909,7 @@
       }
      ],
      "net_per_year": 380000,
-     "net_priced": false,
+     "net_priced": true,
      "parts_moved": 6,
      "plan_id": "motor_fan_assembly@th+cord_knobs_covers@th",
      "prediction": {
@@ -1998,6 +1938,138 @@
      "shown": true,
      "tier": "clear_margin",
      "variant_facts": "The merchandise under consideration is a Kobalt 12.5-amp heat gun, model 5208257. It features two fan speeds and a variable temperature control dial and is rated at 1500 watts. The main components are a plastic molded housing that encompasses a heating element, motor-fan assembly, power switch and power cord. It delivers hot air for heat shrinking, stripping paint, bending plastic, drying and thawing. The Kobalt 12.5-amp heat gun, model 5208257 is assembled in Thailand using components sourced from Thailand and China.\n\nThe main housing, front cover, heating element, electric motor, fan, motor support, power cord, knob and back cover are produced in Thailand. The printed circuit board assembly (PCBA), switch, wiring and support ring, heat insulator and fasteners are sourced from China. \n\nIn Thailand, the electric motor, fan and motor support will be produced in-house: stamp rotor laminations from silicon steel; stack laminations and wind the rotor; build the stator; assemble the motor; press-fit the fan to the motor spindle (assumed from the product-family template; no operations were supplied for this group).\n\nIn Thailand, the power cord, knob and back cover will be produced in-house: make the power cord; mould the knobs and the back cover (assumed from the product-family template; no operations were supplied for this group).\n\nFinal assembly in Thailand: press fit the fan to the motor spindle and attach the fan cover; crimp plugs to the heating element wires, add heat shrink tubing, solder wires to the switch and plug the heating element into the switch and PCBA; fasten the PCBA to the main housing, assemble the temperature knob, connect the PCBA to the motor, add the back cover and motor support; secure the power cord, add the switch slider, close the housing with screws, test, label and pack.\n",
+     "verdict": {
+      "confidence": 0.97,
+      "precedent_supported": true,
+      "reasoning": "",
+      "supporting_ruling": "N325810",
+      "trace": {
+       "input_tokens": 0,
+       "llm_provider": "",
+       "model_id": "",
+       "output_tokens": 0,
+       "prompt_version": ""
+      }
+     }
+    },
+    {
+     "added_cost_per_year": 120000,
+     "costs_not_given": [
+      "pcba",
+      "switch_cord_minor_parts"
+     ],
+     "description": "Move the motor-fan assembly, the PCBA (SMT) and the switch, wiring and minor parts to Thailand",
+     "duty_effect_per_year": 500000,
+     "move": [
+      {
+       "group": "motor_fan_assembly",
+       "to_plant": "th"
+      },
+      {
+       "group": "pcba",
+       "to_plant": "th"
+      },
+      {
+       "group": "switch_cord_minor_parts",
+       "to_plant": "th"
+      }
+     ],
+     "net_per_year": 380000,
+     "net_priced": true,
+     "parts_moved": 7,
+     "plan_id": "motor_fan_assembly@th+pcba@th+switch_cord_minor_parts@th",
+     "prediction": {
+      "cited_rulings": [
+       "N350001"
+      ],
+      "confidence": 0.97,
+      "decisive_step": "",
+      "key_factors": [
+       "motor"
+      ],
+      "origin_country": "Thailand",
+      "precedents": [
+       "N350001",
+       "N350002"
+      ],
+      "reasoning": "",
+      "trace": {
+       "input_tokens": 3000,
+       "llm_provider": "fake",
+       "model_id": "gemini-4-argon",
+       "output_tokens": 200,
+       "prompt_version": "engine-v1"
+      }
+     },
+     "shown": true,
+     "tier": "clear_margin",
+     "variant_facts": "The merchandise under consideration is a Kobalt 12.5-amp heat gun, model 5208257. It features two fan speeds and a variable temperature control dial and is rated at 1500 watts. The main components are a plastic molded housing that encompasses a heating element, motor-fan assembly, power switch and power cord. It delivers hot air for heat shrinking, stripping paint, bending plastic, drying and thawing. The Kobalt 12.5-amp heat gun, model 5208257 is assembled in Thailand using components sourced from Thailand and China.\n\nThe main housing, front cover, heating element, electric motor, fan, motor support, printed circuit board assembly (PCBA), switch, wiring and support ring, heat insulator and fasteners are produced in Thailand. The power cord, knob and back cover are sourced from China. \n\nIn Thailand, the electric motor, fan and motor support will be produced in-house: stamp rotor laminations from silicon steel; stack laminations and wind the rotor; build the stator; assemble the motor; press-fit the fan to the motor spindle (assumed from the product-family template; no operations were supplied for this group).\n\nIn Thailand, the printed circuit board assembly (PCBA) will be produced in-house: SMT placement and reflow of the printed circuit board assembly; test the PCBA (assumed from the product-family template; no operations were supplied for this group).\n\nIn Thailand, the switch, wiring and support ring, heat insulator and fasteners will be produced in-house: make the switch, wiring, supports and fasteners (assumed from the product-family template; no operations were supplied for this group).\n\nFinal assembly in Thailand: press fit the fan to the motor spindle and attach the fan cover; crimp plugs to the heating element wires, add heat shrink tubing, solder wires to the switch and plug the heating element into the switch and PCBA; fasten the PCBA to the main housing, assemble the temperature knob, connect the PCBA to the motor, add the back cover and motor support; secure the power cord, add the switch slider, close the housing with screws, test, label and pack.\n",
+     "verdict": {
+      "confidence": 0.97,
+      "precedent_supported": true,
+      "reasoning": "",
+      "supporting_ruling": "N325810",
+      "trace": {
+       "input_tokens": 0,
+       "llm_provider": "",
+       "model_id": "",
+       "output_tokens": 0,
+       "prompt_version": ""
+      }
+     }
+    },
+    {
+     "added_cost_per_year": 120000,
+     "costs_not_given": [
+      "pcba",
+      "cord_knobs_covers"
+     ],
+     "description": "Move the motor-fan assembly, the PCBA (SMT) and the power cord, knobs and covers to Thailand",
+     "duty_effect_per_year": 500000,
+     "move": [
+      {
+       "group": "motor_fan_assembly",
+       "to_plant": "th"
+      },
+      {
+       "group": "pcba",
+       "to_plant": "th"
+      },
+      {
+       "group": "cord_knobs_covers",
+       "to_plant": "th"
+      }
+     ],
+     "net_per_year": 380000,
+     "net_priced": true,
+     "parts_moved": 7,
+     "plan_id": "motor_fan_assembly@th+pcba@th+cord_knobs_covers@th",
+     "prediction": {
+      "cited_rulings": [
+       "N350001"
+      ],
+      "confidence": 0.97,
+      "decisive_step": "",
+      "key_factors": [
+       "motor"
+      ],
+      "origin_country": "Thailand",
+      "precedents": [
+       "N350001",
+       "N350002"
+      ],
+      "reasoning": "",
+      "trace": {
+       "input_tokens": 3000,
+       "llm_provider": "fake",
+       "model_id": "gemini-4-argon",
+       "output_tokens": 200,
+       "prompt_version": "engine-v1"
+      }
+     },
+     "shown": true,
+     "tier": "clear_margin",
+     "variant_facts": "The merchandise under consideration is a Kobalt 12.5-amp heat gun, model 5208257. It features two fan speeds and a variable temperature control dial and is rated at 1500 watts. The main components are a plastic molded housing that encompasses a heating element, motor-fan assembly, power switch and power cord. It delivers hot air for heat shrinking, stripping paint, bending plastic, drying and thawing. The Kobalt 12.5-amp heat gun, model 5208257 is assembled in Thailand using components sourced from Thailand and China.\n\nThe main housing, front cover, heating element, electric motor, fan, motor support, printed circuit board assembly (PCBA), power cord, knob and back cover are produced in Thailand. The switch, wiring and support ring, heat insulator and fasteners are sourced from China. \n\nIn Thailand, the electric motor, fan and motor support will be produced in-house: stamp rotor laminations from silicon steel; stack laminations and wind the rotor; build the stator; assemble the motor; press-fit the fan to the motor spindle (assumed from the product-family template; no operations were supplied for this group).\n\nIn Thailand, the printed circuit board assembly (PCBA) will be produced in-house: SMT placement and reflow of the printed circuit board assembly; test the PCBA (assumed from the product-family template; no operations were supplied for this group).\n\nIn Thailand, the power cord, knob and back cover will be produced in-house: make the power cord; mould the knobs and the back cover (assumed from the product-family template; no operations were supplied for this group).\n\nFinal assembly in Thailand: press fit the fan to the motor spindle and attach the fan cover; crimp plugs to the heating element wires, add heat shrink tubing, solder wires to the switch and plug the heating element into the switch and PCBA; fasten the PCBA to the main housing, assemble the temperature knob, connect the PCBA to the motor, add the back cover and motor support; secure the power cord, add the switch slider, close the housing with screws, test, label and pack.\n",
      "verdict": {
       "confidence": 0.97,
       "precedent_supported": true,
@@ -2055,6 +2127,9 @@
     },
     {
      "added_cost_per_year": 0,
+     "costs_not_given": [
+      "switch_cord_minor_parts"
+     ],
      "description": "Move the switch, wiring and minor parts to Thailand",
      "duty_effect_per_year": 0,
      "move": [
@@ -2064,7 +2139,7 @@
       }
      ],
      "net_per_year": 0,
-     "net_priced": false,
+     "net_priced": true,
      "plan_id": "switch_cord_minor_parts@th",
      "prediction": {
       "cited_rulings": [
@@ -2096,6 +2171,9 @@
     },
     {
      "added_cost_per_year": 0,
+     "costs_not_given": [
+      "cord_knobs_covers"
+     ],
      "description": "Move the power cord, knobs and covers to Thailand",
      "duty_effect_per_year": 0,
      "move": [
@@ -2105,7 +2183,7 @@
       }
      ],
      "net_per_year": 0,
-     "net_priced": false,
+     "net_priced": true,
      "plan_id": "cord_knobs_covers@th",
      "prediction": {
       "cited_rulings": [
@@ -2137,6 +2215,10 @@
     },
     {
      "added_cost_per_year": 0,
+     "costs_not_given": [
+      "switch_cord_minor_parts",
+      "cord_knobs_covers"
+     ],
      "description": "Move the switch, wiring and minor parts and the power cord, knobs and covers to Thailand",
      "duty_effect_per_year": 0,
      "move": [
@@ -2150,7 +2232,7 @@
       }
      ],
      "net_per_year": 0,
-     "net_priced": false,
+     "net_priced": true,
      "plan_id": "switch_cord_minor_parts@th+cord_knobs_covers@th",
      "prediction": {
       "cited_rulings": [
@@ -2297,7 +2379,10 @@
     "family": "motorised_tools_small_appliances",
     "plans": [
      {
-      "added_cost_per_year": -150000,
+      "added_cost_per_year": 0,
+      "costs_not_given": [
+       "pcba"
+      ],
       "description": "Move the PCBA (SMT) to Thailand",
       "duty_effect_per_year": 500000,
       "move": [
@@ -2306,8 +2391,8 @@
         "to_plant": "th"
        }
       ],
-      "net_per_year": 650000,
-      "net_priced": false,
+      "net_per_year": 500000,
+      "net_priced": true,
       "parts_moved": 1,
       "plan_id": "pcba@th",
       "prediction": {
@@ -2352,7 +2437,11 @@
       }
      },
      {
-      "added_cost_per_year": -150000,
+      "added_cost_per_year": 0,
+      "costs_not_given": [
+       "pcba",
+       "switch_cord_minor_parts"
+      ],
       "description": "Move the PCBA (SMT) and the switch, wiring and minor parts to Thailand",
       "duty_effect_per_year": 500000,
       "move": [
@@ -2365,8 +2454,8 @@
         "to_plant": "th"
        }
       ],
-      "net_per_year": 650000,
-      "net_priced": false,
+      "net_per_year": 500000,
+      "net_priced": true,
       "parts_moved": 4,
       "plan_id": "pcba@th+switch_cord_minor_parts@th",
       "prediction": {
@@ -2410,7 +2499,11 @@
       }
      },
      {
-      "added_cost_per_year": -150000,
+      "added_cost_per_year": 0,
+      "costs_not_given": [
+       "pcba",
+       "cord_knobs_covers"
+      ],
       "description": "Move the PCBA (SMT) and the power cord, knobs and covers to Thailand",
       "duty_effect_per_year": 500000,
       "move": [
@@ -2423,8 +2516,8 @@
         "to_plant": "th"
        }
       ],
-      "net_per_year": 650000,
-      "net_priced": false,
+      "net_per_year": 500000,
+      "net_priced": true,
       "parts_moved": 4,
       "plan_id": "pcba@th+cord_knobs_covers@th",
       "prediction": {
@@ -2453,188 +2546,6 @@
       "shown": true,
       "tier": "clear_margin",
       "variant_facts": "The merchandise under consideration is a Kobalt 12.5-amp heat gun, model 5208257. It features two fan speeds and a variable temperature control dial and is rated at 1500 watts. The main components are a plastic molded housing that encompasses a heating element, motor-fan assembly, power switch and power cord. It delivers hot air for heat shrinking, stripping paint, bending plastic, drying and thawing. The Kobalt 12.5-amp heat gun, model 5208257 is assembled in Thailand using components sourced from Thailand and China.\n\nThe main housing, front cover, heating element, printed circuit board assembly (PCBA), power cord, knob and back cover are produced in Thailand. The electric motor, fan, motor support, switch, wiring and support ring, heat insulator and fasteners are sourced from China. \n\nIn Thailand, the printed circuit board assembly (PCBA) will be produced in-house: SMT placement and reflow of the printed circuit board assembly; test the PCBA (assumed from the product-family template; no operations were supplied for this group).\n\nIn Thailand, the power cord, knob and back cover will be produced in-house: make the power cord; mould the knobs and the back cover (assumed from the product-family template; no operations were supplied for this group).\n\nFinal assembly in Thailand: press fit the fan to the motor spindle and attach the fan cover; crimp plugs to the heating element wires, add heat shrink tubing, solder wires to the switch and plug the heating element into the switch and PCBA; fasten the PCBA to the main housing, assemble the temperature knob, connect the PCBA to the motor, add the back cover and motor support; secure the power cord, add the switch slider, close the housing with screws, test, label and pack.\n",
-      "verdict": {
-       "confidence": 0.97,
-       "precedent_supported": true,
-       "reasoning": "",
-       "supporting_ruling": "N325810",
-       "trace": {
-        "input_tokens": 0,
-        "llm_provider": "",
-        "model_id": "",
-        "output_tokens": 0,
-        "prompt_version": ""
-       }
-      }
-     },
-     {
-      "added_cost_per_year": -30000,
-      "description": "Move the motor-fan assembly and the PCBA (SMT) to Thailand",
-      "duty_effect_per_year": 500000,
-      "move": [
-       {
-        "group": "motor_fan_assembly",
-        "to_plant": "th"
-       },
-       {
-        "group": "pcba",
-        "to_plant": "th"
-       }
-      ],
-      "net_per_year": 530000,
-      "net_priced": false,
-      "parts_moved": 4,
-      "plan_id": "motor_fan_assembly@th+pcba@th",
-      "prediction": {
-       "cited_rulings": [
-        "N350001"
-       ],
-       "confidence": 0.97,
-       "decisive_step": "",
-       "key_factors": [
-        "motor"
-       ],
-       "origin_country": "Thailand",
-       "precedents": [
-        "N350001",
-        "N350002"
-       ],
-       "reasoning": "",
-       "trace": {
-        "input_tokens": 3000,
-        "llm_provider": "fake",
-        "model_id": "gemini-4-argon",
-        "output_tokens": 200,
-        "prompt_version": "engine-v1"
-       }
-      },
-      "shown": true,
-      "tier": "clear_margin",
-      "variant_facts": "The merchandise under consideration is a Kobalt 12.5-amp heat gun, model 5208257. It features two fan speeds and a variable temperature control dial and is rated at 1500 watts. The main components are a plastic molded housing that encompasses a heating element, motor-fan assembly, power switch and power cord. It delivers hot air for heat shrinking, stripping paint, bending plastic, drying and thawing. The Kobalt 12.5-amp heat gun, model 5208257 is assembled in Thailand using components sourced from Thailand and China.\n\nThe main housing, front cover, heating element, electric motor, fan, motor support and printed circuit board assembly (PCBA) are produced in Thailand. The switch, power cord, wiring, knob, back cover and support ring, heat insulator and fasteners are sourced from China. \n\nIn Thailand, the electric motor, fan and motor support will be produced in-house: stamp rotor laminations from silicon steel; stack laminations and wind the rotor; build the stator; assemble the motor; press-fit the fan to the motor spindle (assumed from the product-family template; no operations were supplied for this group).\n\nIn Thailand, the printed circuit board assembly (PCBA) will be produced in-house: SMT placement and reflow of the printed circuit board assembly; test the PCBA (assumed from the product-family template; no operations were supplied for this group).\n\nFinal assembly in Thailand: press fit the fan to the motor spindle and attach the fan cover; crimp plugs to the heating element wires, add heat shrink tubing, solder wires to the switch and plug the heating element into the switch and PCBA; fasten the PCBA to the main housing, assemble the temperature knob, connect the PCBA to the motor, add the back cover and motor support; secure the power cord, add the switch slider, close the housing with screws, test, label and pack.\n",
-      "verdict": {
-       "confidence": 0.97,
-       "precedent_supported": true,
-       "reasoning": "",
-       "supporting_ruling": "N325810",
-       "trace": {
-        "input_tokens": 0,
-        "llm_provider": "",
-        "model_id": "",
-        "output_tokens": 0,
-        "prompt_version": ""
-       }
-      }
-     },
-     {
-      "added_cost_per_year": -30000,
-      "description": "Move the motor-fan assembly, the PCBA (SMT) and the switch, wiring and minor parts to Thailand",
-      "duty_effect_per_year": 500000,
-      "move": [
-       {
-        "group": "motor_fan_assembly",
-        "to_plant": "th"
-       },
-       {
-        "group": "pcba",
-        "to_plant": "th"
-       },
-       {
-        "group": "switch_cord_minor_parts",
-        "to_plant": "th"
-       }
-      ],
-      "net_per_year": 530000,
-      "net_priced": false,
-      "parts_moved": 7,
-      "plan_id": "motor_fan_assembly@th+pcba@th+switch_cord_minor_parts@th",
-      "prediction": {
-       "cited_rulings": [
-        "N350001"
-       ],
-       "confidence": 0.97,
-       "decisive_step": "",
-       "key_factors": [
-        "motor"
-       ],
-       "origin_country": "Thailand",
-       "precedents": [
-        "N350001",
-        "N350002"
-       ],
-       "reasoning": "",
-       "trace": {
-        "input_tokens": 3000,
-        "llm_provider": "fake",
-        "model_id": "gemini-4-argon",
-        "output_tokens": 200,
-        "prompt_version": "engine-v1"
-       }
-      },
-      "shown": true,
-      "tier": "clear_margin",
-      "variant_facts": "The merchandise under consideration is a Kobalt 12.5-amp heat gun, model 5208257. It features two fan speeds and a variable temperature control dial and is rated at 1500 watts. The main components are a plastic molded housing that encompasses a heating element, motor-fan assembly, power switch and power cord. It delivers hot air for heat shrinking, stripping paint, bending plastic, drying and thawing. The Kobalt 12.5-amp heat gun, model 5208257 is assembled in Thailand using components sourced from Thailand and China.\n\nThe main housing, front cover, heating element, electric motor, fan, motor support, printed circuit board assembly (PCBA), switch, wiring and support ring, heat insulator and fasteners are produced in Thailand. The power cord, knob and back cover are sourced from China. \n\nIn Thailand, the electric motor, fan and motor support will be produced in-house: stamp rotor laminations from silicon steel; stack laminations and wind the rotor; build the stator; assemble the motor; press-fit the fan to the motor spindle (assumed from the product-family template; no operations were supplied for this group).\n\nIn Thailand, the printed circuit board assembly (PCBA) will be produced in-house: SMT placement and reflow of the printed circuit board assembly; test the PCBA (assumed from the product-family template; no operations were supplied for this group).\n\nIn Thailand, the switch, wiring and support ring, heat insulator and fasteners will be produced in-house: make the switch, wiring, supports and fasteners (assumed from the product-family template; no operations were supplied for this group).\n\nFinal assembly in Thailand: press fit the fan to the motor spindle and attach the fan cover; crimp plugs to the heating element wires, add heat shrink tubing, solder wires to the switch and plug the heating element into the switch and PCBA; fasten the PCBA to the main housing, assemble the temperature knob, connect the PCBA to the motor, add the back cover and motor support; secure the power cord, add the switch slider, close the housing with screws, test, label and pack.\n",
-      "verdict": {
-       "confidence": 0.97,
-       "precedent_supported": true,
-       "reasoning": "",
-       "supporting_ruling": "N325810",
-       "trace": {
-        "input_tokens": 0,
-        "llm_provider": "",
-        "model_id": "",
-        "output_tokens": 0,
-        "prompt_version": ""
-       }
-      }
-     },
-     {
-      "added_cost_per_year": -30000,
-      "description": "Move the motor-fan assembly, the PCBA (SMT) and the power cord, knobs and covers to Thailand",
-      "duty_effect_per_year": 500000,
-      "move": [
-       {
-        "group": "motor_fan_assembly",
-        "to_plant": "th"
-       },
-       {
-        "group": "pcba",
-        "to_plant": "th"
-       },
-       {
-        "group": "cord_knobs_covers",
-        "to_plant": "th"
-       }
-      ],
-      "net_per_year": 530000,
-      "net_priced": false,
-      "parts_moved": 7,
-      "plan_id": "motor_fan_assembly@th+pcba@th+cord_knobs_covers@th",
-      "prediction": {
-       "cited_rulings": [
-        "N350001"
-       ],
-       "confidence": 0.97,
-       "decisive_step": "",
-       "key_factors": [
-        "motor"
-       ],
-       "origin_country": "Thailand",
-       "precedents": [
-        "N350001",
-        "N350002"
-       ],
-       "reasoning": "",
-       "trace": {
-        "input_tokens": 3000,
-        "llm_provider": "fake",
-        "model_id": "gemini-4-argon",
-        "output_tokens": 200,
-        "prompt_version": "engine-v1"
-       }
-      },
-      "shown": true,
-      "tier": "clear_margin",
-      "variant_facts": "The merchandise under consideration is a Kobalt 12.5-amp heat gun, model 5208257. It features two fan speeds and a variable temperature control dial and is rated at 1500 watts. The main components are a plastic molded housing that encompasses a heating element, motor-fan assembly, power switch and power cord. It delivers hot air for heat shrinking, stripping paint, bending plastic, drying and thawing. The Kobalt 12.5-amp heat gun, model 5208257 is assembled in Thailand using components sourced from Thailand and China.\n\nThe main housing, front cover, heating element, electric motor, fan, motor support, printed circuit board assembly (PCBA), power cord, knob and back cover are produced in Thailand. The switch, wiring and support ring, heat insulator and fasteners are sourced from China. \n\nIn Thailand, the electric motor, fan and motor support will be produced in-house: stamp rotor laminations from silicon steel; stack laminations and wind the rotor; build the stator; assemble the motor; press-fit the fan to the motor spindle (assumed from the product-family template; no operations were supplied for this group).\n\nIn Thailand, the printed circuit board assembly (PCBA) will be produced in-house: SMT placement and reflow of the printed circuit board assembly; test the PCBA (assumed from the product-family template; no operations were supplied for this group).\n\nIn Thailand, the power cord, knob and back cover will be produced in-house: make the power cord; mould the knobs and the back cover (assumed from the product-family template; no operations were supplied for this group).\n\nFinal assembly in Thailand: press fit the fan to the motor spindle and attach the fan cover; crimp plugs to the heating element wires, add heat shrink tubing, solder wires to the switch and plug the heating element into the switch and PCBA; fasten the PCBA to the main housing, assemble the temperature knob, connect the PCBA to the motor, add the back cover and motor support; secure the power cord, add the switch slider, close the housing with screws, test, label and pack.\n",
       "verdict": {
        "confidence": 0.97,
        "precedent_supported": true,
@@ -2705,6 +2616,70 @@
      },
      {
       "added_cost_per_year": 120000,
+      "costs_not_given": [
+       "pcba"
+      ],
+      "description": "Move the motor-fan assembly and the PCBA (SMT) to Thailand",
+      "duty_effect_per_year": 500000,
+      "move": [
+       {
+        "group": "motor_fan_assembly",
+        "to_plant": "th"
+       },
+       {
+        "group": "pcba",
+        "to_plant": "th"
+       }
+      ],
+      "net_per_year": 380000,
+      "net_priced": true,
+      "parts_moved": 4,
+      "plan_id": "motor_fan_assembly@th+pcba@th",
+      "prediction": {
+       "cited_rulings": [
+        "N350001"
+       ],
+       "confidence": 0.97,
+       "decisive_step": "",
+       "key_factors": [
+        "motor"
+       ],
+       "origin_country": "Thailand",
+       "precedents": [
+        "N350001",
+        "N350002"
+       ],
+       "reasoning": "",
+       "trace": {
+        "input_tokens": 3000,
+        "llm_provider": "fake",
+        "model_id": "gemini-4-argon",
+        "output_tokens": 200,
+        "prompt_version": "engine-v1"
+       }
+      },
+      "shown": true,
+      "tier": "clear_margin",
+      "variant_facts": "The merchandise under consideration is a Kobalt 12.5-amp heat gun, model 5208257. It features two fan speeds and a variable temperature control dial and is rated at 1500 watts. The main components are a plastic molded housing that encompasses a heating element, motor-fan assembly, power switch and power cord. It delivers hot air for heat shrinking, stripping paint, bending plastic, drying and thawing. The Kobalt 12.5-amp heat gun, model 5208257 is assembled in Thailand using components sourced from Thailand and China.\n\nThe main housing, front cover, heating element, electric motor, fan, motor support and printed circuit board assembly (PCBA) are produced in Thailand. The switch, power cord, wiring, knob, back cover and support ring, heat insulator and fasteners are sourced from China. \n\nIn Thailand, the electric motor, fan and motor support will be produced in-house: stamp rotor laminations from silicon steel; stack laminations and wind the rotor; build the stator; assemble the motor; press-fit the fan to the motor spindle (assumed from the product-family template; no operations were supplied for this group).\n\nIn Thailand, the printed circuit board assembly (PCBA) will be produced in-house: SMT placement and reflow of the printed circuit board assembly; test the PCBA (assumed from the product-family template; no operations were supplied for this group).\n\nFinal assembly in Thailand: press fit the fan to the motor spindle and attach the fan cover; crimp plugs to the heating element wires, add heat shrink tubing, solder wires to the switch and plug the heating element into the switch and PCBA; fasten the PCBA to the main housing, assemble the temperature knob, connect the PCBA to the motor, add the back cover and motor support; secure the power cord, add the switch slider, close the housing with screws, test, label and pack.\n",
+      "verdict": {
+       "confidence": 0.97,
+       "precedent_supported": true,
+       "reasoning": "",
+       "supporting_ruling": "N325810",
+       "trace": {
+        "input_tokens": 0,
+        "llm_provider": "",
+        "model_id": "",
+        "output_tokens": 0,
+        "prompt_version": ""
+       }
+      }
+     },
+     {
+      "added_cost_per_year": 120000,
+      "costs_not_given": [
+       "switch_cord_minor_parts"
+      ],
       "description": "Move the motor-fan assembly and the switch, wiring and minor parts to Thailand",
       "duty_effect_per_year": 500000,
       "move": [
@@ -2718,7 +2693,7 @@
        }
       ],
       "net_per_year": 380000,
-      "net_priced": false,
+      "net_priced": true,
       "parts_moved": 6,
       "plan_id": "motor_fan_assembly@th+switch_cord_minor_parts@th",
       "prediction": {
@@ -2763,6 +2738,9 @@
      },
      {
       "added_cost_per_year": 120000,
+      "costs_not_given": [
+       "cord_knobs_covers"
+      ],
       "description": "Move the motor-fan assembly and the power cord, knobs and covers to Thailand",
       "duty_effect_per_year": 500000,
       "move": [
@@ -2776,7 +2754,7 @@
        }
       ],
       "net_per_year": 380000,
-      "net_priced": false,
+      "net_priced": true,
       "parts_moved": 6,
       "plan_id": "motor_fan_assembly@th+cord_knobs_covers@th",
       "prediction": {
@@ -2805,6 +2783,138 @@
       "shown": true,
       "tier": "clear_margin",
       "variant_facts": "The merchandise under consideration is a Kobalt 12.5-amp heat gun, model 5208257. It features two fan speeds and a variable temperature control dial and is rated at 1500 watts. The main components are a plastic molded housing that encompasses a heating element, motor-fan assembly, power switch and power cord. It delivers hot air for heat shrinking, stripping paint, bending plastic, drying and thawing. The Kobalt 12.5-amp heat gun, model 5208257 is assembled in Thailand using components sourced from Thailand and China.\n\nThe main housing, front cover, heating element, electric motor, fan, motor support, power cord, knob and back cover are produced in Thailand. The printed circuit board assembly (PCBA), switch, wiring and support ring, heat insulator and fasteners are sourced from China. \n\nIn Thailand, the electric motor, fan and motor support will be produced in-house: stamp rotor laminations from silicon steel; stack laminations and wind the rotor; build the stator; assemble the motor; press-fit the fan to the motor spindle (assumed from the product-family template; no operations were supplied for this group).\n\nIn Thailand, the power cord, knob and back cover will be produced in-house: make the power cord; mould the knobs and the back cover (assumed from the product-family template; no operations were supplied for this group).\n\nFinal assembly in Thailand: press fit the fan to the motor spindle and attach the fan cover; crimp plugs to the heating element wires, add heat shrink tubing, solder wires to the switch and plug the heating element into the switch and PCBA; fasten the PCBA to the main housing, assemble the temperature knob, connect the PCBA to the motor, add the back cover and motor support; secure the power cord, add the switch slider, close the housing with screws, test, label and pack.\n",
+      "verdict": {
+       "confidence": 0.97,
+       "precedent_supported": true,
+       "reasoning": "",
+       "supporting_ruling": "N325810",
+       "trace": {
+        "input_tokens": 0,
+        "llm_provider": "",
+        "model_id": "",
+        "output_tokens": 0,
+        "prompt_version": ""
+       }
+      }
+     },
+     {
+      "added_cost_per_year": 120000,
+      "costs_not_given": [
+       "pcba",
+       "switch_cord_minor_parts"
+      ],
+      "description": "Move the motor-fan assembly, the PCBA (SMT) and the switch, wiring and minor parts to Thailand",
+      "duty_effect_per_year": 500000,
+      "move": [
+       {
+        "group": "motor_fan_assembly",
+        "to_plant": "th"
+       },
+       {
+        "group": "pcba",
+        "to_plant": "th"
+       },
+       {
+        "group": "switch_cord_minor_parts",
+        "to_plant": "th"
+       }
+      ],
+      "net_per_year": 380000,
+      "net_priced": true,
+      "parts_moved": 7,
+      "plan_id": "motor_fan_assembly@th+pcba@th+switch_cord_minor_parts@th",
+      "prediction": {
+       "cited_rulings": [
+        "N350001"
+       ],
+       "confidence": 0.97,
+       "decisive_step": "",
+       "key_factors": [
+        "motor"
+       ],
+       "origin_country": "Thailand",
+       "precedents": [
+        "N350001",
+        "N350002"
+       ],
+       "reasoning": "",
+       "trace": {
+        "input_tokens": 3000,
+        "llm_provider": "fake",
+        "model_id": "gemini-4-argon",
+        "output_tokens": 200,
+        "prompt_version": "engine-v1"
+       }
+      },
+      "shown": true,
+      "tier": "clear_margin",
+      "variant_facts": "The merchandise under consideration is a Kobalt 12.5-amp heat gun, model 5208257. It features two fan speeds and a variable temperature control dial and is rated at 1500 watts. The main components are a plastic molded housing that encompasses a heating element, motor-fan assembly, power switch and power cord. It delivers hot air for heat shrinking, stripping paint, bending plastic, drying and thawing. The Kobalt 12.5-amp heat gun, model 5208257 is assembled in Thailand using components sourced from Thailand and China.\n\nThe main housing, front cover, heating element, electric motor, fan, motor support, printed circuit board assembly (PCBA), switch, wiring and support ring, heat insulator and fasteners are produced in Thailand. The power cord, knob and back cover are sourced from China. \n\nIn Thailand, the electric motor, fan and motor support will be produced in-house: stamp rotor laminations from silicon steel; stack laminations and wind the rotor; build the stator; assemble the motor; press-fit the fan to the motor spindle (assumed from the product-family template; no operations were supplied for this group).\n\nIn Thailand, the printed circuit board assembly (PCBA) will be produced in-house: SMT placement and reflow of the printed circuit board assembly; test the PCBA (assumed from the product-family template; no operations were supplied for this group).\n\nIn Thailand, the switch, wiring and support ring, heat insulator and fasteners will be produced in-house: make the switch, wiring, supports and fasteners (assumed from the product-family template; no operations were supplied for this group).\n\nFinal assembly in Thailand: press fit the fan to the motor spindle and attach the fan cover; crimp plugs to the heating element wires, add heat shrink tubing, solder wires to the switch and plug the heating element into the switch and PCBA; fasten the PCBA to the main housing, assemble the temperature knob, connect the PCBA to the motor, add the back cover and motor support; secure the power cord, add the switch slider, close the housing with screws, test, label and pack.\n",
+      "verdict": {
+       "confidence": 0.97,
+       "precedent_supported": true,
+       "reasoning": "",
+       "supporting_ruling": "N325810",
+       "trace": {
+        "input_tokens": 0,
+        "llm_provider": "",
+        "model_id": "",
+        "output_tokens": 0,
+        "prompt_version": ""
+       }
+      }
+     },
+     {
+      "added_cost_per_year": 120000,
+      "costs_not_given": [
+       "pcba",
+       "cord_knobs_covers"
+      ],
+      "description": "Move the motor-fan assembly, the PCBA (SMT) and the power cord, knobs and covers to Thailand",
+      "duty_effect_per_year": 500000,
+      "move": [
+       {
+        "group": "motor_fan_assembly",
+        "to_plant": "th"
+       },
+       {
+        "group": "pcba",
+        "to_plant": "th"
+       },
+       {
+        "group": "cord_knobs_covers",
+        "to_plant": "th"
+       }
+      ],
+      "net_per_year": 380000,
+      "net_priced": true,
+      "parts_moved": 7,
+      "plan_id": "motor_fan_assembly@th+pcba@th+cord_knobs_covers@th",
+      "prediction": {
+       "cited_rulings": [
+        "N350001"
+       ],
+       "confidence": 0.97,
+       "decisive_step": "",
+       "key_factors": [
+        "motor"
+       ],
+       "origin_country": "Thailand",
+       "precedents": [
+        "N350001",
+        "N350002"
+       ],
+       "reasoning": "",
+       "trace": {
+        "input_tokens": 3000,
+        "llm_provider": "fake",
+        "model_id": "gemini-4-argon",
+        "output_tokens": 200,
+        "prompt_version": "engine-v1"
+       }
+      },
+      "shown": true,
+      "tier": "clear_margin",
+      "variant_facts": "The merchandise under consideration is a Kobalt 12.5-amp heat gun, model 5208257. It features two fan speeds and a variable temperature control dial and is rated at 1500 watts. The main components are a plastic molded housing that encompasses a heating element, motor-fan assembly, power switch and power cord. It delivers hot air for heat shrinking, stripping paint, bending plastic, drying and thawing. The Kobalt 12.5-amp heat gun, model 5208257 is assembled in Thailand using components sourced from Thailand and China.\n\nThe main housing, front cover, heating element, electric motor, fan, motor support, printed circuit board assembly (PCBA), power cord, knob and back cover are produced in Thailand. The switch, wiring and support ring, heat insulator and fasteners are sourced from China. \n\nIn Thailand, the electric motor, fan and motor support will be produced in-house: stamp rotor laminations from silicon steel; stack laminations and wind the rotor; build the stator; assemble the motor; press-fit the fan to the motor spindle (assumed from the product-family template; no operations were supplied for this group).\n\nIn Thailand, the printed circuit board assembly (PCBA) will be produced in-house: SMT placement and reflow of the printed circuit board assembly; test the PCBA (assumed from the product-family template; no operations were supplied for this group).\n\nIn Thailand, the power cord, knob and back cover will be produced in-house: make the power cord; mould the knobs and the back cover (assumed from the product-family template; no operations were supplied for this group).\n\nFinal assembly in Thailand: press fit the fan to the motor spindle and attach the fan cover; crimp plugs to the heating element wires, add heat shrink tubing, solder wires to the switch and plug the heating element into the switch and PCBA; fasten the PCBA to the main housing, assemble the temperature knob, connect the PCBA to the motor, add the back cover and motor support; secure the power cord, add the switch slider, close the housing with screws, test, label and pack.\n",
       "verdict": {
        "confidence": 0.97,
        "precedent_supported": true,
@@ -2862,6 +2972,9 @@
      },
      {
       "added_cost_per_year": 0,
+      "costs_not_given": [
+       "switch_cord_minor_parts"
+      ],
       "description": "Move the switch, wiring and minor parts to Thailand",
       "duty_effect_per_year": 0,
       "move": [
@@ -2871,7 +2984,7 @@
        }
       ],
       "net_per_year": 0,
-      "net_priced": false,
+      "net_priced": true,
       "plan_id": "switch_cord_minor_parts@th",
       "prediction": {
        "cited_rulings": [
@@ -2903,6 +3016,9 @@
      },
      {
       "added_cost_per_year": 0,
+      "costs_not_given": [
+       "cord_knobs_covers"
+      ],
       "description": "Move the power cord, knobs and covers to Thailand",
       "duty_effect_per_year": 0,
       "move": [
@@ -2912,7 +3028,7 @@
        }
       ],
       "net_per_year": 0,
-      "net_priced": false,
+      "net_priced": true,
       "plan_id": "cord_knobs_covers@th",
       "prediction": {
        "cited_rulings": [
@@ -2944,6 +3060,10 @@
      },
      {
       "added_cost_per_year": 0,
+      "costs_not_given": [
+       "switch_cord_minor_parts",
+       "cord_knobs_covers"
+      ],
       "description": "Move the switch, wiring and minor parts and the power cord, knobs and covers to Thailand",
       "duty_effect_per_year": 0,
       "move": [
@@ -2957,7 +3077,7 @@
        }
       ],
       "net_per_year": 0,
-      "net_priced": false,
+      "net_priced": true,
       "plan_id": "switch_cord_minor_parts@th+cord_knobs_covers@th",
       "prediction": {
        "cited_rulings": [
@@ -3021,6 +3141,9 @@
     "key": "cord_knobs_covers@th",
     "plan": {
      "added_cost_per_year": 0,
+     "costs_not_given": [
+      "cord_knobs_covers"
+     ],
      "description": "Move the power cord, knobs and covers to Thailand",
      "duty_effect_per_year": 0,
      "move": [
@@ -3030,7 +3153,7 @@
       }
      ],
      "net_per_year": 0,
-     "net_priced": false,
+     "net_priced": true,
      "plan_id": "cord_knobs_covers@th",
      "prediction": {
       "cited_rulings": [
@@ -3122,6 +3245,9 @@
     "key": "motor_fan_assembly@th+cord_knobs_covers@th",
     "plan": {
      "added_cost_per_year": 120000,
+     "costs_not_given": [
+      "cord_knobs_covers"
+     ],
      "description": "Move the motor-fan assembly and the power cord, knobs and covers to Thailand",
      "duty_effect_per_year": 500000,
      "move": [
@@ -3135,7 +3261,7 @@
       }
      ],
      "net_per_year": 380000,
-     "net_priced": false,
+     "net_priced": true,
      "plan_id": "motor_fan_assembly@th+cord_knobs_covers@th",
      "prediction": {
       "cited_rulings": [
@@ -3181,7 +3307,10 @@
    "motor_fan_assembly@th+pcba@th": {
     "key": "motor_fan_assembly@th+pcba@th",
     "plan": {
-     "added_cost_per_year": -30000,
+     "added_cost_per_year": 120000,
+     "costs_not_given": [
+      "pcba"
+     ],
      "description": "Move the motor-fan assembly and the PCBA (SMT) to Thailand",
      "duty_effect_per_year": 500000,
      "move": [
@@ -3194,8 +3323,8 @@
        "to_plant": "th"
       }
      ],
-     "net_per_year": 530000,
-     "net_priced": false,
+     "net_per_year": 380000,
+     "net_priced": true,
      "plan_id": "motor_fan_assembly@th+pcba@th",
      "prediction": {
       "cited_rulings": [
@@ -3241,7 +3370,11 @@
    "motor_fan_assembly@th+pcba@th+cord_knobs_covers@th": {
     "key": "motor_fan_assembly@th+pcba@th+cord_knobs_covers@th",
     "plan": {
-     "added_cost_per_year": -30000,
+     "added_cost_per_year": 120000,
+     "costs_not_given": [
+      "pcba",
+      "cord_knobs_covers"
+     ],
      "description": "Move the motor-fan assembly, the PCBA (SMT) and the power cord, knobs and covers to Thailand",
      "duty_effect_per_year": 500000,
      "move": [
@@ -3258,8 +3391,8 @@
        "to_plant": "th"
       }
      ],
-     "net_per_year": 530000,
-     "net_priced": false,
+     "net_per_year": 380000,
+     "net_priced": true,
      "plan_id": "motor_fan_assembly@th+pcba@th+cord_knobs_covers@th",
      "prediction": {
       "cited_rulings": [
@@ -3305,7 +3438,11 @@
    "motor_fan_assembly@th+pcba@th+switch_cord_minor_parts@th": {
     "key": "motor_fan_assembly@th+pcba@th+switch_cord_minor_parts@th",
     "plan": {
-     "added_cost_per_year": -30000,
+     "added_cost_per_year": 120000,
+     "costs_not_given": [
+      "pcba",
+      "switch_cord_minor_parts"
+     ],
      "description": "Move the motor-fan assembly, the PCBA (SMT) and the switch, wiring and minor parts to Thailand",
      "duty_effect_per_year": 500000,
      "move": [
@@ -3322,8 +3459,8 @@
        "to_plant": "th"
       }
      ],
-     "net_per_year": 530000,
-     "net_priced": false,
+     "net_per_year": 380000,
+     "net_priced": true,
      "plan_id": "motor_fan_assembly@th+pcba@th+switch_cord_minor_parts@th",
      "prediction": {
       "cited_rulings": [
@@ -3370,6 +3507,9 @@
     "key": "motor_fan_assembly@th+switch_cord_minor_parts@th",
     "plan": {
      "added_cost_per_year": 120000,
+     "costs_not_given": [
+      "switch_cord_minor_parts"
+     ],
      "description": "Move the motor-fan assembly and the switch, wiring and minor parts to Thailand",
      "duty_effect_per_year": 500000,
      "move": [
@@ -3383,7 +3523,7 @@
       }
      ],
      "net_per_year": 380000,
-     "net_priced": false,
+     "net_priced": true,
      "plan_id": "motor_fan_assembly@th+switch_cord_minor_parts@th",
      "prediction": {
       "cited_rulings": [
@@ -3429,7 +3569,10 @@
    "pcba@th": {
     "key": "pcba@th",
     "plan": {
-     "added_cost_per_year": -150000,
+     "added_cost_per_year": 0,
+     "costs_not_given": [
+      "pcba"
+     ],
      "description": "Move the PCBA (SMT) to Thailand",
      "duty_effect_per_year": 500000,
      "move": [
@@ -3438,8 +3581,8 @@
        "to_plant": "th"
       }
      ],
-     "net_per_year": 650000,
-     "net_priced": false,
+     "net_per_year": 500000,
+     "net_priced": true,
      "plan_id": "pcba@th",
      "prediction": {
       "cited_rulings": [
@@ -3485,7 +3628,11 @@
    "pcba@th+cord_knobs_covers@th": {
     "key": "pcba@th+cord_knobs_covers@th",
     "plan": {
-     "added_cost_per_year": -150000,
+     "added_cost_per_year": 0,
+     "costs_not_given": [
+      "pcba",
+      "cord_knobs_covers"
+     ],
      "description": "Move the PCBA (SMT) and the power cord, knobs and covers to Thailand",
      "duty_effect_per_year": 500000,
      "move": [
@@ -3498,8 +3645,8 @@
        "to_plant": "th"
       }
      ],
-     "net_per_year": 650000,
-     "net_priced": false,
+     "net_per_year": 500000,
+     "net_priced": true,
      "plan_id": "pcba@th+cord_knobs_covers@th",
      "prediction": {
       "cited_rulings": [
@@ -3545,7 +3692,11 @@
    "pcba@th+switch_cord_minor_parts@th": {
     "key": "pcba@th+switch_cord_minor_parts@th",
     "plan": {
-     "added_cost_per_year": -150000,
+     "added_cost_per_year": 0,
+     "costs_not_given": [
+      "pcba",
+      "switch_cord_minor_parts"
+     ],
      "description": "Move the PCBA (SMT) and the switch, wiring and minor parts to Thailand",
      "duty_effect_per_year": 500000,
      "move": [
@@ -3558,8 +3709,8 @@
        "to_plant": "th"
       }
      ],
-     "net_per_year": 650000,
-     "net_priced": false,
+     "net_per_year": 500000,
+     "net_priced": true,
      "plan_id": "pcba@th+switch_cord_minor_parts@th",
      "prediction": {
       "cited_rulings": [
@@ -3606,6 +3757,9 @@
     "key": "switch_cord_minor_parts@th",
     "plan": {
      "added_cost_per_year": 0,
+     "costs_not_given": [
+      "switch_cord_minor_parts"
+     ],
      "description": "Move the switch, wiring and minor parts to Thailand",
      "duty_effect_per_year": 0,
      "move": [
@@ -3615,7 +3769,7 @@
       }
      ],
      "net_per_year": 0,
-     "net_priced": false,
+     "net_priced": true,
      "plan_id": "switch_cord_minor_parts@th",
      "prediction": {
       "cited_rulings": [
@@ -3651,6 +3805,10 @@
     "key": "switch_cord_minor_parts@th+cord_knobs_covers@th",
     "plan": {
      "added_cost_per_year": 0,
+     "costs_not_given": [
+      "switch_cord_minor_parts",
+      "cord_knobs_covers"
+     ],
      "description": "Move the switch, wiring and minor parts and the power cord, knobs and covers to Thailand",
      "duty_effect_per_year": 0,
      "move": [
@@ -3664,7 +3822,7 @@
       }
      ],
      "net_per_year": 0,
-     "net_priced": false,
+     "net_priced": true,
      "plan_id": "switch_cord_minor_parts@th+cord_knobs_covers@th",
      "prediction": {
       "cited_rulings": [
