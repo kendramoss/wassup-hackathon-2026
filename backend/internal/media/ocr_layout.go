@@ -412,6 +412,9 @@ func (o *OCR) readPage(ctx context.Context, dir string, pg page) (PageStats, str
 	if !st.Readable {
 		return st, "", "the page text could not be read with enough confidence", nil, nil, nil
 	}
+	if bestSt.Unclear > 0 {
+		bestWords, bestSt = o.confirmUnclear(ctx, dir, pg.path, bestWords, bestSt)
+	}
 	prov := buildRows(bestWords)
 	text, unclear, rows := layout(prov)
 	st.Rows = rows
@@ -427,4 +430,43 @@ func (o *OCR) attempt(ctx context.Context, dir, path string, psm int) ([]byte, [
 	}
 	kept, st := o.judge(parseTSV(out))
 	return out, kept, st, nil
+}
+
+// confirmUnclear reads the page a second time with a different page-segmentation
+// mode. A low-confidence word without digits is kept only when the second
+// reading puts the same text in the same place with enough confidence; every
+// other unclear word stays unclear. Short words in narrow table cells ("fan",
+// "switch") are often read right but scored low by the first pass alone.
+func (o *OCR) confirmUnclear(ctx context.Context, dir, path string, ws []word, st PageStats) ([]word, PageStats) {
+	_, second, _, err := o.attempt(ctx, dir, path, 11)
+	if err != nil || len(second) == 0 {
+		return ws, st
+	}
+	out := make([]word, len(ws))
+	copy(out, ws)
+	for i, w := range out {
+		if !w.unclear || hasDigit(w.text) {
+			continue
+		}
+		for _, s := range second {
+			if s.unclear || s.text != w.text || boxOverlap(w, s) < 0.5 {
+				continue
+			}
+			out[i].unclear = false
+			st.Unclear--
+			break
+		}
+	}
+	return out, st
+}
+
+// boxOverlap is the intersection of two word boxes over their union.
+func boxOverlap(a, b word) float64 {
+	x0, y0 := max(a.left, b.left), max(a.top, b.top)
+	x1, y1 := min(a.left+a.w, b.left+b.w), min(a.top+a.h, b.top+b.h)
+	if x1 <= x0 || y1 <= y0 {
+		return 0
+	}
+	in := float64((x1 - x0) * (y1 - y0))
+	return in / (float64(a.w*a.h+b.w*b.h) - in)
 }
