@@ -1,0 +1,6 @@
+Name,Country,Plant,Group,Type,Plant capabilities,Qty,Unit cost (USD),Annual units,Unit price (USD),HTS code
+sewn and embroidered plush body shell and dorsal fin,China,China sewing plant,plush_shell_cut_sew,component,plush_shell_cut_sew,1,2.40,80000,12.50,9503.00.00
+polyester fibre fill and pellet bag,Vietnam,Vietnam finishing plant,final_assembly,component,plush_shell_cut_sew; core_electronics_motors; final_assembly,1,0.60,,,
+"cut the knit and faux fur fabrics to shape, sew and embroider the body shell",China,China sewing plant,plush_shell_cut_sew,operation,,,,,,
+"stuff the shell, sew it closed and finish with seam binding and labels",Vietnam,Vietnam finishing plant,final_assembly,operation,,,0.70,,,
+Dhaka sewing plant,Bangladesh,Dhaka sewing plant,,plant,plush_shell_cut_sew; final_assembly,,,,,

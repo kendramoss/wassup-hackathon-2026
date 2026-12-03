@@ -1,0 +1,5 @@
+Name,Country,Plant,Group,Type,Plant capabilities,Qty,Unit cost (USD),Annual units,Unit price (USD),HTS code
+parent rolls of tissue paper,Indonesia,Indonesia tissue mill,parent_roll_production,component,parent_roll_production,1,0.42,2000000,1.20,4818.30.00
+make the tissue paper and wind it into parent rolls,Indonesia,Indonesia tissue mill,parent_roll_production,operation,,,,,,
+"emboss, cut to size, fold and package the napkins",China,China converting plant,final_assembly,operation,parent_roll_production; surface_printing_decor; hardware_and_accessories; die_cut_mold_shape; final_assembly,,0.18,,,
+Ho Chi Minh City converting plant,Vietnam,Ho Chi Minh City converting plant,,plant,surface_printing_decor; final_assembly,,,,,
