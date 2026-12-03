@@ -89,6 +89,30 @@ test("generic import filename asks for a name and never substitutes Your product
   } finally { h.app.unmount(); }
 });
 
+test("a parts list file stays on step 1 with what it read; Check the parts and Use another file work (#1306)", async () => {
+  const h = setup();
+  try {
+    h.upload()(imported, "fan.csv");
+    await h.app.flush();
+    assert.equal(h.url(), "/business/check");
+    assert.ok(h.field("-name"));
+    const text = h.app.all().map(textOf).join(" ");
+    assert.match(text, /fan\.csv/);
+    assert.match(text, /Imported fan/);
+    assert.match(text, /from China/);
+    assert.ok(h.app.btn("Check my product"));
+    h.app.btn("Use another file").props.onClick();
+    await h.app.flush();
+    assert.equal(typeof h.upload(), "function");
+    h.upload()(imported, "fan.csv");
+    await h.app.flush();
+    h.app.btn("Check the parts").props.onClick();
+    await h.app.flush();
+    assert.equal(h.url(), "/business/check?step=2");
+    assert.equal(h.field("-p0-name").props.value, "Fan housing");
+  } finally { h.app.unmount(); }
+});
+
 test("typed name wins over imported name and filename", async () => {
   const h = setup({ retained: { ...draft(), parts: [] } });
   try {
@@ -140,9 +164,10 @@ test("uploaded family keeps priority over a retained typed type and hides its pi
   };
   try {
     assert.equal(h.app.find((e) => e.type === "select" && e.props.id?.endsWith("-family")).length, 0);
-    h.form().props.onSubmit(event);
-    await h.app.flush();
+    // A loaded file checks straight from step 1 (#1306).
     await h.form().props.onSubmit(event);
+    await h.app.flush();
+    assert.ok(sent.length > 0);
     assert.ok(sent.every((body) => body.family === d.bom.family));
     assert.ok(sent.every((body) => body.family !== d.family));
   } finally { h.app.unmount(); globalThis.fetch = original; }
