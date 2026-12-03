@@ -138,14 +138,25 @@ func (s *Store) tombstoned(ctx context.Context, tenant, caseID string) (bool, er
 
 // GetContext implements confidential.Store.
 func (s *Store) GetContext(ctx context.Context, sc confidential.Scope) (confidential.Record, error) {
+	type got struct {
+		d   Doc
+		ok  bool
+		err error
+	}
+	ch := make(chan got, 1)
+	go func() {
+		d, ok, err := s.kv.Get(ctx, ColContexts, ctxID(sc))
+		ch <- got{d, ok, err}
+	}()
 	dead, err := s.tombstoned(ctx, sc.Tenant, sc.Case)
+	c := <-ch
 	if err != nil {
 		return confidential.Record{}, err
 	}
 	if dead {
 		return confidential.Record{}, confidential.ErrDeleted
 	}
-	d, ok, err := s.kv.Get(ctx, ColContexts, ctxID(sc))
+	d, ok, err := c.d, c.ok, c.err
 	if err != nil {
 		return confidential.Record{}, err
 	}
