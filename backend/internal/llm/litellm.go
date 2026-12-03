@@ -132,8 +132,17 @@ type oaRequest struct {
 	MaxTokens      int            `json:"max_tokens,omitempty"`
 	Tools          []oaTool       `json:"tools,omitempty"`
 	ResponseFormat any            `json:"response_format,omitempty"`
+	// ReasoningEffort and Thinking carry Request.Thinking; LiteLLM maps them
+	// to the Gemini thinking config.
+	ReasoningEffort string         `json:"reasoning_effort,omitempty"`
+	Thinking        *oaThinkBudget `json:"thinking,omitempty"`
 	// Cache asks LiteLLM not to answer from its cache ({"no-cache": true}).
 	Cache map[string]bool `json:"cache,omitempty"`
+}
+
+type oaThinkBudget struct {
+	Type         string `json:"type"`
+	BudgetTokens int    `json:"budget_tokens"`
 }
 
 type oaTool struct {
@@ -276,6 +285,11 @@ func mediaContent(i int, m Message) ([]map[string]any, error) {
 
 func (l *LiteLLM) buildRequest(req Request) (oaRequest, error) {
 	out := oaRequest{Model: req.Model, Temperature: 0, Seed: Seed, MaxTokens: req.MaxOutputTokens}
+	if t, _ := ParseThinking(req.Thinking); t.Level != "" {
+		out.ReasoningEffort = t.Level
+	} else if t.Budget != nil {
+		out.Thinking = &oaThinkBudget{Type: "enabled", BudgetTokens: int(*t.Budget)}
+	}
 	if l.noCache {
 		out.Cache = map[string]bool{"no-cache": true}
 	}

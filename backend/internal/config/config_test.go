@@ -1026,3 +1026,17 @@ func TestVerifierModelConfig(t *testing.T) {
 		}
 	}
 }
+
+func TestRouterThinking(t *testing.T) {
+	if c, err := FromEnv(getenv(vertexEnv())); err != nil || c.RouterThinking != "" {
+		t.Errorf("default ROUTER_THINKING = %q %v, want empty", c.RouterThinking, err)
+	}
+	for _, v := range []string{"low", "minimal", "512"} {
+		if c, err := FromEnv(getenv(merge(vertexEnv(), map[string]string{"ROUTER_THINKING": v}))); err != nil || c.RouterThinking != v {
+			t.Errorf("ROUTER_THINKING=%s: %q %v", v, c.RouterThinking, err)
+		}
+	}
+	if _, err := FromEnv(getenv(merge(vertexEnv(), map[string]string{"ROUTER_THINKING": "fast"}))); err == nil {
+		t.Error("bad ROUTER_THINKING accepted")
+	}
+}

@@ -86,6 +86,10 @@ type Config struct {
 	// Models (IDs depend on the provider; the defaults are served by both).
 	EngineModel string
 	RouterModel string
+	// RouterThinking sets the thinking level ("minimal", "low", ...) or
+	// token budget on calls to RouterModel. Empty keeps the provider
+	// default (#1347).
+	RouterThinking string
 	// CaseAgentModel runs the ask-the-case agent; empty uses EngineModel.
 	// Flash answers in seconds where Argon's tool turns take 20-30 s each
 	// (18 Oct).
@@ -482,6 +486,7 @@ func FromEnv(getenv func(string) string) (Config, error) {
 		OnCloudRun:             e.str("K_SERVICE", "") != "",
 		EngineModel:            e.str("ENGINE_MODEL", "gemini-4-argon"),
 		RouterModel:            e.str("ROUTER_MODEL", "gemini-3.8-flash"),
+		RouterThinking:         e.str("ROUTER_THINKING", ""),
 		CaseAgentModel:         e.str("CASE_AGENT_MODEL", ""),
 		VerifierModel:          e.str("VERIFIER_MODEL", "gemini-4-argon"),
 		FallbackEngineModel:    fallbackModel(e.str("FALLBACK_ENGINE_MODEL", "gemini-3.8-flash")),
@@ -1132,6 +1137,9 @@ func (c Config) validate() error {
 	if c.LLMCallGap < 0 {
 		bad("LLM_CALL_GAP must be zero or positive, got %s", c.LLMCallGap)
 	}
+	if !validThinking(c.RouterThinking) {
+		bad("ROUTER_THINKING must be empty, minimal, low, medium, high or a token budget >= 0, got %q", c.RouterThinking)
+	}
 	if c.LLMCoolDown < 0 || c.LLMMaxInFlight < 0 {
 		bad("LLM_COOL_DOWN and LLM_MAX_IN_FLIGHT must be zero or positive, got %s and %d", c.LLMCoolDown, c.LLMMaxInFlight)
 	}
@@ -1268,4 +1276,15 @@ func (e *env) duration(key string, def time.Duration) time.Duration {
 		e.errs = append(e.errs, fmt.Errorf("%s=%q is not a duration (e.g. 90s)", key, v))
 	}
 	return d
+}
+
+// validThinking matches llm.ParseThinking.
+func validThinking(s string) bool {
+	s = strings.ToLower(strings.TrimSpace(s))
+	switch s {
+	case "", "minimal", "low", "medium", "high":
+		return true
+	}
+	n, err := strconv.ParseInt(s, 10, 32)
+	return err == nil && n >= 0
 }
