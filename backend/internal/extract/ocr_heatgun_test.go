@@ -21,12 +21,17 @@ import (
 
 func heatgunOCR(t *testing.T) ([]extract.TableFact, string) {
 	t.Helper()
+	return heatgunOCRFile(t, "testdata/heatgun-bom-1199.pdf")
+}
+
+func heatgunOCRFile(t *testing.T, path string) ([]extract.TableFact, string) {
+	t.Helper()
 	for _, bin := range []string{"tesseract", "pdftoppm"} {
 		if _, err := exec.LookPath(bin); err != nil {
 			t.Skipf("%s is not installed here", bin)
 		}
 	}
-	pdf, err := os.ReadFile("testdata/heatgun-bom-1199.pdf")
+	pdf, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -254,5 +259,38 @@ func TestOCRRecordsRepeatedHeaderWithUnclearWordIsNotARecord(t *testing.T) {
 	})
 	if got := joined(set.Records); len(got) != 3 || got[2] != "2|B-2|second" {
 		t.Fatalf("records = %q", got)
+	}
+}
+
+// #1318: the PDF users click on the site (frontend/public/samples) prints the
+// HTS code above the table, so its table has the sample's first nine columns.
+// Every cell of every record must read exactly: no "[unclear]" on the plant
+// (a vertical cell border read as "—") or on group codes with underscores.
+func TestPublicHeatGunSampleReadsEveryCellExactly(t *testing.T) {
+	ts, status := heatgunOCRFile(t, "../../../frontend/public/samples/heatgun-bom.pdf")
+	if status != "" {
+		t.Fatalf("status %q", status)
+	}
+	got, want := extract.ReadOCRRecords(ts).Records, sampleRows(t)
+	if len(got) != len(want) {
+		t.Fatalf("PDF has %d records (header included), sample has %d", len(got), len(want))
+	}
+	if want[0][9] != "HTS code" || len(got[0]) != 9 {
+		t.Fatalf("expected 9 table columns before the sample's HTS code, got %d: %q", len(got[0]), got[0])
+	}
+	norm := func(s string) string { return strings.Join(strings.Fields(s), " ") }
+	for i := 1; i < len(want); i++ {
+		if len(got[i]) != 9 {
+			t.Fatalf("record %d has %d columns, want 9", i, len(got[i]))
+		}
+		for c := 0; c < 9; c++ {
+			g, w := norm(got[i][c]), norm(want[i][c])
+			if c == 1 {
+				g, w = strings.ReplaceAll(g, " ", ""), strings.ReplaceAll(w, " ", "")
+			}
+			if g != w {
+				t.Errorf("record %d column %q: read %q, want %q", i, want[0][c], g, w)
+			}
+		}
 	}
 }
