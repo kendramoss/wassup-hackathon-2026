@@ -3,7 +3,7 @@ import json, statistics, sys
 from pathlib import Path
 
 HERE = Path(__file__).parent
-MODELS = ["gemini-4-argon", "gemini-4-neon", "gemini-3.8-flash", "gemini-4-neon-capped", "gemini-4-hydrogen"]
+MODELS = ["gemini-4-argon", "gemini-4-neon", "gemini-3.8-flash", "gemini-4-neon-capped", "gemini-4-hydrogen", "gemini-4-argon-low"]
 
 
 def load(m):
@@ -37,6 +37,9 @@ def main():
             "cost_usd": round(sum(r.get("cost_usd", 0) for r in rows.values()), 4),
             "cost_per_answered_case": round(sum(r.get("cost_usd", 0) for r in rows.values()) / max(1, sum(1 for r in rows.values() if not r.get("error"))), 4),
             "zero_cost_rows": sum(1 for r in rows.values() if not r.get("cost_usd")),
+            "model_calls_per_case": round(sum(r.get("model_calls", 0) for r in rows.values()) / max(1, len(rows)), 2),
+            "output_tokens_per_case": round(sum(r.get("output_tokens", 0) for r in rows.values()) / len(rows)) if any("output_tokens" in r for r in rows.values()) else None,
+            "input_tokens_per_case": round(sum(r.get("input_tokens", 0) for r in rows.values()) / len(rows)) if any("input_tokens" in r for r in rows.values()) else None,
             "p50_s": round(pct(lat, 0.5), 1),
             "p95_s": round(pct(lat, 0.95), 1),
             "shown": sum(1 for r in rows.values() if r.get("shown")),
