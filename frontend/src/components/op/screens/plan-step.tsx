@@ -11,6 +11,7 @@ import { BAR, conf, isProxy, money } from "@/lib/format";
 import { decisionHref } from "@/lib/method";
 import { useStepLabel } from "../demo-tour";
 import { CaseShell, currentOrigin, type CaseCtx } from "../case-shell";
+import { unpricedReason } from "@/lib/unpriced";
 import { Elapsed, ErrorBox, Footer, Main, Next, NextSteps } from "../chrome";
 import { hasAnyMoney, moneySummary } from "../money-drawer";
 import { OPS_UNREADABLE, OperationalFields, opsErrorText, useOpsValidity } from "../operational-fields";
@@ -485,6 +486,8 @@ function PlanSearch({ id, c, setCase }: CaseCtx) {
           shown={result.plans?.length ?? 0}
           stale={stale}
           hasImportValue={(c.economics?.annual_import_value_usd ?? 0) > 0}
+          rates={c.economics?.duty_rates}
+          from={currentOrigin(c)?.country ?? c.prediction?.origin_country}
           onAddImportValue={() => setShowMoney(true)}
           demoted={stale ? 0 : demoted}
           objective={result.objective}
@@ -729,9 +732,13 @@ function PlanBand({
   backtest,
   result,
   hasImportValue,
+  rates,
+  from,
   onAddImportValue,
 }: {
   hasImportValue: boolean;
+  rates?: Record<string, number>;
+  from?: string | null;
   onAddImportValue: () => void;
   result?: PlanResult;
   plan: Plan;
@@ -791,6 +798,7 @@ function PlanBand({
             <>
               <p className="eyebrow">Yearly saving</p>
               <p className="mt-1 text-[22px] leading-tight text-dim">Not calculated</p>
+              <p className="mt-1 text-sm text-dim">{unpricedReason(hasImportValue, rates, from, target)}</p>
               <button type="button" className="mt-2 inline-flex min-h-11 items-center text-sm text-ok underline underline-offset-2" onClick={onAddImportValue} aria-haspopup="dialog">
                 {hasImportValue ? "Edit money inputs" : "Add import value"}
               </button>
