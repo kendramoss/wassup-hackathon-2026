@@ -188,7 +188,7 @@ var knownMessages = []string{
 	"live MFN lookup failed", "live MFN lookup failed; no rate filled", "llm call failed", "llm call",
 	"llm call sizes", "list row without a safe view", "local OCR ready", "local OCR unavailable; image and PDF import will refuse", "media not prepared", "model bad response", "model calls paced", "model unavailable",
 	"money prefill: hts suggestion failed; no duty filled", "near-miss advice on", "pharma engine on",
-	"precedent-check panel on", "privacy blocked", "privacy stream frame refused", "privacy runtime on", "privacy maintenance unavailable", "production config", "rate counters not pruned", "rate limits counted in fixed windows in memory", "rate limits shared in Firestore",
+	"precedent-check panel on", "privacy blocked", "privacy stream frame refused", "privacy stream value refused", "privacy runtime on", "privacy maintenance unavailable", "production config", "rate counters not pruned", "rate limits counted in fixed windows in memory", "rate limits shared in Firestore",
 	"request", "retention on: workspace policies and tombstones", "router failed; scope unknown", "shared rate limiter unavailable; using this instance's limits",
 	"sign-in token refused", "specialist engine failed; provisional general prediction needs review",
 	"scim error", "scim on: provisioning for SSO-verified domains", "sso error", "sso on: OIDC and SAML sign-in", "sso provider returned an error", "sso sign-in refused",
