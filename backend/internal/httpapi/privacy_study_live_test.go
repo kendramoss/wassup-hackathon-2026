@@ -185,7 +185,8 @@ func TestPrivacyLiveExpiryRecheckedAfterReservationBeforeWire(t *testing.T) {
 	}
 }
 
-func TestPrivacyLiveGatewayTimeoutActivatesSharedCooldown(t *testing.T) {
+// #1345: a timeout is slowness, not overload, so it does not pace later calls.
+func TestPrivacyLiveGatewayTimeoutDoesNotActivateCooldown(t *testing.T) {
 	g, _, _ := gatewayFixture(t, func(w http.ResponseWriter, r *http.Request) {
 		time.Sleep(40 * time.Millisecond)
 		answerGateway(w)
@@ -193,8 +194,8 @@ func TestPrivacyLiveGatewayTimeoutActivatesSharedCooldown(t *testing.T) {
 	g.client.Timeout = 10 * time.Millisecond
 	gate := llm.NewGate(1, time.Second)
 	_, err := llm.WithPace(g, 0, gate).Generate(studyCellContext(context.Background(), "U-D-cooling/original/0"), studyRequest())
-	if err == nil || !gate.Cooling() {
-		t.Fatal("internal HTTP timeout did not activate shared overload cooldown")
+	if err == nil || gate.Cooling() {
+		t.Fatal("internal HTTP timeout activated overload cooldown")
 	}
 }
 
