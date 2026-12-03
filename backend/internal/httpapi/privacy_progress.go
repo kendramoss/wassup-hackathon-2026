@@ -3,6 +3,9 @@ package httpapi
 import (
 	"net/http"
 	"strings"
+
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential"
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/logsafe"
 )
 
 type privacyOnceWriter struct {
@@ -60,8 +63,21 @@ func (w *privacyProgress) Flush() {
 	w.streamed = true
 	if err := w.a.flushPrivacyStream(w.out, w.r, frame); err != nil {
 		w.failed = true
+		// #1372: say why, and tell "try again later" (privacy_unavailable,
+		// retryable) from "this cannot be shown safely" (privacy_blocked).
+		// Before, every failure here was privacy_blocked and nothing was
+		// logged. The outcome is a fixed, value-free name.
+		outcome := confidential.Outcome(err)
+		code, retryable := "privacy_unavailable", "true"
+		switch outcome {
+		case "sanitization_failed", "unsafe_or_unreadable_media", "unknown_or_forged_token":
+			code, retryable = "privacy_blocked", "false"
+		}
+		if w.a.d.Logger != nil {
+			w.a.d.Logger.WarnContext(w.r.Context(), "privacy stream frame refused", "request_id", requestRef(w.r.Context()), "code", code, "privacy_outcome", outcome, "err", logsafe.Err(err))
+		}
 		w.out.Header().Set("Content-Type", "text/event-stream")
-		_, _ = w.out.Write([]byte("event: error\ndata: {\"code\":\"privacy_blocked\",\"message\":\"privacy protection could not safely prepare this result\"}\n\n"))
+		_, _ = w.out.Write([]byte("event: error\ndata: {\"code\":\"" + code + "\",\"message\":\"privacy protection could not safely prepare this result\",\"retryable\":" + retryable + "}\n\n"))
 	}
 	flushOut(w.out.ResponseWriter)
 }
