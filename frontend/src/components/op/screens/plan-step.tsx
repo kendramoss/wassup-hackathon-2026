@@ -15,7 +15,7 @@ import { unpricedReason } from "@/lib/unpriced";
 import { Elapsed, ErrorBox, Footer, Main, Next, NextSteps } from "../chrome";
 import { hasAnyMoney, moneySummary } from "../money-drawer";
 import { OPS_UNREADABLE, OperationalFields, opsErrorText, useOpsValidity } from "../operational-fields";
-import { BandNet, OpsDetail, OpsScope, StaleMoneyBanner } from "../ops-result";
+import { BandNet, NotCheckedBanner, OpsDetail, OpsScope, StaleMoneyBanner } from "../ops-result";
 import { isCostRejection, leadLoses, netText } from "../ops-view";
 import { PrefillBar } from "../money-prefill";
 import { PlanRuleChip, PlanRuleNote, planRuleCaption } from "../plan-rule";
@@ -504,6 +504,9 @@ function PlanSearch({ id, c, setCase }: CaseCtx) {
       <Main className="flex flex-col gap-8">
         {error ? isNoTemplateError(error) ? <NoPlanTemplateNote id={id} /> : <ErrorBox error={error} onRetry={run} demoTitle={c.display_name} /> : null}
         {result && !searching && stale && <StaleMoneyBanner kind="plan" onRun={run} readOnly={readOnly} busy={!req} />}
+        {result && !searching && !stale && (
+          <NotCheckedBanner count={(result.rejected ?? []).filter((p) => p.rejection_kind === "check_failed").length} onRun={run} readOnly={readOnly} busy={!req} />
+        )}
         {!result && !searching && (
           // The action first, then the inputs it uses: money is optional and
           // illustrative, so it folds under a one-line summary (open when

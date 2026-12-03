@@ -199,6 +199,12 @@ export const copy = {
     searching: "Searching moves",
     usually: "usually 1–2 minutes; longer if the model provider is busy",
     usuallySentence: "The search usually takes 1–2 minutes; longer if the model provider is busy.",
+    // #1344: moves whose check could not finish (model provider busy).
+    notChecked: {
+      title: (n: number) => `${n} ${n === 1 ? "move was" : "moves were"} not checked: the model provider was busy`,
+      body: "Re-check runs the search again. Moves already checked are kept, so only these are checked again.",
+      run: (n: number) => `Re-check ${n === 1 ? "this move" : `these ${n} moves`}`,
+    },
     slow: "Taking longer than usual. The model provider may be busy; the search keeps going.",
     cut: "The search stopped before it finished. Try again: moves already checked are kept, so it picks up where it left off.",
     draft: "Draft the ruling request →",

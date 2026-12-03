@@ -168,6 +168,24 @@ export function StaleMoneyBanner({ kind, onRun, readOnly, busy, className }: { k
   );
 }
 
+// Moves whose precedent check could not finish (#1344): say how many, and
+// re-run the search, which keeps the moves already checked.
+export function NotCheckedBanner({ count, onRun, readOnly, busy }: { count: number; onRun: () => void; readOnly?: boolean; busy?: boolean }) {
+  const N = copy.plan.notChecked;
+  if (count <= 0) return null;
+  return (
+    <div role="status" className="flex flex-wrap items-center gap-3 border border-ask-line bg-ask-wash px-4 py-3 text-[13px]">
+      <div className="min-w-0 flex-1">
+        <p className="font-medium text-ink">{N.title(count)}</p>
+        <p className="duo mt-0.5 max-w-[80ch] text-xs text-body">{N.body}</p>
+      </div>
+      <Button onClick={onRun} disabled={readOnly || busy} title={readOnly ? VIEWER_REASON : undefined}>
+        {N.run(count)}
+      </Button>
+    </div>
+  );
+}
+
 // The big "Net per year" block of a result band (plan and country comparison).
 // Legacy plans keep the markup they always had; an operations plan reads its
 // own nullable figures with what is left out beside them; a stale plan shows
