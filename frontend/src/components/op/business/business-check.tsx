@@ -32,6 +32,7 @@ import { pasteIntoParts, type PasteField } from "@/lib/paste-parts";
 import { BusinessBar } from "./business-bar";
 import { useSignedIn } from "../sign-in";
 import { BomDrop } from "./business-bom-drop";
+import { acceptAll, type PartsSuggestions } from "../parts-hts";
 import "./business.css";
 
 // The countries a product can be checked for, by region (#945, canvas
@@ -529,7 +530,7 @@ function CheckForm({ draft, initialStep, focusCodes = false }: { draft: Draft | 
       });
     // Codes typed here go on the file's own parts too, matched by name.
     const typedHs = new Map(needsCodes ? parts.filter((p) => p.hs?.trim()).map((p) => [p.name.trim().toLowerCase(), hsClean(p.hs)]) : []);
-    const product = fromFile
+    let product = fromFile
       ? { ...bom.product, name: name.trim(), ...(!bom.family && family ? { family } : {}), components: bom.product.components.map((c) => {
           const group = c.group || partGroup(c.name, planFamily);
           return { ...c, ...(group ? { group } : {}), ...(typedHs.has(c.name.trim().toLowerCase()) ? { hts: typedHs.get(c.name.trim().toLowerCase()) } : {}) };
@@ -541,7 +542,19 @@ function CheckForm({ draft, initialStep, focusCodes = false }: { draft: Draft | 
           components,
           operations: [{ name: "Final assembly", plant: "p1" }],
         };
-    const base = predictBody({ date: today(), tab: "parts", name, hts: (needsCodes && hsClean(productHs)) || bom?.product.hts || "", family: bom?.family || family, facts: "", product, extra: {} });
+    // Countries other than the U.S. check the written rules, which need a
+    // tariff code for the product and every part. Codes left blank are filled
+    // with the top suggestion before the check, so these countries get an
+    // answer instead of "Needs the tariff codes" (#1335). Typed codes win.
+    let goodHts = (needsCodes && hsClean(productHs)) || bom?.product.hts || "";
+    let suggested = 0;
+    if (needsCodes) {
+      const filled = await fillMissingCodes(product, goodHts);
+      product = filled.product;
+      goodHts = filled.goodHts;
+      suggested = filled.count;
+    }
+    const base = predictBody({ date: today(), tab: "parts", name, hts: goodHts, family: bom?.family || family, facts: "", product, extra: {} });
     // Keep one slot free under the four-request per-user limit.
     // The steps shown are the first country's.
     const order = ordered(markets);
@@ -609,6 +622,7 @@ function CheckForm({ draft, initialStep, focusCodes = false }: { draft: Draft | 
     const droppedCodes = failed.filter((c) => why(c) === "network");
     if (busyCodes.length) q.set("busy", busyCodes.join(","));
     if (droppedCodes.length) q.set("dropped", droppedCodes.join(","));
+    if (suggested) q.set("codes", "suggested");
     // One country, all done: straight to its answer, where the changes
     // that could lower the tax sit under the likely origin (4 Dec). Several
     // countries keep the answers page, one row each.
@@ -1129,6 +1143,42 @@ function CheckProgress({ stages, parts, runs }: { stages: PredictStage[]; parts:
       )}
     </>
   );
+}
+
+// fillMissingCodes asks for tariff codes once, for the parts that have none
+// (and for the product when it has none), and puts the top suggestion on
+// each (#1335). Nothing changes if the suggestions are off or fail: the
+// check then runs as before and says which codes it needs.
+async function fillMissingCodes<P extends { name: string; family?: string; description?: string; components: Component[] }>(
+  product: P,
+  goodHts: string,
+): Promise<{ product: P; goodHts: string; count: number }> {
+  const missing = product.components.map((c, i) => ({ c, i })).filter(({ c }) => c.name.trim() && !c.hts?.trim()).slice(0, 20);
+  if (missing.length === 0 && goodHts) return { product, goodHts, count: 0 };
+  try {
+    const res = await api.partsHtsSuggest({
+      product: {
+        name: product.name,
+        family: product.family || undefined,
+        description: product.description,
+        hts: goodHts || undefined,
+        plants: [],
+        operations: [],
+        components: missing.map(({ c }) => ({ name: c.name.trim(), made_in: c.made_in })),
+      },
+    });
+    const parts: PartsSuggestions["parts"] = new Map();
+    for (const p of res.parts ?? []) {
+      const at = missing[p.index ?? -1];
+      if (at) parts.set(at.i, { name: at.c.name.trim(), candidates: p.candidates ?? [] });
+    }
+    const s: PartsSuggestions = { parts, good: res.good?.candidates ?? null, reasonsDown: !!res.reasons_unavailable, capped: false };
+    const { product: next, filled } = acceptAll(product as unknown as Parameters<typeof acceptAll>[0], s);
+    const good = goodHts || s.good?.find((x) => !x.check)?.hts || "";
+    return { product: { ...product, components: next.components }, goodHts: good, count: filled + (good && !goodHts ? 1 : 0) };
+  } catch {
+    return { product, goodHts, count: 0 };
+  }
 }
 
 function FileSummary({ bom, name, onParts, onAnother }: { bom: Bom; name: string; onParts: () => void; onAnother: () => void }) {
