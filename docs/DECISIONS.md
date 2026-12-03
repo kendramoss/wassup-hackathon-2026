@@ -4647,3 +4647,18 @@ Pre-registered before any low-thinking verifier call is scored.
 - **Same as D983.** The 28 dev cases, prompt v2, panel on, one vote, plan bar 0.92, the frozen local corpus, three workers, through the LiteLLM gateway only. Same metrics, and the same adoption rule: agreement ≥ 95% on supported/not and at the 0.92 bar, failures counted as disagreements, and no not shown → shown flips. Also reported: match to the expected labels, p50/p95 case latency, average model calls per check, output tokens per case, and gateway-reported cost.
 - **Reference.** The D984 Argon default-thinking rows (`eval/results/verifier-1346/gemini-4-argon-dev.jsonl`), not rerun. They have no token counts, so the thinking comparison uses cost per model call (same model and price) and a one-request default-vs-low probe. The first low row is checked for a drop in cost per call before the run is read.
 - **Budget.** Cap $4, no top-up. If the cap stops the run, stopped cases are reported as stopped.
+
+## D992 — Argon verifier at low thinking: results of D991 (4 Dec, #1346)
+
+- **Execution.** One run at `c1bcc226` with `-verifier-thinking low`, as pre-registered, through the LiteLLM gateway: 28/28 answered, no cap stop, no deviation. Rows and the updated `compare.json` are under `eval/results/verifier-1346/` (`gemini-4-argon-low-dev*`).
+- **The setting reached the model.** The same one-question request on Argon used 288 reasoning tokens out of 320 output tokens at default thinking, and no reasoning tokens (70 output) with `reasoning_effort=low`. In the run, a whole check averaged 508 output tokens across 4.9 model calls. Cost per call fell on the first case ($0.0067 against $0.0091), but input (about 18,400 tokens a case) dominates cost, so the run's total cost barely moved.
+
+| Verifier | Answered | Failed | Agree with Argon default, supported / not | Agree at the 0.92 bar | Not shown → shown flips | Matched expected labels | p50 / p95 case latency | Model calls per check | Output tokens per case | Cost |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `gemini-4-argon`, default thinking (D984 reference) | 28/28 | 0 | — | — | — | 25/28 | 53.8 s / 159.4 s | 4.71 | not recorded | $1.03 |
+| `gemini-4-argon`, low thinking | 28/28 | 0 | 25/28 (89.3%) | 28/28 (100%) | 0 | 26/28 | 64.1 s / 336.4 s | 4.93 | 508 | $1.03 |
+
+- **Disagreements.** Three cases, none shown by either setting (all below 0.92): `dev-MS-H305371-reverse-move` (low says no change at 0.65, default says change at 0.75), and `dev-BA-N355989-N356522-forward-volume` and `dev-MS-N351810-forward-volume` (low says change at 0.85 and 0.72, default says no change). The shown plans are identical.
+- **Latency.** Low thinking was not faster. Its tail comes from a few cases of 3–4 calls taking 384 s and 480 s, which points to gateway queueing rather than model thinking; this run does not separate the two. Six calls had no cost header and are costed from tokens at promo prices.
+- **Decision.** Low thinking fails D983's ≥ 95% rule on supported / not (89.3%), though it matches at the 0.92 bar, and it shows no speed or cost gain here. The verifier stays at Argon's default thinking. The `-verifier-thinking` flag stays in the runner for later checks.
+- **Spend.** $1.03 gateway-reported, within the $4 cap. #1346 eval total is now $8.64.
