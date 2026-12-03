@@ -35,6 +35,8 @@ func NewPanel(first Checker, views []Checker, low, high float64) *Panel {
 // the views join it and the majority is kept. Waiting, even when the views
 // are discarded, keeps their model calls inside this check.
 func (p *Panel) Verify(ctx context.Context, t Task) (Result, error) {
+	// Views share one pre-fetch. A check with no views still fetches inside Verify.
+	ctx = WithSharedPrefetch(ctx)
 	if len(p.views) == 0 {
 		return p.first.Verify(ctx, t)
 	}

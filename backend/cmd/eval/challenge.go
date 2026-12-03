@@ -202,7 +202,7 @@ func moveChallengeCmd(args []string) error {
 	provider := llm.NewLiteLLM(os.Getenv("LITELLM_BASE_URL"), os.Getenv("LITELLM_API_KEY"), 2*time.Minute)
 	budget := &moveChallengeBudget{inner: provider, spent: spent, limit: *maxUSD}
 	model := llm.WithThinking(llm.WithRetry(llm.WithPace(budget, cfg.LLMCallGap, llm.NewGate(4, cfg.LLMCoolDown)), cfg.LLMMaxRetries, 2*time.Second), cfg.VerifierModel, *thinking)
-	checker := verifier.NewMajority(verifier.NewWithPanel(model, search, verifier.Options{Model: cfg.VerifierModel, MaxToolCalls: cfg.VerifierMaxToolCalls, MaxOutputTokens: 6000, Prompt: cfg.VerifierPrompt}, cfg.VerifierPanel == "on", cfg.VerifierPanelLow, cfg.VerifierPanelHigh), cfg.VerifierVotes)
+	checker := verifier.NewMajority(verifier.NewWithPanel(model, search, verifier.Options{Model: cfg.VerifierModel, MaxToolCalls: cfg.VerifierMaxToolCalls, MaxOutputTokens: 6000, Prompt: cfg.VerifierPrompt, Prefetch: cfg.VerifierPrefetch == "on"}, cfg.VerifierPanel == "on", cfg.VerifierPanelLow, cfg.VerifierPanelHigh), cfg.VerifierVotes)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	sem := make(chan struct{}, *workers)

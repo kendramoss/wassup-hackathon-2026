@@ -155,7 +155,11 @@ type Config struct {
 	VerifierPanelLow, VerifierPanelHigh float64
 	// VerifierPrompt is v1 or v2 (D74): v2 adds a counter-ruling search and a
 	// confidence scale tied to the rulings read.
-	VerifierPrompt     string
+	VerifierPrompt string
+	// VerifierPrefetch "on" fetches the closest rulings before the model
+	// speaks and leaves it at most two follow-up tool calls (D994). Off
+	// until that check passes the agreement bar.
+	VerifierPrefetch   string
 	PlannerConcurrency int
 
 	// Corpus. The engine's precedent pool is labels + facts files; the
@@ -514,6 +518,7 @@ func FromEnv(getenv func(string) string) (Config, error) {
 		VerifierPanelLow:       e.float("VERIFIER_PANEL_LOW", 0.89),
 		VerifierPanelHigh:      e.float("VERIFIER_PANEL_HIGH", 0.95),
 		VerifierPrompt:         strings.ToLower(e.str("VERIFIER_PROMPT", "v2")),
+		VerifierPrefetch:       strings.ToLower(e.str("VERIFIER_PREFETCH", "off")),
 		PlannerConcurrency:     e.integer("PLANNER_CONCURRENCY", 8),
 		// Defaults resolve both from backend/ (local) and from / in the image.
 		LabelsPath:             e.str("LABELS_PATH", "data/labels.jsonl"),
@@ -853,6 +858,9 @@ func (c Config) validate() error {
 	}
 	if c.VerifierPrompt != "v1" && c.VerifierPrompt != "v2" && c.VerifierPrompt != "v3" {
 		bad("VERIFIER_PROMPT must be v1, v2 or v3, got %q", c.VerifierPrompt)
+	}
+	if c.VerifierPrefetch != "on" && c.VerifierPrefetch != "off" {
+		bad("VERIFIER_PREFETCH must be on or off, got %q", c.VerifierPrefetch)
 	}
 	switch {
 	case c.VerifierPanel != "on" && c.VerifierPanel != "off":

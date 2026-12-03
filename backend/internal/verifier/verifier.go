@@ -328,16 +328,23 @@ type Options struct {
 	Prompt string
 	// View, with Prompt v2, is a panel view (ViewSkeptic, ViewProduct; D83).
 	View string
+	// Prefetch, with Prompt v2, runs the searches and reads before the model
+	// speaks and leaves it two follow-up tool calls (D994).
+	Prefetch bool
 }
 
 // Version is the verifier's prompt version (cache keys and traces use it).
 func (v *Verifier) Version() string {
 	switch v.opts.Prompt {
 	case "v2":
-		if v.opts.View != "" {
-			return PromptVersion2 + "-" + v.opts.View
+		base := PromptVersion2
+		if v.opts.Prefetch {
+			base += "+prefetch"
 		}
-		return PromptVersion2
+		if v.opts.View != "" {
+			return base + "-" + v.opts.View
+		}
+		return base
 	case "v3":
 		return PromptVersion3
 	}
@@ -476,6 +483,7 @@ func (v *Verifier) Verify(ctx context.Context, t Task) (Result, error) {
 
 	m := &adkModel{m: v.model, id: v.opts.Model, maxTokens: v.opts.MaxOutputTokens}
 	var toolCalls, modelCalls int
+	budget := v.opts.MaxToolCalls
 	system := System(v.opts.MaxToolCalls)
 	switch v.opts.Prompt {
 	case "v2":
@@ -487,6 +495,16 @@ func (v *Verifier) Verify(ctx context.Context, t Task) (Result, error) {
 		system = System3(v.opts.MaxToolCalls)
 	}
 	message := t.UserMessage()
+	if v.opts.Prefetch && v.opts.Prompt == "v2" {
+		if block, ok := v.attachPrefetch(ctx, t, exclude, allow, note); ok {
+			message += block
+			budget = prefetchFollowUps
+			system = System2(prefetchFollowUps) + prefetchNote
+			if _, ok := viewText[v.opts.View]; ok {
+				system = SystemView(prefetchFollowUps, v.opts.View) + prefetchNote
+			}
+		}
+	}
 	if v.opts.Prompt == "v3" {
 		q := changeQuery(t.FactsA, t.FactsB)
 		hits, err := v.search.Search(ctx, q, t.Before, exclude)
@@ -513,7 +531,7 @@ func (v *Verifier) Verify(ctx context.Context, t Task) (Result, error) {
 				mu.Lock()
 				defer mu.Unlock()
 				toolCalls++
-				if toolCalls > v.opts.MaxToolCalls {
+				if toolCalls > budget {
 					return map[string]any{"result": "Tool budget exhausted. Reply now with ONLY the final JSON."}, nil
 				}
 				return nil, nil
@@ -526,10 +544,14 @@ func (v *Verifier) Verify(ctx context.Context, t Task) (Result, error) {
 				modelCalls++
 				// After the budget, withhold the tools so the model must answer
 				// (agent_search.py does the same on its last turn).
-				if toolCalls >= v.opts.MaxToolCalls && req.Config != nil {
+				if toolCalls >= budget && req.Config != nil {
 					req.Config.Tools = nil
 				}
-				if modelCalls > v.opts.MaxToolCalls+3 {
+				capCalls := v.opts.MaxToolCalls + 3
+				if budget == prefetchFollowUps {
+					capCalls = prefetchFollowUps + 2
+				}
+				if modelCalls > capCalls {
 					return nil, fmt.Errorf("verifier: no final answer after %d model calls", modelCalls-1)
 				}
 				return nil, nil
