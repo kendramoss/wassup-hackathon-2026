@@ -4,6 +4,7 @@
     "failed": 0,
     "failed_by_kind": {},
     "cost_usd": 1.0263,
+    "cost_per_answered_case": 0.0367,
     "zero_cost_rows": 0,
     "p50_s": 53.8,
     "p95_s": 159.4,
@@ -17,6 +18,7 @@
       "model_error": 8
     },
     "cost_usd": 3.7466,
+    "cost_per_answered_case": 0.1873,
     "zero_cost_rows": 0,
     "p50_s": 54.7,
     "p95_s": 156.3,
@@ -47,6 +49,7 @@
     "failed": 0,
     "failed_by_kind": {},
     "cost_usd": 1.1497,
+    "cost_per_answered_case": 0.0411,
     "zero_cost_rows": 0,
     "p50_s": 33.7,
     "p95_s": 105.7,
@@ -71,6 +74,7 @@
       "model_error": 4
     },
     "cost_usd": 2.7276,
+    "cost_per_answered_case": 0.1818,
     "zero_cost_rows": 8,
     "p50_s": 59.1,
     "p95_s": 157.3,
@@ -99,6 +103,38 @@
       "dev-MS-N351810-retail-packaging",
       "dev-MS-N351810-reverse-move",
       "dev-MS-N351810-transit-storage"
+    ]
+  },
+  "gemini-4-hydrogen": {
+    "cases": 28,
+    "failed": 2,
+    "failed_by_kind": {
+      "model_error": 2
+    },
+    "cost_usd": 1.6883,
+    "cost_per_answered_case": 0.0649,
+    "zero_cost_rows": 0,
+    "p50_s": 34.0,
+    "p95_s": 61.5,
+    "shown": 2,
+    "matched_expected": 21,
+    "agree_supported": "23/28",
+    "agree_supported_pct": 82.1,
+    "agree_plan_bar": "25/28",
+    "agree_plan_bar_pct": 89.3,
+    "flips_not_shown_to_shown": [],
+    "answered_both": 26,
+    "agree_supported_answered": "23/26",
+    "agree_plan_bar_answered": "25/26",
+    "shown_by_argon_not_candidate": [
+      "dev-BA-N366512-N366513-reverse-move"
+    ],
+    "disagree_supported": [
+      "dev-BA-N355989-N356522-forward-volume",
+      "dev-BA-N355989-N356522-reverse-move",
+      "dev-MS-H305371-forward-volume",
+      "dev-MS-H305371-reverse-move",
+      "dev-MS-N347948-forward-volume"
     ]
   }
 }

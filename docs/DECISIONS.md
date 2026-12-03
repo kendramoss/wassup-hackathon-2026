@@ -4596,3 +4596,17 @@ Pre-registered before any Hydrogen verifier call is scored.
 - **Thinking.** Gateway default, as in D983.
 - **Budget.** Cap $4 (`-max-usd 4`). If the cap stops the run, the stopped cases are reported as stopped, not topped up, and Hydrogen is reported on what it answered, plus as counted with stops as disagreements.
 - **Beats Flash.** Hydrogen beats Flash for the demo only if it passes the adoption rule, and is faster at p50 or catches a disagreement Flash missed, at no more than twice Flash's cost per case.
+
+## D986 — Hydrogen verifier check: results of D985 (3 Dec, #1346)
+
+- **Execution.** One run at `9daabad3`, as pre-registered: 28 dev cases, three workers, through the LiteLLM gateway, with no cap stop and no deviation. Every row has a gateway-reported cost. Rows and the updated `compare.json` are under `eval/results/verifier-1346/`. Argon and Flash are the D984 rows.
+
+| Model | Answered | Failed calls | Agree with Argon, supported / not | Agree at the 0.92 plan bar | Not shown → shown flips | p50 / p95 case latency | Cost (per case) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `gemini-4-argon` (reference, D984) | 28/28 | 0 | — | — | — | 53.8 s / 159.4 s | $1.03 ($0.037) |
+| `gemini-4-hydrogen` | 26/28 | 2 (`model_error`) | 23/28 (82.1%); 23/26 where both answered | 25/28 (89.3%); 25/26 | 0 | 34.0 s / 61.5 s | $1.69 ($0.060) |
+| `gemini-3.8-flash` (D984) | 28/28 | 0 | 28/28 (100%) | 28/28 (100%) | 0 | 33.7 s / 105.7 s | $1.15 ($0.041) |
+
+- **Reading.** Hydrogen has the tightest tail (p95 61.5 s) and makes no not shown → shown flips. But it disagrees with Argon on supported / not for three answered move cases (both variants of H305371 and the N355989/N356522 reverse move), and it withholds one move Argon shows (`dev-BA-N366512-N366513-reverse-move`). It also failed two forward-volume cases outright. It matched the expected labels on 21 of 28, against 25 for both Argon and Flash.
+- **Decision.** Hydrogen fails D983's ≥ 95% rule on both measures and is not adopted as verifier or fallback. It does not beat Flash as the demo verifier under D985: Flash agrees with Argon on every case at the same p50 and about two-thirds of the cost. Flash remains the fallback verifier (D984) and the Argon primary is unchanged.
+- **Spend.** $1.69 gateway-reported, within the $4 cap. #1346 eval total is now $7.61.
