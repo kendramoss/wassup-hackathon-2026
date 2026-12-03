@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"unicode/utf8"
+
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/domain"
 )
 
 // ErrTabularParty refuses text that looks like a table and names a supplier,
@@ -57,17 +59,87 @@ func tabularLine(body string) bool {
 	return n >= 2
 }
 
+// countryPartyWords are the generic party words a place label may carry:
+// "China suppliers" names where bought-in parts come from, not who sells them.
+var countryPartyWords = map[string]bool{
+	"supplier": true, "suppliers": true, "subsupplier": true, "subsuppliers": true,
+	"vendor": true, "vendors": true, "manufacturer": true, "manufacturers": true,
+	"maker": true, "makers": true, "seller": true, "sellers": true,
+	"exporter": true, "exporters": true,
+}
+
+func cellWords(cell string) []string {
+	return strings.Fields(squash(TokenPattern.ReplaceAllString(cell, " ")))
+}
+
+// countryPartyWordsLabel reports whether words are only a country name and
+// generic party words: "China suppliers", or with eitherOrder also "Vendors
+// Vietnam" and "Suppliers (China)". Every word must be one or the other:
+// "Shenzhen Brightway suppliers", "China suppliers Ltd" and "China contact" are
+// not labels. Country codes do not count, only names (and the picker's UK, US,
+// USA).
+func countryPartyWordsLabel(words []string, eitherOrder bool) bool {
+	n := len(words)
+	if n < 2 || n > 8 {
+		return false
+	}
+	party := func(ws []string) bool {
+		for _, w := range ws {
+			if !countryPartyWords[w] {
+				return false
+			}
+		}
+		return len(ws) > 0
+	}
+	country := func(ws []string) bool {
+		name := strings.Join(ws, " ")
+		if _, ok := domain.KnownCountry(name); ok {
+			return true
+		}
+		return len(name) > 3 && domain.ISOCountry(name)
+	}
+	for k := 1; k < n; k++ {
+		if country(words[:k]) && party(words[k:]) || eitherOrder && party(words[:k]) && country(words[k:]) {
+			return true
+		}
+	}
+	return false
+}
+
+// placeWords may stand before a country label that ends a cell: the facts the
+// page writes say "lens: made in China at China suppliers, China".
+var placeWords = map[string]bool{"at": true, "in": true, "from": true, "by": true}
+
+// partyCell is stemCell for the untyped-tabular rule. A country label is a
+// place, not a party: a cell that is one, or that ends in one after "at",
+// "in", "from" or "by", holds a party word only if the rest of it does.
+func partyCell(cell string) bool {
+	if !stemCell(cell) {
+		return false
+	}
+	words := cellWords(cell)
+	if countryPartyWordsLabel(words, true) {
+		return false
+	}
+	for k := 1; k < len(words)-1; k++ {
+		if placeWords[words[k-1]] && countryPartyWordsLabel(words[k:], false) {
+			return stemCell(strings.Join(words[:k], " "))
+		}
+	}
+	return true
+}
+
 // lineHasStem reports whether any cell of a tabular line, or a whole prose
 // line, holds a party word.
 func lineHasStem(body string, tabular bool) bool {
 	if !tabular {
-		return stemCell(body)
+		return partyCell(body)
 	}
 	if loc := reOCRLine.FindStringIndex(body); loc != nil {
 		body = body[loc[1]:]
 	}
 	for _, c := range strings.FieldsFunc(body, func(r rune) bool { return r == '|' || r == '\t' || r == ',' || r == ';' }) {
-		if stemCell(c) {
+		if partyCell(c) {
 			return true
 		}
 	}
