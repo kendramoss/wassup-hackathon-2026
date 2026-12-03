@@ -1,0 +1,35 @@
+{
+  "candidate_revision": "9daabad339685edacf0682027d06c9f776ef0bc8",
+  "cost_usd": 1.6882580249999999,
+  "dataset_sha256": "a08297baa59ada7f7ef57b4173e213f535671b135fccfcc17585a72583f0b42e",
+  "evidence_kind": "source_grounded_synthetic",
+  "feature": "move_verifier",
+  "latency_p50_ms": 35346,
+  "latency_p95_ms": 62786,
+  "limitations": [
+    "Labels are assistant-authored variations of already-known source pairs, not independent real rulings.",
+    "Multiple variants share each source parent; case counts do not mean independent legal sources.",
+    "Known starting origin is supplied. This measures given-move verification, not full plan search or ranking.",
+    "Authority/rule label quality and date-limited retrieval affect the result. No i.i.d. population interval."
+  ],
+  "metrics": {
+    "cases": 28,
+    "matched": 21,
+    "mismatched": 5,
+    "errors": 2,
+    "source_families": 6,
+    "positive_cases": 12,
+    "negative_cases": 12,
+    "uncertain_cases": 4,
+    "true_positive": 2,
+    "false_positive": 0,
+    "false_negative": 10,
+    "true_negative": 12,
+    "uncertain_shown": 0
+  },
+  "model_id": "gemini-4-hydrogen",
+  "panel": true,
+  "plan_bar": 0.92,
+  "prompt_version": "v2",
+  "schema_version": 1
+}
