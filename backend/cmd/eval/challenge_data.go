@@ -64,6 +64,11 @@ type moveChallengeRow struct {
 	CostUSD       float64 `json:"cost_usd"`
 	LatencyMS     int64   `json:"latency_ms"`
 	Error         string  `json:"error,omitempty"`
+	// VerifierThinking is the -verifier-thinking setting; empty is the
+	// provider default. Tokens are gateway-reported totals for the case.
+	VerifierThinking string `json:"verifier_thinking,omitempty"`
+	InputTokens      int64  `json:"input_tokens,omitempty"`
+	OutputTokens     int64  `json:"output_tokens,omitempty"`
 }
 type moveChallengeStats struct {
 	Cases          int `json:"cases"`

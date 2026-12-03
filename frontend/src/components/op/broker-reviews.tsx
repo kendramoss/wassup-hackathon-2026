@@ -44,7 +44,7 @@ function writeBlock(c: CaseResponse): string | null {
 
 type Props = Pick<CaseCtx, "id" | "c" | "setCase"> & {
   // The draft the Draft step shows and exports: the link freezes this one.
-  selection: { move: string | null; target: string | null; format: "markdown" | "cfr177" };
+  selection: { move: string | null; target: string | null; plan_index?: number | null; format: "markdown" | "cfr177" };
   draftLabel: string;
   ready: boolean;
 };
@@ -203,6 +203,9 @@ function CreatedLink({ link, expires }: { link: string; expires: string }) {
   };
   return (
     <div className="mt-4 border border-ok bg-ok-wash px-3 py-3">
+      <p role="status" className="mb-2 text-[17px] font-medium text-ok">
+        Sent!
+      </p>
       <label htmlFor={`${uid}-link`} className="eyebrow block text-ok">
         Review link
       </label>

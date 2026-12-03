@@ -244,7 +244,9 @@ function Draft({ id, c, setCase }: CaseCtx) {
                     id={id}
                     c={c}
                     setCase={setCase}
-                    selection={{ move: move ?? null, target: target ?? null, format }}
+                    // The same plan the draft above shows (#1342): a plan_index when
+                    // the link names no country, else the move and country.
+                    selection={{ move: pick.move_key ?? null, target: pick.target ?? null, plan_index: pick.plan_index ?? null, format }}
                     draftLabel={defaulted ? "the shown plan" : move ? "the chosen move" : "the current setup"}
                     ready={Boolean(draft)}
                   />
