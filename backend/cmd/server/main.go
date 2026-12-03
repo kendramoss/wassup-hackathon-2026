@@ -507,8 +507,11 @@ func newDeps(cfg config.Config, model, engineModel, verifierModel llm.Model, cas
 	if verifierModel == nil {
 		verifierModel = model
 	}
-	ver := verifier.NewWithPanel(verifierModel, searcher, verifier.Options{Model: cfg.VerifierModel, MaxToolCalls: cfg.VerifierMaxToolCalls, MaxOutputTokens: 6000, Prompt: cfg.VerifierPrompt},
+	ver := verifier.NewWithPanel(verifierModel, searcher, verifier.Options{Model: cfg.VerifierModel, MaxToolCalls: cfg.VerifierMaxToolCalls, MaxOutputTokens: 6000, Prompt: cfg.VerifierPrompt, Prefetch: cfg.VerifierPrefetch == "on"},
 		cfg.VerifierPanel == "on", cfg.VerifierPanelLow, cfg.VerifierPanelHigh)
+	if cfg.VerifierPrefetch == "on" {
+		logger.Info("precedent-check prefetch on")
+	}
 	if cfg.VerifierPanel == "on" {
 		logger.Info("precedent-check panel on", "views", []string{verifier.ViewSkeptic, verifier.ViewProduct}, "low", cfg.VerifierPanelLow, "high", cfg.VerifierPanelHigh)
 	}
