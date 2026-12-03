@@ -2,6 +2,7 @@ package duty
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -119,6 +120,11 @@ func (l *Live) MFN(ctx context.Context, hts string) (MFN, error) {
 	m, err := l.fetch(ctx, sub, now)
 	if err != nil && ctx.Err() != nil {
 		return MFN{}, err // the caller gave up; that says nothing about the HTS
+	}
+	if err != nil && !errors.Is(err, ErrNoRate) {
+		if s, ok := savedMFN(sub); ok {
+			m, err = s, nil
+		}
 	}
 	ttl := l.TTL
 	if err != nil && !errors.Is(err, ErrNoRate) {
@@ -376,4 +382,36 @@ func (m MFN) fillNote(filled []string, added bool) string {
 	}
 	return fmt.Sprintf("Duty rates for %s are the live HTS MFN rate for %s, %s (%s, fetched %s). %s",
 		strings.Join(filled, ", "), m.HTS, m.General, m.Source, m.FetchedAt.Format(time.DateOnly), note)
+}
+
+// The HTS search's CDN refuses some cloud egress (2 Dec: every live lookup
+// from Cloud Run failed while the same request from Cloud Build worked). A
+// failed fetch falls back to a saved copy of the search rows for a few
+// subheadings, read the same way and with the same MFN-only caveat.
+//
+//go:embed live_saved.json
+var liveSavedJSON []byte
+
+type liveSaved struct {
+	Fetched string   `json:"fetched"`
+	Rows    []htsRow `json:"rows"`
+}
+
+var savedLive = func() liveSaved {
+	var s liveSaved
+	if err := json.Unmarshal(liveSavedJSON, &s); err != nil {
+		panic("duty: live_saved.json: " + err.Error())
+	}
+	return s
+}()
+
+func savedMFN(sub string) (MFN, bool) {
+	m, err := pick(savedLive.Rows, sub)
+	if err != nil || m.General == "" {
+		return MFN{}, false
+	}
+	at, _ := time.Parse("2006-01-02", savedLive.Fetched)
+	m.Source, m.FetchedAt = DefaultHTSBaseURL+"/reststop/search?keyword="+url.QueryEscape(sub), at
+	m.Note = "Saved copy of the HTS line (fetched " + savedLive.Fetched + "); the live search did not answer. " + m.Note
+	return m, true
 }
