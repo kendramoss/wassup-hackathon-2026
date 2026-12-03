@@ -135,6 +135,10 @@ test("broker failures map to the page's states", () => {
   assert.equal(B.brokerFailure({ status: 502, code: "backend_unreachable" }), "error");
   assert.match(B.ownerFailure({ status: 409, code: "conflict" }, "create"), /5 active links/);
   assert.equal(B.ownerFailure({ status: 429, code: "rate_limited" }, "create"), null);
+  // A plan gone from the latest search reads as a sentence, never the code.
+  const gone = B.ownerFailure({ status: 400, code: "invalid_input", message: "invalid input: move_key:not_found" }, "create");
+  assert.match(gone, /not in your latest plan search/);
+  assert.doesNotMatch(gone, /move_key|invalid/i);
 });
 
 test("the client sends the token only in X-Review-Token, never in the URL", async () => {
