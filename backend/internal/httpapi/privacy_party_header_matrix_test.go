@@ -27,7 +27,7 @@ var matrixHeaderVariants = []string{
 }
 
 // tabularRefusalMessage is the fixed user-facing text of the untyped-table refusal.
-const tabularRefusalMessage = "Supplier or contact details were found in a table. Remove those columns and try again."
+const tabularRefusalMessage = "A table here lists suppliers or contacts, and we couldn't leave them out safely. A check doesn't need them: delete those details and try again."
 
 // requireTabularRefusal asserts AMENDMENT 3: refused whole with the typed
 // message and not one provider call.
@@ -40,6 +40,18 @@ func requireTabularRefusal(t *testing.T, label string, run typedRun, code int, o
 	if n := providerCalls(run); n != 0 {
 		t.Errorf("%s: %d provider calls followed the refusal", label, n)
 	}
+}
+
+// requireLeftOutOrRefused is the rule for pasted party table text: refused
+// as above, or answered with the supplier columns left out, so no party name
+// reaches the provider or the answer.
+func requireLeftOutOrRefused(t *testing.T, label string, run typedRun, code int, out map[string]any) {
+	t.Helper()
+	if code == 422 {
+		requireTabularRefusal(t, label, run, code, out)
+		return
+	}
+	taintCheck(t, label, "", "", run, code, out)
 }
 
 func mxLine(n int, cells ...string) string {
