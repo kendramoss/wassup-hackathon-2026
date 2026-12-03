@@ -9,13 +9,14 @@ import (
 )
 
 // Panel gives checks that land near the plan bar two second opinions from
-// different views (D83). A check outside [Low, High) is returned as it is.
-// Inside, the views run in parallel and the panel keeps the majority on
-// precedent support (a tie goes against support), the median confidence of
-// that majority, and the citations of the run with that confidence. A
-// counter-ruling found by any view is kept, so a skeptic's find is never
-// lost. With the seed (D76) a repeat of the same prompt mostly agrees with
-// itself; different views search differently, so they add evidence.
+// different views (D83). The views start with the first check. A check
+// outside [Low, High) is returned as it is; the views' answers are not used.
+// Inside, the panel keeps the majority on precedent support (a tie goes
+// against support), the median confidence of that majority, and the citations
+// of the run with that confidence. A counter-ruling found by any view is
+// kept, so a skeptic's find is never lost. With the seed (D76) a repeat of
+// the same prompt mostly agrees with itself; different views search
+// differently, so they add evidence.
 type Panel struct {
 	first     Checker
 	views     []Checker
@@ -28,16 +29,22 @@ func NewPanel(first Checker, views []Checker, low, high float64) *Panel {
 	return &Panel{first: first, views: views, low: low, high: high}
 }
 
-// Verify runs the first check and, near the bar, the views.
+// Verify starts the first check and the views together. The returned verdict
+// matches the old rule: the first result, unless its confidence is in
+// [low, high), in which case the views join it and the majority is kept.
 func (p *Panel) Verify(ctx context.Context, t Task) (Result, error) {
-	r, err := p.first.Verify(ctx, t)
-	if err != nil || len(p.views) == 0 {
-		return r, err
+	if len(p.views) == 0 {
+		return p.first.Verify(ctx, t)
 	}
-	c := r.Verdict.Confidence
-	if c < p.low || c >= p.high {
-		return r, nil
+	type outcome struct {
+		r   Result
+		err error
 	}
+	firstCh := make(chan outcome, 1)
+	go func() {
+		r, err := p.first.Verify(ctx, t)
+		firstCh <- outcome{r, err}
+	}()
 	results := make([]Result, len(p.views))
 	errs := make([]error, len(p.views))
 	var wg sync.WaitGroup
@@ -47,6 +54,15 @@ func (p *Panel) Verify(ctx context.Context, t Task) (Result, error) {
 			defer wg.Done()
 			results[i], errs[i] = v.Verify(ctx, t)
 		}()
+	}
+	fr := <-firstCh
+	if fr.err != nil {
+		return fr.r, fr.err
+	}
+	r := fr.r
+	c := r.Verdict.Confidence
+	if c < p.low || c >= p.high {
+		return r, nil
 	}
 	wg.Wait()
 	runs := []Result{r}

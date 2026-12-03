@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/domain"
 )
@@ -30,8 +31,68 @@ func TestPanelRunsOnlyNearTheBar(t *testing.T) {
 	for _, c := range []float64{0.80, 0.95, 0.98} {
 		first, a, b := &stub{r: verdict(true, c, "N1", "")}, &stub{}, &stub{}
 		r, err := NewPanel(first, []Checker{a, b}, 0.89, 0.95).Verify(context.Background(), Task{})
-		if err != nil || a.calls+b.calls != 0 || r.Verdict.Confidence != c || r.Verdict.Agreement != "" {
-			t.Errorf("conf %v: views ran %d times, %+v %v", c, a.calls+b.calls, r.Verdict, err)
+		if err != nil || r.Verdict.Confidence != c || r.Verdict.Agreement != "" || r.Verdict.SupportingRuling != "N1" {
+			t.Errorf("conf %v: %+v %v", c, r.Verdict, err)
+		}
+	}
+}
+
+// The views are in the check before the first one returns. Outside the band
+// their answers are still discarded, so the verdict stays the first one.
+func TestPanelStartsViewsWithTheFirstCheck(t *testing.T) {
+	release := make(chan struct{})
+	first := &gateStub{entered: make(chan struct{}), release: release, r: verdict(true, 0.99, "N1", "")}
+	a := &gateStub{entered: make(chan struct{}), release: release, r: verdict(false, 0.10, "", "H1")}
+	b := &gateStub{entered: make(chan struct{}), release: release, r: verdict(false, 0.20, "", "H2")}
+	done := make(chan Result, 1)
+	go func() {
+		r, err := NewPanel(first, []Checker{a, b}, 0.89, 0.95).Verify(context.Background(), Task{})
+		if err != nil {
+			t.Errorf("verify: %v", err)
+		}
+		done <- r
+	}()
+	waitEntered(t, first.entered, a.entered, b.entered)
+	close(release)
+	select {
+	case r := <-done:
+		if r.Verdict.PrecedentSupported != true || r.Verdict.Confidence != 0.99 || r.Verdict.Agreement != "" || r.Verdict.SupportingRuling != "N1" || r.Verdict.CounterRuling != "" {
+			t.Fatalf("outside the band: %+v", r.Verdict)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("panel did not return")
+	}
+}
+
+type gateStub struct {
+	entered chan struct{}
+	release <-chan struct{}
+	r       Result
+	err     error
+}
+
+func (s *gateStub) Verify(ctx context.Context, _ Task) (Result, error) {
+	select {
+	case <-s.entered:
+	default:
+		close(s.entered)
+	}
+	select {
+	case <-s.release:
+		return s.r, s.err
+	case <-ctx.Done():
+		return Result{}, ctx.Err()
+	}
+}
+
+func waitEntered(t *testing.T, chs ...<-chan struct{}) {
+	t.Helper()
+	timeout := time.After(2 * time.Second)
+	for _, ch := range chs {
+		select {
+		case <-ch:
+		case <-timeout:
+			t.Fatal("a check did not start before the first one finished")
 		}
 	}
 }
