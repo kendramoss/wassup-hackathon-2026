@@ -19,7 +19,7 @@ export const outcomeLabels: Record<string, string> = {
   below_confidence_bar: "Below the bar",
   no_supporting_precedent: "No precedent",
   engine_other_origin: "Other origin",
-  check_failed: "Check failed",
+  check_failed: "Not checked",
   operationally_infeasible: "Not feasible",
   net_costlier: "Net costlier",
 };

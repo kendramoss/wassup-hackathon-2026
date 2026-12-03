@@ -242,6 +242,11 @@ export const copy = {
       pending: "The move the advice suggested",
     },
     belowBarRow: (check: string) => `Below the bar (${check})`,
+    // Moves whose precedent check could not finish (provider busy, #1344).
+    // A new search re-checks only them: finished moves come from the cache.
+    notChecked: (n: number) =>
+      `${n === 1 ? "1 move was" : `${n} moves were`} not checked because the model provider was busy. Checking again reuses the moves already checked.`,
+    checkAgain: (n: number) => (n === 1 ? "Check it again" : "Check them again"),
     // Ranking tiers (D340, D341): shown plans with a clear margin over the
     // bar rank first, then the plans at the bar, each by net a year.
     tier: {

@@ -23,11 +23,14 @@ type adkModel struct {
 	id        string
 	maxTokens int
 
-	mu       sync.Mutex
-	usage    llm.Usage
-	calls    int
-	provider string
-	modelID  string
+	mu    sync.Mutex
+	usage llm.Usage
+	calls int
+	// fallbackCalls counts responses another model answered (llm.WithFallback
+	// sets RequestedModel to the fallback's id).
+	fallbackCalls int
+	provider      string
+	modelID       string
 }
 
 func (a *adkModel) Name() string { return a.id }
@@ -46,6 +49,9 @@ func (a *adkModel) GenerateContent(ctx context.Context, req *model.LLMRequest, _
 		}
 		a.mu.Lock()
 		a.calls++
+		if resp.RequestedModel != "" && resp.RequestedModel != a.id {
+			a.fallbackCalls++
+		}
 		a.usage.InputTokens += resp.Usage.InputTokens
 		a.usage.OutputTokens += resp.Usage.OutputTokens
 		a.usage.TotalTokens += resp.Usage.TotalTokens

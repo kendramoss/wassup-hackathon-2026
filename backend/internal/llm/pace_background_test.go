@@ -65,7 +65,7 @@ func TestBackgroundCancelReturnsItsPlace(t *testing.T) {
 		t.Fatal(err)
 	}
 	r2()
-	if len(g.background) != 0 || len(g.slots) != 0 {
-		t.Fatalf("slots leaked: background %d, all %d", len(g.background), len(g.slots))
+	if g.background.used() != 0 || len(g.slots) != 0 {
+		t.Fatalf("slots leaked: background %d, all %d", g.background.used(), len(g.slots))
 	}
 }
