@@ -1,0 +1,11 @@
+Name,Country,Plant,Group,Type,Plant capabilities,Qty,Unit cost (USD),Annual units,Unit price (USD),HTS code
+"LED printed circuit board assembly (PCBA), populated with a South Korean LED",China,China suppliers,led_pcba,component,led_pcba; lens; base_harness_seals,1,1.60,150000,14.00,9405.11.40
+lens,China,China suppliers,lens,component,,1,0.55,,,
+lamp base,China,China suppliers,base_harness_seals,component,,1,0.70,,,
+wiring harness,China,China suppliers,base_harness_seals,component,,1,0.45,,,
+PVC sealing and O-ring,China,China suppliers,base_harness_seals,component,,1,0.12,,,
+assemble the lens with the O-ring,Thailand,Bangsaotong plant,final_assembly,operation,led_pcba; lens; base_harness_seals; final_assembly,,0.90,,,
+assemble the PCBA to the lamp base,Thailand,Bangsaotong plant,final_assembly,operation,,,,,,
+assemble the harness (connect the wires with the plug and the light head),Thailand,Bangsaotong plant,final_assembly,operation,,,,,,
+seal and test,Thailand,Bangsaotong plant,final_assembly,operation,,,,,,
+Bac Ninh plant,Vietnam,Bac Ninh plant,,plant,led_pcba; lens; base_harness_seals; final_assembly,,,,,

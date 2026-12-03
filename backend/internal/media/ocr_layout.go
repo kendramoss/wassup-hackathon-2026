@@ -100,6 +100,10 @@ func gridArtefact(w word, lineHeight float64) bool {
 		return true
 	case allDash && lineHeight > 0 && float64(w.w) > 3*lineHeight:
 		return true // a single dash stretched across a column is a rule
+	case allDash && lineHeight > 0 && float64(w.h) > lineHeight && w.h >= 2*w.w:
+		// #1318: a dash taller than the text and at most half as wide as it is
+		// tall is a vertical cell border read as "—"; a real dash is wide and flat.
+		return true
 	}
 	return false
 }
@@ -461,16 +465,25 @@ func (o *OCR) confirmUnclear(ctx context.Context, dir, path string, ws []word, s
 }
 
 // plainWord is at least three letters and nothing else, so a part number or a
-// misread digit ("Pl" for "P1") is never confirmed.
+// misread digit ("Pl" for "P1") is never confirmed. Letters joined by single
+// underscores ("cord_knobs_covers", a group code, #1318) count as one word; a
+// trailing ";" or "," separating list items is allowed.
 func plainWord(s string) bool {
+	s = strings.TrimRight(s, ";,")
 	n := 0
+	prevUnderscore := true // no leading underscore
 	for _, r := range s {
-		if !unicode.IsLetter(r) {
+		switch {
+		case unicode.IsLetter(r):
+			n++
+			prevUnderscore = false
+		case r == '_' && !prevUnderscore:
+			prevUnderscore = true
+		default:
 			return false
 		}
-		n++
 	}
-	return n >= 3
+	return n >= 3 && !prevUnderscore
 }
 
 // boxOverlap is the intersection of two word boxes over their union.

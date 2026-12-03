@@ -638,32 +638,45 @@ func (p *Planner) caseFor(req Request, key, facts string) domain.Case {
 
 // economics returns the annual duty effect of the origin change and the
 // annual added cost of the move, from the user's inputs. priced says the
-// money could be worked out: an annual import value, a rate for both origins
-// and, when any group costs were entered, a cost at both plants of every
-// moved group (knownAddedCost, as the comparison requires). With no group
-// costs at all it is the supported no-cost mode and duty alone prices it. The
-// figures themselves are computed as before (blank costs read as 0 here, so
-// ranking is unchanged); priced only says whether they can be vouched for.
-func economics(req Request, m domain.Move, fromOrigin, toOrigin string) (dutyEffect, addedCost float64, priced bool) {
+// money could be worked out: an annual import value and a rate for both
+// origins. With no group costs at all it is the supported no-cost mode and
+// duty alone prices it. When group costs were entered, a moved group needs one
+// current plant (#716: a split group leaves the move unpriced); a group with no
+// cost given at its current or its new plant adds nothing to the added cost
+// and is listed in notGiven (#1319), so a parts list that only carries today's
+// costs still shows the duty side instead of no figure at all.
+func economics(req Request, m domain.Move, fromOrigin, toOrigin string) (dutyEffect, addedCost float64, priced bool, notGiven []string) {
 	e := req.Economics
 	if r1, ok1 := e.DutyRate(fromOrigin); ok1 {
 		if r2, ok2 := e.DutyRate(toOrigin); ok2 {
 			dutyEffect = e.AnnualImportValueUSD * (r1 - r2)
 			priced = e.AnnualImportValueUSD > 0
-			if priced && len(e.GroupCosts) > 0 {
-				_, priced = knownAddedCost(e, req.Product, m)
-			}
 		}
 	}
 	for _, gm := range m {
-		costs := e.GroupCosts[gm.Group]
 		from, ok := moneyBaselinePlant(req.Product, gm.Group)
 		if !ok { // unknown or ambiguous baseline: no figure, order-independent (#716)
+			if len(e.GroupCosts) > 0 {
+				priced = false
+			}
 			continue
 		}
-		addedCost += costs[gm.ToPlant] - costs[from.ID]
+		if len(e.GroupCosts) == 0 {
+			continue
+		}
+		costs := e.GroupCosts[gm.Group]
+		fromCost, haveFrom := costs[from.ID]
+		toCost, haveTo := costs[gm.ToPlant]
+		if !haveFrom || !haveTo {
+			notGiven = append(notGiven, gm.Group)
+			continue
+		}
+		addedCost += toCost - fromCost
 	}
-	return math.Round(dutyEffect*100) / 100, math.Round(addedCost*100) / 100, priced
+	if !priced {
+		notGiven = nil
+	}
+	return math.Round(dutyEffect*100) / 100, math.Round(addedCost*100) / 100, priced, notGiven
 }
 
 func backtest(req Request, plans []domain.Plan) *Backtest {

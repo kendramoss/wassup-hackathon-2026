@@ -337,6 +337,8 @@ func costRejectionText(p domain.Plan, stale bool) string {
 
 func netText(p domain.Plan) string {
 	switch {
+	case p.NetPriced != nil && *p.NetPriced && len(p.CostsNotGiven) > 0:
+		return fmt.Sprintf("net $%.0f/yr (extra cost not given for: %s; not counted)", p.NetYear, strings.Join(p.CostsNotGiven, ", "))
 	case p.NetPriced != nil && *p.NetPriced:
 		return fmt.Sprintf("net $%.0f/yr", p.NetYear)
 	case p.NetPriced == nil && (p.NetYear != 0 || p.DutyEffectYear != 0 || p.AddedCostYear != 0):

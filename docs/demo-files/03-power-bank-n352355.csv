@@ -1,0 +1,16 @@
+Name,Country,Plant,Group,Type,Plant capabilities,Qty,Unit cost (USD),Annual units,Unit price (USD),HTS code
+Printed circuit board assembly (with a USB-A and a micro-USB connector),Vietnam,Vietnam Plant,pcba_manufacturing,component,pcba_manufacturing; power_charging_modules; housing_cables_parts,1,0.85,250000,9.50,8507.60.00
+Light guide,Vietnam,Vietnam Plant,housing_cables_parts,component,,1,0.04,,,
+Light shield,Vietnam,Vietnam Plant,housing_cables_parts,component,,1,0.03,,,
+Plastic button,Vietnam,Vietnam Plant,housing_cables_parts,component,,1,0.02,,,
+Injection molded case (bottom and top cases),Vietnam,Vietnam Plant,housing_cables_parts,component,,1,0.38,,,
+Two cylindrical lithium-ion battery cells,China,China Plant,power_charging_modules,component,power_charging_modules; housing_cables_parts; final_assembly,1,1.70,,,
+Charging cable,China,China Plant,housing_cables_parts,component,,1,0.22,,,
+Inspect each component,China,China Plant,final_assembly,operation,,,0.45,,,
+Solder wires to the printed circuit board assembly,China,China Plant,final_assembly,operation,,,,,,
+Weld a nickel strip to two battery cells,China,China Plant,final_assembly,operation,,,,,,
+Weld the wires from the printed circuit board assembly to the battery cells,China,China Plant,final_assembly,operation,,,,,,
+"Place the PCBA and battery cell assembly inside the bottom case with a pre-installed button, light guide, and light shield",China,China Plant,final_assembly,operation,,,,,,
+Install the top case,China,China Plant,final_assembly,operation,,,,,,
+"Test, inspect, and package the device with the charging cable",China,China Plant,final_assembly,operation,,,,,,
+Penang plant,Malaysia,Penang plant,,plant,pcba_manufacturing; power_charging_modules; housing_cables_parts; final_assembly,,,,,

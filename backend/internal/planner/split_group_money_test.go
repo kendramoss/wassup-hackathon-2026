@@ -43,7 +43,7 @@ func TestSplitGroupEconomicsIgnoresOperationOrder(t *testing.T) {
 		e := splitGroupEcon(costs)
 		var got [2][3]any
 		for i, flip := range []bool{false, true} {
-			d, a, priced := economics(Request{Product: splitGroupProduct(true, flip), Economics: e}, splitGroupMove, "China", "Vietnam")
+			d, a, priced, _ := economics(Request{Product: splitGroupProduct(true, flip), Economics: e}, splitGroupMove, "China", "Vietnam")
 			got[i] = [3]any{d, a, priced}
 			if priced {
 				t.Errorf("costs %v flip=%v: split group must be unpriced", costs, flip)
@@ -97,7 +97,7 @@ func TestSingleGroupMoneyUnchangedControls(t *testing.T) {
 		cur := splitGroupProduct(false, flip)
 		// single-plant, costs known
 		e := splitGroupEcon(map[string]float64{"sp1": 100, "sp2": 900, "sp3": 500})
-		d, a, priced := economics(Request{Product: cur, Economics: e}, splitGroupMove, "China", "Vietnam")
+		d, a, priced, _ := economics(Request{Product: cur, Economics: e}, splitGroupMove, "China", "Vietnam")
 		if d != 200000 || a != 400 || !priced {
 			t.Errorf("single plant: %v %v %v", d, a, priced)
 		}
@@ -108,7 +108,7 @@ func TestSingleGroupMoneyUnchangedControls(t *testing.T) {
 		}
 		// explicit zero cost at the current plant is a known cost
 		ez := splitGroupEcon(map[string]float64{"sp1": 0, "sp3": 500})
-		_, a, priced = economics(Request{Product: cur, Economics: ez}, splitGroupMove, "China", "Vietnam")
+		_, a, priced, _ = economics(Request{Product: cur, Economics: ez}, splitGroupMove, "China", "Vietnam")
 		if a != 500 || !priced {
 			t.Errorf("explicit zero: %v %v", a, priced)
 		}
@@ -121,7 +121,7 @@ func TestSplitGroupDutyOnlyModeUnchanged(t *testing.T) {
 	e := splitGroupEcon(nil)
 	for _, flip := range []bool{false, true} {
 		cur := splitGroupProduct(true, flip)
-		d, a, priced := economics(Request{Product: cur, Economics: e}, splitGroupMove, "China", "Vietnam")
+		d, a, priced, _ := economics(Request{Product: cur, Economics: e}, splitGroupMove, "China", "Vietnam")
 		if d != 200000 || a != 0 || !priced {
 			t.Errorf("flip=%v duty-only: %v %v %v", flip, d, a, priced)
 		}
@@ -141,7 +141,7 @@ func TestOperationAndComponentAtDifferentPlantsStillPriced(t *testing.T) {
 	for _, flip := range []bool{false, true} {
 		cur := splitGroupProduct(false, flip)
 		cur.Components = append(cur.Components, domain.Component{Name: "alt", MadeIn: "Thailand", Group: "pcba", Plant: "sp2"})
-		d, a, priced := economics(Request{Product: cur, Economics: e}, splitGroupMove, "China", "Vietnam")
+		d, a, priced, _ := economics(Request{Product: cur, Economics: e}, splitGroupMove, "China", "Vietnam")
 		if d != 200000 || a != 400 || !priced {
 			t.Errorf("flip=%v: %v %v %v", flip, d, a, priced)
 		}
@@ -160,7 +160,7 @@ func TestComponentOnlySplitGroupUnpriced(t *testing.T) {
 		if flip {
 			cur.Components = []domain.Component{comps[1], comps[0]}
 		}
-		_, a, priced := economics(Request{Product: cur, Economics: e}, splitGroupMove, "China", "Vietnam")
+		_, a, priced, _ := economics(Request{Product: cur, Economics: e}, splitGroupMove, "China", "Vietnam")
 		if priced {
 			t.Errorf("flip=%v: component-split group must be unpriced", flip)
 		}

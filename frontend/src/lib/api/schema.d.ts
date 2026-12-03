@@ -4617,6 +4617,12 @@ export interface components {
              *     can't be proven either way.
              */
             net_priced?: boolean;
+            /**
+             * @description Moved groups with no cost entered at their current or their new plant (#1319). The plan is still priced on duty, but these groups'
+             *     extra cost at the new plant is not counted, so net_per_year may be too high. Absent when every moved group
+             *     was costed, or when the plan is not priced.
+             */
+            costs_not_given?: string[];
             operations?: components["schemas"]["PlanOperations"];
             shown?: boolean;
             rejection_reason?: string;

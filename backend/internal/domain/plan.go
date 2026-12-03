@@ -135,6 +135,11 @@ type Plan struct {
 	// not, so a 0 is unknown. Absent: the plan was stored before this field
 	// and its pricing can't be proven either way.
 	NetPriced *bool `json:"net_priced,omitempty"`
+	// CostsNotGiven lists the moved groups whose yearly cost was not given at
+	// both the current and the new plant, when other group costs were entered
+	// (#1319). The plan is still priced: the net is the duty effect minus the
+	// costs that were given, and these groups' extra cost is not in it.
+	CostsNotGiven []string `json:"costs_not_given,omitempty"`
 	// Operations is the modelled operational cost and feasibility of this move
 	// (#281). Present only when the economics carried an operations block;
 	// absent otherwise, so a plan without one serialises exactly as before.

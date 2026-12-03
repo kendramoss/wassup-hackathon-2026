@@ -1,0 +1,8 @@
+Name,Country,Plant,Group,Type,Plant capabilities,Qty,Unit cost (USD),Annual units,Unit price (USD),HTS code
+burner assembly,China,China component supplier,heating_cooling_core,component,heating_cooling_core; chassis_metal_parts; valves_regulators_tubes,1,7.80,35000,129.00,7321.81.50
+oxygen depletion sensor assemblies and ignitor module,China,China component supplier,heating_cooling_core,component,,1,6.20,,,
+front and back panel assemblies and wall bracket,China,China component supplier,chassis_metal_parts,component,,1,9.40,,,
+thermostatic gas valve and aluminium tubes,China,China component supplier,valves_regulators_tubes,component,,1,8.60,,,
+gas selector valve and regulators,Vietnam,Vietnam assembly plant,valves_regulators_tubes,component,compressor_unit; heating_cooling_core; chassis_metal_parts; valves_regulators_tubes; final_assembly,1,3.90,,,
+"cut, punch, bend and paint, then assemble, tighten and test the heater",Vietnam,Vietnam assembly plant,final_assembly,operation,,,7.50,,,
+Chonburi plant,Thailand,Chonburi plant,,plant,heating_cooling_core; chassis_metal_parts; valves_regulators_tubes; final_assembly,,,,,

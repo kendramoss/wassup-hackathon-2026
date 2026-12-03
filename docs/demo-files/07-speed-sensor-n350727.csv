@@ -1,0 +1,12 @@
+Name,Country,Plant,Group,Type,Plant capabilities,Qty,Unit cost (USD),Annual units,Unit price (USD),HTS code
+Printed circuit board assembly (PCBA) with Hall Effect sensor,China,China Plant,pcba_manufacturing,component,pcba_manufacturing; housing_and_cables,1,1.35,300000,6.80,9031.80.80
+Wire harness,China,China Plant,housing_and_cables,component,,1,0.42,,,
+Specialized electrical connector,China,China Plant,housing_and_cables,component,,1,0.30,,,
+Plastic housing,Thailand,Thailand Plant,housing_and_cables,component,pcba_manufacturing; housing_and_cables; final_assembly,1,0.25,,,
+Manufacture PCBA with Hall Effect sensor,China,China Plant,pcba_manufacturing,operation,,,,,,
+Attach wire harness to PCBA,Thailand,Thailand Plant,final_assembly,operation,,,0.55,,,
+Enclose PCBA and wire harness within plastic housing,Thailand,Thailand Plant,final_assembly,operation,,,,,,
+Attach electrical connector to the end of the wire harness,Thailand,Thailand Plant,final_assembly,operation,,,,,,
+Test finished device,Thailand,Thailand Plant,final_assembly,operation,,,,,,
+Package finished device for shipment,Thailand,Thailand Plant,final_assembly,operation,,,,,,
+Monterrey plant,Mexico,Monterrey plant,,plant,pcba_manufacturing; housing_and_cables; final_assembly,,,,,
