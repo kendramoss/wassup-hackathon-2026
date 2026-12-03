@@ -1001,3 +1001,42 @@ func TestEvalDriftAlertsConfig(t *testing.T) {
 		t.Errorf("bad value = %v", err)
 	}
 }
+
+func TestVerifierModelConfig(t *testing.T) {
+	c, err := FromEnv(getenv(vertexEnv()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.VerifierTimeout != 20*time.Second || c.VerifierMaxRetries != 1 || c.FallbackVerifierModel != "gemini-3.8-flash" || c.VerifierHedgeAfter != 0 {
+		t.Errorf("defaults = %s %d %q %s", c.VerifierTimeout, c.VerifierMaxRetries, c.FallbackVerifierModel, c.VerifierHedgeAfter)
+	}
+	set := merge(vertexEnv(), map[string]string{"VERIFIER_TIMEOUT": "15s", "VERIFIER_MAX_RETRIES": "0", "FALLBACK_VERIFIER_MODEL": "gemini-4-neon", "VERIFIER_HEDGE_AFTER": "12s"})
+	if s, err := FromEnv(getenv(set)); err != nil || s.VerifierTimeout != 15*time.Second || s.VerifierMaxRetries != 0 || s.FallbackVerifierModel != "gemini-4-neon" || s.VerifierHedgeAfter != 12*time.Second {
+		t.Errorf("set = %+v err %v", s, err)
+	}
+	if s, err := FromEnv(getenv(merge(vertexEnv(), map[string]string{"FALLBACK_VERIFIER_MODEL": "off"}))); err != nil || s.FallbackVerifierModel != "" {
+		t.Errorf("off = %q err %v", s.FallbackVerifierModel, err)
+	}
+	if s, err := FromEnv(getenv(merge(vertexEnv(), map[string]string{"FALLBACK_ENGINE_MODEL": "off"}))); err != nil || s.FallbackVerifierModel != "" {
+		t.Errorf("follows engine fallback off = %q err %v", s.FallbackVerifierModel, err)
+	}
+	for k, v := range map[string]string{"VERIFIER_TIMEOUT": "0s", "VERIFIER_MAX_RETRIES": "-1", "VERIFIER_HEDGE_AFTER": "-1s"} {
+		if _, err := FromEnv(getenv(merge(vertexEnv(), map[string]string{k: v}))); err == nil {
+			t.Errorf("%s=%s accepted", k, v)
+		}
+	}
+}
+
+func TestRouterThinking(t *testing.T) {
+	if c, err := FromEnv(getenv(vertexEnv())); err != nil || c.RouterThinking != "" {
+		t.Errorf("default ROUTER_THINKING = %q %v, want empty", c.RouterThinking, err)
+	}
+	for _, v := range []string{"low", "minimal", "512"} {
+		if c, err := FromEnv(getenv(merge(vertexEnv(), map[string]string{"ROUTER_THINKING": v}))); err != nil || c.RouterThinking != v {
+			t.Errorf("ROUTER_THINKING=%s: %q %v", v, c.RouterThinking, err)
+		}
+	}
+	if _, err := FromEnv(getenv(merge(vertexEnv(), map[string]string{"ROUTER_THINKING": "fast"}))); err == nil {
+		t.Error("bad ROUTER_THINKING accepted")
+	}
+}

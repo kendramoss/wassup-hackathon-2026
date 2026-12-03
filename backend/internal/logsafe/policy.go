@@ -194,7 +194,7 @@ var knownMessages = []string{
 	"scim error", "scim on: provisioning for SSO-verified domains", "sso error", "sso on: OIDC and SAML sign-in", "sso provider returned an error", "sso sign-in refused",
 	"sso sign-in refused: member of another workspace",
 	"teams on: Google sign-in and workspaces", "textile engine on",
-	"verifier verdicts and engine predictions cached in Firestore", "verifier verdicts and engine predictions cached",
+	"verifier verdicts and engine predictions cached in Firestore", "verifier verdicts and engine predictions cached", "verifier fallback on",
 	"watch failed", "webhooks on: signed HTTPS callbacks for workspace events", "webhooks: could not list endpoints", "webhooks: event not sent: payload unusable",
 	"webhooks: could not queue a delivery", "webhooks: sweep failed", "webhooks: could not read an endpoint", "webhooks: could not record an attempt",
 	"workspace usage metering on", "workspace usage unavailable; not enforcing the budget", msgStdLog,
@@ -208,7 +208,7 @@ func DefaultPolicy() *Policy {
 	for _, m := range knownMessages {
 		p.messages[m] = true
 	}
-	for _, k := range []string{"latency_ms", "status", "input_tokens", "output_tokens", "spent_usd", "cap_usd", "used", "quota",
+	for _, k := range []string{"latency_ms", "wait_ms", "status", "input_tokens", "output_tokens", "spent_usd", "cap_usd", "used", "quota",
 		"daily_quota", "system_chars", "messages", "text_chars", "http_status", keyMaskedAttrs} {
 		p.keys[k] = Number()
 	}

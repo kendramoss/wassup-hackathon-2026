@@ -58,7 +58,7 @@ func logPolicy(cfg config.Config) *logsafe.Policy {
 // configuredModels lists every model id the config can send a request to.
 func configuredModels(cfg config.Config) []string {
 	var out []string
-	for _, m := range []string{cfg.EngineModel, cfg.RouterModel, cfg.CaseAgentModel, cfg.VerifierModel, cfg.FallbackEngineModel, japanModel} {
+	for _, m := range []string{cfg.EngineModel, cfg.RouterModel, cfg.CaseAgentModel, cfg.VerifierModel, cfg.FallbackEngineModel, cfg.FallbackVerifierModel, japanModel} {
 		if m != "" {
 			out = append(out, m)
 		}
@@ -71,7 +71,7 @@ func configuredModels(cfg config.Config) []string {
 var startupNumberKeys = []string{
 	"max_in_flight", "usd", "primary_attempts", "primary_timeout", "fast_path", "precedents", "low", "high", "floor", "max_per_search",
 	"moves_per_search", "fallback_rulings", "fallback_subheadings", "ttl", "timeout", "retention_days", "deleted",
-	"subfamilies", "global",
+	"subfamilies", "global", "retries", "hedge_after",
 }
 
 // startupValues maps each string-valued startup key to the closed set of values

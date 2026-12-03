@@ -150,7 +150,7 @@ func TestNewBaseGuardsTheRawProviderWhetherOrNotMeteringIsOn(t *testing.T) {
 	}
 	for name, meter := range map[string]*spend.Meter{"metering off": nil, "metering on": spend.New(spend.NewMemory(), 100)} {
 		t.Run(name, func(t *testing.T) {
-			model, engine, err := buildModels(context.Background(), cfg, base, meter, tp.rt, quiet(), false)
+			model, engine, _, err := buildModels(context.Background(), cfg, base, meter, tp.rt, quiet(), false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -177,7 +177,7 @@ func TestBoundOperationsReachTheProviderOnlyThroughTheGuard(t *testing.T) {
 	tp := newTestPrivacy(t)
 	cfg := config.Config{LLMProvider: config.ProviderFake}
 	raw := &llm.Fake{Respond: func(llm.Request) (llm.Response, error) { return llm.Response{Text: "{}"}, nil }}
-	model, _, err := buildModels(context.Background(), cfg, tp.rt.GuardModel(raw, "primary"), nil, tp.rt, quiet(), false)
+	model, _, _, err := buildModels(context.Background(), cfg, tp.rt.GuardModel(raw, "primary"), nil, tp.rt, quiet(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
