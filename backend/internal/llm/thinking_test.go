@@ -90,8 +90,9 @@ func TestLiteLLMThinking(t *testing.T) {
 func TestLoggingReportsGateWait(t *testing.T) {
 	lg := debugLoggers(t)["allowlist"]
 	gate := NewGate(1, time.Minute)
-	gate.overload()
-	gate.next = time.Now().Add(150 * time.Millisecond)
+	mg := gate.model("gemini-4-argon")
+	mg.overload()
+	mg.next = time.Now().Add(150 * time.Millisecond)
 	m := WithLogging(WithPace(&Fake{Respond: func(Request) (Response, error) { return Response{Text: "x", FinishReason: "STOP"}, nil }}, 10*time.Millisecond, gate), lg)
 	if _, err := m.Generate(context.Background(), Request{Model: "gemini-4-argon"}); err != nil {
 		t.Fatal(err)

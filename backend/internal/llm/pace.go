@@ -4,16 +4,28 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"sync"
 	"time"
 )
 
-// Gate is the process-wide limit for WithPace. Engine, fallback and verifier
-// clients share one gate. Normally it only caps how many calls are in flight
-// at once. After a call fails because the provider is overloaded (429, 5xx,
-// deadline), it spaces call starts by the gap for a cool-down, then goes back
-// to full speed (D78, D79).
+// Gate is the process-wide limit for WithPace. Engine, fallback, verifier
+// and router clients share one Gate, but each model id gets its own in-flight
+// slots and cool-down, so an overloaded model does not slow calls to another
+// (#1345). Normally a model's gate only caps how many of its calls are in
+// flight at once. After a call fails because the provider is overloaded (429
+// or 503), it spaces that model's call starts by the gap for a cool-down, then
+// goes back to full speed (D78, D79).
 type Gate struct {
+	maxInFlight int
+	cool        time.Duration
+
+	mu     sync.Mutex
+	models map[string]*modelGate
+}
+
+// modelGate is one model's slots and cool-down state.
+type modelGate struct {
 	slots chan struct{} // nil = no in-flight cap
 	// background caps calls marked with Background one below slots, so a
 	// plan search never holds every slot and a check always has one free
@@ -26,17 +38,28 @@ type Gate struct {
 	next      time.Time // earliest start for the next call while cooling
 }
 
-// NewGate returns a gate with at most maxInFlight calls at once (0 = no cap)
-// and a cool-down of cool after an overload.
+// NewGate returns a gate with at most maxInFlight calls at once per model
+// (0 = no cap) and a cool-down of cool after an overload.
 func NewGate(maxInFlight int, cool time.Duration) *Gate {
-	g := &Gate{cool: cool}
-	if maxInFlight > 0 {
-		g.slots = make(chan struct{}, maxInFlight)
+	return &Gate{maxInFlight: maxInFlight, cool: cool, models: map[string]*modelGate{}}
+}
+
+// model returns the gate state for model id, creating it on first use.
+func (g *Gate) model(id string) *modelGate {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	m := g.models[id]
+	if m == nil {
+		m = &modelGate{cool: g.cool}
+		if g.maxInFlight > 0 {
+			m.slots = make(chan struct{}, g.maxInFlight)
+		}
+		if g.maxInFlight > 1 {
+			m.background = make(chan struct{}, g.maxInFlight-1)
+		}
+		g.models[id] = m
 	}
-	if maxInFlight > 1 {
-		g.background = make(chan struct{}, maxInFlight-1)
-	}
-	return g
+	return m
 }
 
 type backgroundKey struct{}
@@ -57,7 +80,7 @@ func isBackground(ctx context.Context) bool {
 // cap and gap <= 0 leaves m unchanged, so tests and local fake runs stay
 // instant.
 func WithPace(m Model, gap time.Duration, gate *Gate) Model {
-	if m == nil || gate == nil || (gate.slots == nil && gap <= 0) {
+	if m == nil || gate == nil || (gate.maxInFlight <= 0 && gap <= 0) {
 		return m
 	}
 	return &paced{next: m, gap: gap, gate: gate}
@@ -72,8 +95,9 @@ type paced struct {
 func (p *paced) Provider() string { return p.next.Provider() }
 
 func (p *paced) Generate(ctx context.Context, req Request) (Response, error) {
+	g := p.gate.model(req.Model)
 	t0 := time.Now()
-	release, err := p.gate.enter(ctx, p.gap)
+	release, err := g.enter(ctx, p.gap)
 	addGateWait(ctx, time.Since(t0))
 	if err != nil {
 		return Response{}, fmt.Errorf("llm: pace: %w", err)
@@ -81,28 +105,56 @@ func (p *paced) Generate(ctx context.Context, req Request) (Response, error) {
 	resp, err := p.next.Generate(ctx, req)
 	release()
 	if err != nil && overloaded(ctx, err) {
-		p.gate.overload()
+		g.overload()
 	}
 	return resp, err
 }
 
-// overloaded reports whether err says the provider is busy, not that the
-// request was bad or the caller gave up.
+// overloaded reports whether err says the provider is out of capacity (429
+// resource exhausted, 503 unavailable). A bad request, the caller giving up,
+// a deadline or a transport failure is not an overload: a slow answer is
+// not a reason to space every later call (#1345).
 func overloaded(ctx context.Context, err error) bool {
-	if ctx.Err() != nil {
+	if ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded) {
 		return false
 	}
-	return retryable(err) || errors.Is(err, context.DeadlineExceeded)
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) {
+		return false
+	}
+	return apiErr.StatusCode == http.StatusTooManyRequests || apiErr.StatusCode == http.StatusServiceUnavailable
 }
 
-func (g *Gate) overload() {
+func (g *modelGate) overload() {
 	g.mu.Lock()
 	g.coolUntil = time.Now().Add(g.cool)
 	g.mu.Unlock()
 }
 
-// Cooling reports whether the gate is spacing calls after an overload.
+// Cooling reports whether any model's gate is spacing calls after an
+// overload.
 func (g *Gate) Cooling() bool {
+	g.mu.Lock()
+	models := make([]*modelGate, 0, len(g.models))
+	for _, m := range g.models {
+		models = append(models, m)
+	}
+	g.mu.Unlock()
+	for _, m := range models {
+		if m.cooling() {
+			return true
+		}
+	}
+	return false
+}
+
+// CoolingModel reports whether model id's gate is spacing calls after an
+// overload.
+func (g *Gate) CoolingModel(id string) bool {
+	return g.model(id).cooling()
+}
+
+func (g *modelGate) cooling() bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return time.Now().Before(g.coolUntil)
@@ -111,7 +163,7 @@ func (g *Gate) Cooling() bool {
 // enter takes an in-flight slot and, while cooling, waits for this call's
 // start time (call starts gap apart). Waiting is cancellable: a caller whose
 // request ended does not sit through the rest of the queue.
-func (g *Gate) enter(ctx context.Context, gap time.Duration) (func(), error) {
+func (g *modelGate) enter(ctx context.Context, gap time.Duration) (func(), error) {
 	bg := g.background != nil && isBackground(ctx)
 	if bg {
 		select {

@@ -285,6 +285,7 @@ func pruneRateCounters(fc *store.FirestoreCounters, logger *slog.Logger) {
 func buildModels(ctx context.Context, cfg config.Config, base llm.Model, meter *spend.Meter, rt *enforce.Runtime, logger *slog.Logger, smoke bool) (model, engineModel, verifierModel llm.Model, err error) {
 	// One gate for every client, including the engine's fallback Vertex
 	// client, so a plan search's moves do not call the model together (D78).
+	// Slots and cool-down are per model id (#1345).
 	gate := llm.NewGate(cfg.LLMMaxInFlight, cfg.LLMCoolDown)
 	paced := llm.WithPace(meter.Attempts(base), cfg.LLMCallGap, gate)
 	if cfg.LLMCallGap > 0 || cfg.LLMMaxInFlight > 0 {
