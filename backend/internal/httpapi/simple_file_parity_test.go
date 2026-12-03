@@ -37,6 +37,9 @@ func TestCurrentSampleFilesDraftWithoutFamilyOrExtractionModels(t *testing.T) {
 			if got["source"] != "sheet" && got["source"] != "ocr" {
 				t.Fatalf("not deterministic: %v", got["source"])
 			}
+			if hts := sub(t, got, "product", "hts"); hts != "8419.89.95" {
+				t.Errorf("product HTS %v, want 8419.89.95 as the file states (#1321)", hts)
+			}
 			parts, _ := sub(t, got, "product", "components").([]any)
 			ops, _ := sub(t, got, "product", "operations").([]any)
 			if len(parts) != 13 || len(ops) != 4 {
