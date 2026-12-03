@@ -482,7 +482,7 @@ Anas approved the paid tuning job and a fallback engine. It is not in the 17 Oct
 
 ## D78 — Pause between model calls (17 Oct)
 - Production's first tub-light plan (`case_100715a11651`, `backend-00043-bvb`) predicted China 0.98, then the three moves the engine called Thailand never got a precedent check: each verifier call died with Vertex HTTP 504 "Deadline expired" after four attempts. The planner runs the baseline and every move together (`PLANNER_CONCURRENCY` 8), so one search puts the engine and several verifier loops on Vertex at once.
-- **Decision:** `LLM_CALL_GAP` (default 0; production 8s) makes every model client — engine, flash fallback, verifier — share one gate. The next call starts only after the previous one has returned and the gap has elapsed. Cloud Run's request timeout is 900s so a paced plan search can finish. The bar, the prompt and the heat-gun verdict are unchanged.
+- **Decision:** `LLM_CALL_GAP` (default 0; production 8s, 3s since #1339) makes every model client — engine, flash fallback, verifier — share one gate. The next call starts only after the previous one has returned and the gap has elapsed. Cloud Run's request timeout is 900s so a paced plan search can finish. The bar, the prompt and the heat-gun verdict are unchanged.
 
 ## D79 — Pace only after an overload; cap calls in flight (17 Oct)
 - D78's gate made every model call in the process run one at a time, 8 s apart. A fresh plan search (a user's cordless-drill BOM, nothing cached) had finished 1 of 6 moves after about 8 minutes, and every other user's search waited in the same queue. Demos were not affected because their verdicts are cached.

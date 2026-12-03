@@ -81,15 +81,25 @@ jobs:
       # every signed-out visitor shares one client key (#1270). Only IAM
       # invokers (frontend@, the deployer, webhook-sweeper) can reach the
       # backend, so trusting that address trusts only their X-Client-IP.
+      # Load (#1339): each instance runs at most LLM_MAX_IN_FLIGHT=4 model
+      # calls at once. With Cloud Run's default concurrency of 80 a venue's
+      # visitors all landed on one instance and queued for its 4 slots
+      # (6 checks at once took 46-52 s each, alone 17-19 s). --concurrency 10
+      # makes Cloud Run start another instance, with its own 4 slots, sooner;
+      # --max-instances 5 lets it reach 5 (20 calls). The spend cap and rate
+      # limits are counted in Firestore, so more instances do not raise them.
+      # LLM_CALL_GAP=3s (was 8s): after a 429 or 503 the model's calls start
+      # at most every 3 s during its cool-down, not every 8 s.
       - run: >-
           gcloud run deploy backend --source backend
           --project "$PROJECT" --region "$REGION" --quiet
           --service-account "agent-backend@$PROJECT.iam.gserviceaccount.com"
-          --set-env-vars "GOOGLE_CLOUD_PROJECT=$PROJECT,GOOGLE_CLOUD_LOCATION=global,LLM_PROVIDER=vertex,CASES_STORE=firestore,VERIFIER_CACHE_STORE=firestore,TEXTILE_ENGINE=on,TEXTILE_FAST_PATH=0.95,TEXTILE_PROMPT=v2,DAILY_SPEND_CAP_USD=25,DAILY_SPEND_CLIENT_SHARE=1,TRUSTED_PROXY_CIDRS=169.254.169.126/32,CASE_OWNERSHIP=on,PHARMA_ENGINE=on,PHARMA_FAST_PATH=0.85,USMCA_ENGINE=on,USMCA_FAST_PATH=0.95,FALLBACK_ENGINE_MODEL=gemini-3.8-flash,CASE_AGENT_MODEL=gemini-3.8-flash,FALLBACK_ENGINE_LOCATION=global,ENGINE_ATTEMPTS=1,LLM_CALL_GAP=8s,LLM_COOL_DOWN=60s,LLM_MAX_IN_FLIGHT=4,VERIFIER_PANEL=on,NEAR_MISS_ADVICE=on,FOLLOW_ADVICE=on,DUTY_LIVE_MFN=on,STREAM_PREDICT=on,HTS_SUGGEST=on,EXPORT_CFR177=on,BOM_VERSIONS=on,TEAMS=on,TEAMS_AUDIENCE=88903435351-i8mugbokimlne3ns8rlsql93qrc7mths.apps.googleusercontent.com,API_KEYS=on,STRICT_AUTH=on,REQUIRE_BEARER=on,USMCA_RULES_EXT=on,ATIGA_CHECK=on,BROKER_WORKFLOW=on,ERP_IMPORT=on,USAGE_METERING=on,ADMIN_CONSOLE=on,RETENTION=on,AUDIT_EXPORT=on,STATUS_PAGE=on,TARIFF_WATCH=on,SUPPLIER_DECLARATIONS=on,ADCVD_CHECK=on,ADCVD_SCOPE_READER=on,ADCVD_READER_MODEL=gemini-4-argon,TEXTILE_RULES=on,CACHE_PURGE=on,WEBHOOKS=on,BLOB_ENCRYPTION=kms,BLOB_ENCRYPTION_KMS_KEY=projects/$PROJECT/locations/us-central1/keyRings/op-keys/cryptoKeys/op-cache"
+          --set-env-vars "GOOGLE_CLOUD_PROJECT=$PROJECT,GOOGLE_CLOUD_LOCATION=global,LLM_PROVIDER=vertex,CASES_STORE=firestore,VERIFIER_CACHE_STORE=firestore,TEXTILE_ENGINE=on,TEXTILE_FAST_PATH=0.95,TEXTILE_PROMPT=v2,DAILY_SPEND_CAP_USD=25,DAILY_SPEND_CLIENT_SHARE=1,TRUSTED_PROXY_CIDRS=169.254.169.126/32,CASE_OWNERSHIP=on,PHARMA_ENGINE=on,PHARMA_FAST_PATH=0.85,USMCA_ENGINE=on,USMCA_FAST_PATH=0.95,FALLBACK_ENGINE_MODEL=gemini-3.8-flash,CASE_AGENT_MODEL=gemini-3.8-flash,FALLBACK_ENGINE_LOCATION=global,ENGINE_ATTEMPTS=1,LLM_CALL_GAP=3s,LLM_COOL_DOWN=60s,LLM_MAX_IN_FLIGHT=4,VERIFIER_PANEL=on,NEAR_MISS_ADVICE=on,FOLLOW_ADVICE=on,DUTY_LIVE_MFN=on,STREAM_PREDICT=on,HTS_SUGGEST=on,EXPORT_CFR177=on,BOM_VERSIONS=on,TEAMS=on,TEAMS_AUDIENCE=88903435351-i8mugbokimlne3ns8rlsql93qrc7mths.apps.googleusercontent.com,API_KEYS=on,STRICT_AUTH=on,REQUIRE_BEARER=on,USMCA_RULES_EXT=on,ATIGA_CHECK=on,BROKER_WORKFLOW=on,ERP_IMPORT=on,USAGE_METERING=on,ADMIN_CONSOLE=on,RETENTION=on,AUDIT_EXPORT=on,STATUS_PAGE=on,TARIFF_WATCH=on,SUPPLIER_DECLARATIONS=on,ADCVD_CHECK=on,ADCVD_SCOPE_READER=on,ADCVD_READER_MODEL=gemini-4-argon,TEXTILE_RULES=on,CACHE_PURGE=on,WEBHOOKS=on,BLOB_ENCRYPTION=kms,BLOB_ENCRYPTION_KMS_KEY=projects/$PROJECT/locations/us-central1/keyRings/op-keys/cryptoKeys/op-cache"
           --set-secrets "ADMIN_TOKEN=origin-proof-admin-token:latest,AUDIT_ACTOR_KEY=audit-actor-key:latest,WEBHOOKS_SECRET_KEY=webhooks-secret-key:latest"
           --timeout=900
           --min-instances 0
-          --max-instances 3
+          --max-instances 5
+          --concurrency 10
           --no-traffic --tag candidate
       # The new revision serves no traffic yet (#845). It is smoked against real
       # Vertex on its tag URL and only then takes traffic; if the smoke fails,
