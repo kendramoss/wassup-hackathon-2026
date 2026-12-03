@@ -22,7 +22,7 @@ fail=0
 post() { # name body -> sets code, out
   local n=$1
   code=$(curl -sS -o "$tmp/$n" -w '%{http_code}' --max-time 120 \
-    -H "Authorization: Bearer $token" -H 'Content-Type: application/json'     -H 'X-Client-IP: deploy-smoke' \
+    -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -H 'X-Client-IP: deploy-smoke' \
     --data-binary "$2" "$url/v1/products/family-check") || code=000
   out=$(cat "$tmp/$n" 2>/dev/null || true)
 }
