@@ -32,7 +32,7 @@ If `DAILY_SPEND_CAP_USD` was also raised for the event, restore it with `--updat
 
 ## 2. Always-on backend instance (D59) — DONE
 
-Runtime and deploy configuration both use zero minimum instances. The live backend had no `minScale` annotation when checked on 26 Nov 2026, and `.github/workflows/deploy.yml` has set `--min-instances 0` since #822. No revert command is needed.
+Runtime and deploy configuration both use zero minimum instances. The live backend had no `minScale` annotation when checked on 26 Nov 2026, and `.github/workflows/deploy.yml` set `--min-instances 0` from #822 until demo days; step 3 covers the 3–5 Dec change.
 
 Verify (`minScale` should be `0` or absent):
 
@@ -42,6 +42,17 @@ $j = & $gcloud run services describe backend --project $project --region $region
 ```
 
 Evidence and the full Cloud Run inventory are in `docs/audit-m3-evidence.md`.
+
+## 3. Demo-day scaling (#1339, #1188, D983)
+
+- Applied 3 Dec 2026 in `.github/workflows/deploy.yml`: backend `--concurrency 10 --min-instances 1 --max-instances 6`, `LLM_MAX_IN_FLIGHT=8`, `LLM_CALL_GAP=3s`; frontend `--min-instances 1`.
+- Revert after 5 Dec with a PR: backend back to `--min-instances 0` and frontend without `--min-instances` (both cost an always-on instance). Keep or drop the concurrency, instance cap and gate values based on what demo days showed.
+
+Verify (`minScale` should be `0` or absent after the revert):
+
+```powershell
+foreach ($s in "backend","frontend") { $j = & $gcloud run services describe $s --project $project --region $region --format=json 2>$null | ConvertFrom-Json; "$s minScale=" + $j.spec.template.metadata.annotations.'autoscaling.knative.dev/minScale' }
+```
 
 ## Gotchas
 
