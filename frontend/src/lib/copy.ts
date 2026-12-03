@@ -16,7 +16,7 @@ export const copy = {
   // The background task queue, bottom right on every page: checks and plan
   // searches sent to the background so another check can start meanwhile.
   queue: {
-    title: "Running in the background",
+    title: "Background tasks",
     toBackground: "Run in background",
     toBackgroundHint: "Start another check while this one runs. It shows at the bottom right.",
     keepOpen: "Keep this tab open until it finishes.",
@@ -31,6 +31,8 @@ export const copy = {
     showList: "Show the list",
     show: (n: number) => `${n} running`,
     allDone: "All done",
+    none: "No tasks",
+    empty: "Nothing here yet. While a check or a plan search runs, choose “Run in background” to keep it going here and start another check.",
     someFailed: "One did not finish",
     to: (country: string) => `to ${country}`,
   },
