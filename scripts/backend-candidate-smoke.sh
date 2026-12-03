@@ -6,6 +6,9 @@
 # Usage: backend-candidate-smoke.sh CANDIDATE_URL ID_TOKEN [EXPECTED_FAMILY]
 # Inputs are synthetic. Bad requests are rejected before any model call.
 # The token is never printed. Results go to stdout and, in Actions, the job summary.
+# Requests carry X-Client-IP "deploy-smoke" (#1325): with TRUSTED_PROXY_CIDRS set,
+# the smoke has its own rate and spend key, so visitors who used up their share
+# cannot fail a deploy (#1270), and the smoke does not spend theirs.
 set -euo pipefail
 
 url=${1:?candidate URL}
@@ -19,7 +22,7 @@ fail=0
 post() { # name body -> sets code, out
   local n=$1
   code=$(curl -sS -o "$tmp/$n" -w '%{http_code}' --max-time 120 \
-    -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
+    -H "Authorization: Bearer $token" -H 'Content-Type: application/json'     -H 'X-Client-IP: deploy-smoke' \
     --data-binary "$2" "$url/v1/products/family-check") || code=000
   out=$(cat "$tmp/$n" 2>/dev/null || true)
 }
