@@ -81,7 +81,7 @@ jobs:
       # every signed-out visitor shares one client key (#1270). Only IAM
       # invokers (frontend@, the deployer, webhook-sweeper) can reach the
       # backend, so trusting that address trusts only their X-Client-IP.
-      # Demo days 3-5 Dec (#1339, #1188, D985): 10 requests per instance so Cloud
+      # Demo days 3-5 Dec (#1339, #1188, D987): 10 requests per instance so Cloud
       # Run adds instances, each with its own LLM_MAX_IN_FLIGHT slots; one warm
       # instance. Revert per docs/POST-PRESENTATION-REVERT.md step 3.
       - run: >-

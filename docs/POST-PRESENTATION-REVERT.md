@@ -43,7 +43,7 @@ $j = & $gcloud run services describe backend --project $project --region $region
 
 Evidence and the full Cloud Run inventory are in `docs/audit-m3-evidence.md`.
 
-## 3. Demo-day scaling (#1339, #1188, D985)
+## 3. Demo-day scaling (#1339, #1188, D987)
 
 - Applied 3 Dec 2026 in `.github/workflows/deploy.yml`: backend `--concurrency 10 --min-instances 1 --max-instances 6`, `LLM_MAX_IN_FLIGHT=8`, `LLM_CALL_GAP=3s`; frontend `--min-instances 1`.
 - Revert after 5 Dec with a PR: backend back to `--min-instances 0` and frontend without `--min-instances` (both cost an always-on instance). Keep or drop the concurrency, instance cap and gate values based on what demo days showed.
