@@ -252,6 +252,9 @@ func (c *Cache) Verify(ctx context.Context, t Task) (Result, error) {
 	if r.ToolErrors > 0 { // reached without some evidence: let the next run verify again
 		return r, nil
 	}
+	if r.FallbackCalls > 0 { // another model answered; the key names this one (#1344)
+		return r, nil
+	}
 	if b, err := json.Marshal(r); err == nil {
 		if stale {
 			key = c.repairSlot(key)

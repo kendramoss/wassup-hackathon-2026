@@ -15,7 +15,7 @@ import { unpricedReason } from "@/lib/unpriced";
 import { Elapsed, ErrorBox, Footer, Main, Next, NextSteps } from "../chrome";
 import { hasAnyMoney, moneySummary } from "../money-drawer";
 import { OPS_UNREADABLE, OperationalFields, opsErrorText, useOpsValidity } from "../operational-fields";
-import { BandNet, NotCheckedBanner, OpsDetail, OpsScope, StaleMoneyBanner } from "../ops-result";
+import { BandNet, NotCheckedBanner, OpsDetail, OpsScope, StaleMoneyBanner, taxToday } from "../ops-result";
 import { isCostRejection, leadLoses, netText } from "../ops-view";
 import { PrefillBar } from "../money-prefill";
 import { PlanRuleChip, PlanRuleNote, planRuleCaption } from "../plan-rule";
@@ -488,6 +488,7 @@ function PlanSearch({ id, c, setCase }: CaseCtx) {
           hasImportValue={(c.economics?.annual_import_value_usd ?? 0) > 0}
           rates={c.economics?.duty_rates}
           from={currentOrigin(c)?.country ?? c.prediction?.origin_country}
+          today={taxToday(c.economics, currentOrigin(c)?.country ?? c.prediction?.origin_country)}
           onAddImportValue={() => setShowMoney(true)}
           demoted={stale ? 0 : demoted}
           objective={result.objective}
@@ -542,7 +543,7 @@ function PlanSearch({ id, c, setCase }: CaseCtx) {
             comes after. Money inputs open in a drawer. */}
         {/* Top to bottom: the decision (band), every move searched, then why
             (left) beside what to do next (right); the rest folds (17 Oct). */}
-        {result && <AllMoves result={result} onDraft={draft} stale={stale} hasImportValue={(c.economics?.annual_import_value_usd ?? 0) > 0} product={c.product} asOf={c.date} />}
+        {result && <AllMoves result={result} onDraft={draft} stale={stale} hasImportValue={(c.economics?.annual_import_value_usd ?? 0) > 0} product={c.product} asOf={c.date} today={taxToday(c.economics, currentOrigin(c)?.country ?? c.prediction?.origin_country)} from={currentOrigin(c)?.country ?? c.prediction?.origin_country} />}
         {result && (
           <div>
             {lead && (
@@ -737,9 +738,11 @@ function PlanBand({
   hasImportValue,
   rates,
   from,
+  today,
   onAddImportValue,
 }: {
   hasImportValue: boolean;
+  today?: number | null;
   rates?: Record<string, number>;
   from?: string | null;
   onAddImportValue: () => void;
@@ -814,7 +817,7 @@ function PlanBand({
                 {hasImportValue ? "Edit money inputs" : "Add import value"}
               </button>
             </>
-          ) : <BandNet plan={plan} below={below} stale={stale} objective={objective} />}
+          ) : <BandNet plan={plan} below={below} stale={stale} objective={objective} today={today} />}
         </div>
       </div>
     </section>
@@ -1009,7 +1012,7 @@ function Reasoning({ text }: { text: string }) {
   );
 }
 
-function AllMoves({ result, onDraft, stale, hasImportValue, product, asOf }: { result: PlanResult; onDraft: (key: string) => void; stale?: boolean; hasImportValue: boolean; product?: Product | null; asOf?: string | null }) {
+function AllMoves({ result, onDraft, stale, hasImportValue, product, asOf, today, from }: { result: PlanResult; onDraft: (key: string) => void; stale?: boolean; hasImportValue: boolean; product?: Product | null; asOf?: string | null; today?: number | null; from?: string | null }) {
   const rejected = result.rejected ?? [];
   // Shown plans first, then the rest closest first (precedent check, then
   // net), matching the band (DESIGN.md: "every row greyed, closest first");
@@ -1048,6 +1051,12 @@ function AllMoves({ result, onDraft, stale, hasImportValue, product, asOf }: { r
           {plans} of {moves} moves are backed by a past decision
         </span>
       </div>
+      {/* #1361: the yearly savings below are measured against this. */}
+      {today != null && !stale ? (
+        <p className="mt-2 text-sm">
+          You pay <span className="font-medium">{money(today)}</span> import tax a year today{from ? <>, making it in {from}</> : null}. Each saving below comes off this.
+        </p>
+      ) : null}
       {storedOrder ? <p className="duo mt-2 text-xs text-dim">{copy.plan.tier.stored}</p> : null}
       {planRuleCaption(result) ? <p className="duo mt-2 max-w-[80ch] text-xs text-dim">{planRuleCaption(result)}</p> : null}
       <div className="relative mt-3 overflow-x-auto">

@@ -112,14 +112,14 @@ func (a *api) importProduct(w http.ResponseWriter, r *http.Request) {
 	}
 	if m.AnnualImportValueUSD > 0 || len(m.GroupCosts) > 0 || len(m.DutyRates) > 0 {
 		out["economics"] = planner.Economics{Illustrative: true, AnnualImportValueUSD: m.AnnualImportValueUSD, GroupCosts: m.GroupCosts, DutyRates: m.DutyRates}
-		if len(m.DutyRates) > 0 {
-			sources["duty_rates"] = "file"
-		}
 		if m.AnnualImportValueUSD > 0 {
 			sources["annual_import_value_usd"] = "file"
 		}
 		if len(m.GroupCosts) > 0 {
 			sources["group_costs"] = "file"
+		}
+		if len(m.DutyRates) > 0 {
+			sources["duty_rates"] = "file" // #1328
 		}
 	}
 	if len(sources) > 0 {

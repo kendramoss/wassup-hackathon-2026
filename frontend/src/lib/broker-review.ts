@@ -215,6 +215,11 @@ export function ownerFailure(e: { status?: number; code?: string; message?: stri
   if (action === "revoke" && e.status === 404) return "That link no longer exists. The list is up to date now.";
   if (e.status === 404) return "This check was not found. It may have been deleted.";
   if (e.code === "audit_unavailable") return "The audit trail is unavailable, so nothing was changed. Try again in a moment.";
+  // A plan that is no longer in the latest search: a plain sentence, never
+  // the server's code ("Invalid input: move_key:not_found.").
+  if (e.status === 400 && /move_key:not_found|plan_index:invalid|plan:missing/.test(e.message ?? ""))
+    return "This plan is not in your latest plan search, so it couldn't be sent. Pick a plan again in step 3, then send it.";
+  if (e.status === 400 && /move_key:rejected/.test(e.message ?? "")) return "This plan did not pass the check, so it can't be sent to a broker.";
   if (e.status === 400) return e.message ? e.message[0].toUpperCase() + e.message.slice(1) + (/[.!?]$/.test(e.message) ? "" : ".") : "That request wasn't valid.";
   return null;
 }

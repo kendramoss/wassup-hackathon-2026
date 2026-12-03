@@ -3,6 +3,7 @@ package confidential_test
 import (
 	"errors"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential"
@@ -47,11 +48,15 @@ func TestCompanyPartyNameIsStillRefused(t *testing.T) {
 		"Parts:\n- lens: supplier Tarquin Oddleigh at China suppliers, China\n",
 	}
 	for i, text := range texts {
-		if out, err := projectLegacy(t, "c1332no"+strconv.Itoa(i), text); !errors.Is(err, confidential.ErrTabularParty) {
-			t.Errorf("legacy %d: not refused (%v): %q", i, err, out)
+		out, err := projectLegacy(t, "c1332no"+strconv.Itoa(i), text)
+		leftOutOrRefused(t, "legacy "+strconv.Itoa(i), err, out)
+		if err == nil && (strings.Contains(out, "Brightway") || strings.Contains(out, "Ltd") || strings.Contains(out, "contact")) {
+			t.Errorf("legacy %d: a company party name was sent: %q", i, out)
 		}
-		if out, err := matrixRaw(t, "c1332nor"+strconv.Itoa(i), text); !errors.Is(err, confidential.ErrTabularParty) {
-			t.Errorf("raw %d: not refused (%v): %q", i, err, out)
+		out, err = matrixRaw(t, "c1332nor"+strconv.Itoa(i), text)
+		leftOutOrRefused(t, "raw "+strconv.Itoa(i), err, out)
+		if err == nil && (strings.Contains(out, "Brightway") || strings.Contains(out, "Ltd") || strings.Contains(out, "contact")) {
+			t.Errorf("raw %d: a company party name was sent: %q", i, out)
 		}
 	}
 }

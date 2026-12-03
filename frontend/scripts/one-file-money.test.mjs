@@ -14,7 +14,7 @@ afterEach(() => {
 
 test("a money file is told to put its numbers in the parts list", () => {
   assert.match(MONEY_FILE, /money file, not a parts list/);
-  assert.match(MONEY_FILE, /Unit cost at <plant> \(USD\)/);
+  assert.match(MONEY_FILE, /Unit cost in <country> \(USD\)/);
   assert.match(MONEY_FILE, /Duty rate <country> \(%\)/);
   assert.doesNotMatch(MONEY_FILE, /type the second plant/);
 });

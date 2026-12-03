@@ -97,11 +97,16 @@ function Draft({ id, c, setCase }: CaseCtx) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => void fetchDraft(), [id, move, target]);
 
+  // The full letter (Part 177) leaves "[FILL IN: what]" blanks: one field
+  // each, named by its own hint, in letter order (4 Dec). A bare "[FILL IN]"
+  // has no name, so it stays highlighted in the letter.
+  const blanks = useMemo(() => (format === "cfr177" ? fillInBlanks(draft?.content ?? "") : []), [format, draft]);
+
   const text = useMemo(() => {
     let t = draft?.content ?? "";
-    for (const f of fields) if (values[f.key]?.trim()) t = t.split(f.key).join(values[f.key].trim());
+    for (const f of [...fields, ...blanks]) if (values[f.key]?.trim()) t = t.split(f.key).join(values[f.key].trim());
     return t;
-  }, [draft, values]);
+  }, [draft, values, blanks]);
 
   // The letter is only what would be filed; the reviewer notes come apart
   // from it (draft.notes) and show on screen only, never printed or
@@ -178,6 +183,43 @@ function Draft({ id, c, setCase }: CaseCtx) {
             )}
             {format === "cfr177" && <p className="duo -mt-2 text-xs text-dim">{copy.jurisdiction.part177Help}</p>}
             {format === "cfr177" ? <p className="duo -mt-3 text-xs text-dim">Each highlighted [FILL IN] is something the check doesn&apos;t know: complete or delete it before filing.</p> : null}
+            {format === "cfr177" && blanks.length > 0 && (
+              <section className="biz-card flex flex-col gap-3.5 p-6" aria-labelledby={`${formId}-blanks`}>
+                <h2 id={`${formId}-blanks`} className="text-base font-semibold">
+                  Fill in the blanks
+                </h2>
+                <form className="flex flex-col gap-3.5" onSubmit={(e) => e.preventDefault()}>
+                  {(moreFields ? blanks : blanks.slice(0, FIRST_BLANKS)).map((f) => (
+                    <div key={f.key} className="flex flex-col gap-1.5">
+                      <label htmlFor={`${formId}${f.key}`} className="text-sm font-medium text-body">
+                        {f.label}
+                      </label>
+                      {f.area ? (
+                        <textarea
+                          id={`${formId}${f.key}`}
+                          className="duo min-h-20 w-full rounded-[10px] border-0 bg-white px-3.5 py-2.5 text-[15px] shadow-[inset_0_0_0_1px_rgba(19,33,58,0.16)]"
+                          value={values[f.key] ?? ""}
+                          onChange={(e) => setValues({ ...values, [f.key]: e.target.value })}
+                        />
+                      ) : (
+                        <input
+                          id={`${formId}${f.key}`}
+                          className="min-h-11 w-full rounded-[10px] border-0 bg-white px-3.5 text-[15px] shadow-[inset_0_0_0_1px_rgba(19,33,58,0.16)]"
+                          value={values[f.key] ?? ""}
+                          onChange={(e) => setValues({ ...values, [f.key]: e.target.value })}
+                        />
+                      )}
+                    </div>
+                  ))}
+                </form>
+                {!moreFields && blanks.length > FIRST_BLANKS ? (
+                  <button type="button" className="inline-flex min-h-11 items-center self-start text-sm text-ok hover:underline" onClick={() => setMoreFields(true)}>
+                    Show all {blanks.length} blanks
+                  </button>
+                ) : null}
+                <p className="text-xs text-dim">Fills the letter&apos;s blanks as you type. Nothing is sent.</p>
+              </section>
+            )}
             {format === "markdown" && (
               <section className="biz-card flex flex-col gap-3.5 p-6" aria-labelledby={`${formId}-who`}>
                 <h2 id={`${formId}-who`} className="text-base font-semibold">
@@ -244,7 +286,9 @@ function Draft({ id, c, setCase }: CaseCtx) {
                     id={id}
                     c={c}
                     setCase={setCase}
-                    selection={{ move: move ?? null, target: target ?? null, format }}
+                    // The same plan the draft above shows (#1342): a plan_index when
+                    // the link names no country, else the move and country.
+                    selection={{ move: pick.move_key ?? null, target: pick.target ?? null, plan_index: pick.plan_index ?? null, format }}
                     draftLabel={defaulted ? "the shown plan" : move ? "the chosen move" : "the current setup"}
                     ready={Boolean(draft)}
                   />
@@ -299,6 +343,23 @@ function Draft({ id, c, setCase }: CaseCtx) {
       </Footer>
     </>
   );
+}
+
+// The blanks shown before "Show all": who asks and who signs come first in
+// the letter.
+const FIRST_BLANKS = 6;
+
+/** Each distinct "[FILL IN: hint]" in a letter, in order, named by its hint. */
+export function fillInBlanks(content: string): { key: string; label: string; area: boolean }[] {
+  const seen = new Set<string>();
+  const out: { key: string; label: string; area: boolean }[] = [];
+  for (const m of content.matchAll(/\[FILL IN: ([^\]\n]+)\]/g)) {
+    if (seen.has(m[0])) continue;
+    seen.add(m[0]);
+    const hint = m[1].trim();
+    out.push({ key: m[0], label: hint[0].toUpperCase() + hint.slice(1), area: hint.length > 40 });
+  }
+  return out;
 }
 
 // Kept here for existing imports; it lives in ../letter.

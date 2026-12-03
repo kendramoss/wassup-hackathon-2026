@@ -87,7 +87,7 @@ export const copy = {
     bomDrop: "Drag and drop your bill of materials",
     bomDropActive: "Release to import",
     bomFormats: "CSV, Excel (.xlsx), PDF, or a photo or scan (PNG, JPEG, WebP)",
-    bomMediaHelp: "Up to 4 files, 8 MB together (a spreadsheet at most 5 MB), 10 PDF pages. Everything is read into a table you check.",
+    bomMediaHelp: "Up to 4 files, 8 MB together (a spreadsheet at most 5 MB), 10 PDF pages. Everything is read into a table you check. Supplier names and contact details aren't needed for a check, so you can leave them out of your file. Any that are in it are left out or hidden before anything is sent.",
     bomPhoto: "Take a photo",
     bomReading: "Reading the document…",
     bomBrowse: "Browse files",
@@ -99,7 +99,7 @@ export const copy = {
     bomSamplePhotoNote: "a synthetic, tilted rendering of the same table, to try photo import",
     bomTemplate: "Download CSV template",
     bomColumnsTitle: "Column format",
-    bomColumnsNote: "Headers ignore case. A spreadsheet is read as it is shown and drafted into parts you check. Columns named qty, unit, unit cost, annual units, unit price, HTS and HTS edition are kept as written. HTS, imports a year, unit costs at each plant and duty rates fill in the money inputs. A PDF or photo is read as text.",
+    bomColumnsNote: "Headers ignore case. A spreadsheet is read as it is shown and drafted into parts you check. Columns named qty, unit, unit cost, annual units, unit price, HTS and HTS edition are kept as written, and HTS, imports a year, each plant's costs and duty rates fill in the money inputs. A PDF or photo is read as text.",
     bomColumns: [
       { field: "name", required: true, format: "Text. Also: component, part, item, description", example: "Motor-fan assembly" },
       { field: "country", required: true, format: "Country where it is made. Also: made in, origin, COO", example: "China" },
@@ -107,9 +107,9 @@ export const copy = {
       { field: "group", required: false, format: "Operation group from the product family", example: "pcba" },
       { field: "type", required: false, format: "component (default), operation or plant", example: "component" },
       { field: "plant_capabilities", required: false, format: "Groups the plant could also do, separated by ;", example: "pcba; motor_fan_assembly" },
-      { field: "unit cost (USD)", required: false, format: "Cost of one per finished unit at the row's plant. Needs annual units", example: "4.20" },
-      { field: "unit cost at <plant> (USD)", required: false, format: "Cost of one if made at another plant of the list, one column per plant", example: "3.60" },
-      { field: "duty rate <country> (%)", required: false, format: "Duty on imports from that country, in the first row. Else from the HTS code", example: "16.4" },
+      // #1328: one file holds the parts and the money for every plant.
+      { field: "unit cost in <country> (USD)", required: false, format: "The part's cost at that country's plant, one column per plant. Also: unit cost at <plant>", example: "3.40" },
+      { field: "duty rate <country> (%)", required: false, format: "Duty rate for that origin; overrides the rate from the HTS code", example: "16.4" },
     ],
   },
 

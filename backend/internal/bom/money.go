@@ -3,6 +3,7 @@ package bom
 import (
 	"fmt"
 	"math"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -16,31 +17,87 @@ import (
 //	annual_units     finished units imported a year (the first non-empty cell)
 //	unit_price_usd   import price of one finished unit (the first non-empty cell)
 //	hts              the product's HTS subheading (the first non-empty cell)
-//	Unit cost at <plant> (USD)  the row's unit cost if made at that plant (#1328)
-//	Duty rate <country> (%)     the duty rate on imports from that country (#1328)
+//
+//	unit cost at <plant> (USD)   the same part's cost at another plant (#1328)
+//	duty rate <country> (%)       the duty rate for that origin (the first non-empty cell)
 //
 // A group's yearly cost at a plant is the sum of its rows' unit cost × qty ×
-// annual units; the yearly import value is annual units × unit price.
+// annual units; the yearly import value is annual units × unit price. With
+// "unit cost at" columns one file holds both plants' costs, so the money
+// inputs start filled for every plant it names.
 type Money struct {
 	HTS                  string                        `json:"hts,omitempty"`
 	AnnualUnits          float64                       `json:"annual_units,omitempty"`
 	UnitPriceUSD         float64                       `json:"unit_price_usd,omitempty"`
 	AnnualImportValueUSD float64                       `json:"annual_import_value_usd,omitempty"`
 	GroupCosts           map[string]map[string]float64 `json:"group_costs,omitempty"`
-	// DutyRates are the file's own duty rates by origin (0.164 = 16.4%, #1328).
+	// DutyRates is the duty rate by origin country the file states, as a
+	// fraction (16.4% is 0.164), keyed by canonical country name.
 	DutyRates map[string]float64 `json:"duty_rates,omitempty"`
-	// OtherPlant are the part rows' costs at other plants, from the "Unit
-	// cost at <plant> (USD)" columns, for the source import's join (#1328).
-	// They are also in GroupCosts.
-	OtherPlant []OtherPlantCost `json:"-"`
 }
 
-// OtherPlantCost is one part row's cost per finished unit (unit cost x qty)
-// at a plant other than its own.
-type OtherPlantCost struct {
-	Name    string
+// PlantCostColumn is a "Unit cost at <plant> (USD)" or "Unit cost in
+// <country> (USD)" column: Country when the header names a country (its one
+// plant), else Plant as written.
+type PlantCostColumn struct {
+	Index   int
 	Plant   string
-	PerUnit float64
+	Country string
+}
+
+// DutyColumn is a "Duty rate <country> (%)" column; Country is canonical.
+type DutyColumn struct {
+	Index   int
+	Country string
+}
+
+var (
+	plantCostHeader = regexp.MustCompile(`(?i)^unit cost (?:at|in)\s+(.+?)\s*(?:\(usd\)|usd)?$`)
+	dutyHeader      = regexp.MustCompile(`(?i)^duty rate\s+(?:for\s+|in\s+)?(.+?)\s*(?:\(%\)|%)?$`)
+)
+
+// PlantCostColumns returns the header's "Unit cost at <plant>" and "Unit
+// cost in <country>" columns.
+func PlantCostColumns(header []string) []PlantCostColumn {
+	var out []PlantCostColumn
+	for i, h := range header {
+		if m := plantCostHeader.FindStringSubmatch(strings.TrimSpace(h)); m != nil && strings.TrimSpace(m[1]) != "" {
+			name := strings.TrimSpace(m[1])
+			country, ok := domain.KnownCountry(name) // "Johor" is a plant, not a country
+			if !ok {
+				country = ""
+			}
+			out = append(out, PlantCostColumn{Index: i, Plant: name, Country: country})
+		}
+	}
+	return out
+}
+
+// DutyColumns returns the header's "Duty rate <country> (%)" columns whose
+// country is recognised.
+func DutyColumns(header []string) []DutyColumn {
+	var out []DutyColumn
+	for i, h := range header {
+		if m := dutyHeader.FindStringSubmatch(strings.TrimSpace(h)); m != nil {
+			if c, ok := domain.KnownCountry(m[1]); ok {
+				out = append(out, DutyColumn{Index: i, Country: c})
+			}
+		}
+	}
+	return out
+}
+
+// isPlantCostHeader reports whether h is a "Unit cost at <plant>" header,
+// which is never the row's own unit cost column.
+func isPlantCostHeader(h string) bool { return plantCostHeader.MatchString(strings.TrimSpace(h)) }
+
+// LookupPlant is the plant ID for a plant name written in a column header:
+// the name as written, or with " plant" added ("Johor" for "Johor plant").
+func (p PlantIDs) LookupPlant(name string) (string, bool) {
+	if id, ok := p.lookup(name, ""); ok {
+		return id, true
+	}
+	return p.lookup(name+" plant", "")
 }
 
 var moneyAliases = map[string][]string{
@@ -88,12 +145,55 @@ func ParseMoney(rows [][]string, opts Options) (Money, []string) {
 	// The plant IDs are Parse's: built once from the same rows, so a cost is
 	// keyed by the ID of the component's plant in the parsed product.
 	ids := NewPlantIDs(rows)
-	atPlants, duties, warnings := ExtraColumns(rows[0], ids)
-	at := func(row []string, i int) string {
-		if i < len(row) {
-			return strings.TrimSpace(row[i])
+	plantCols, dutyCols := PlantCostColumns(rows[0]), DutyColumns(rows[0])
+	var warnings []string
+	// colPlant is each plant column's plant ID: by country, the one plant
+	// there; else by name.
+	colPlant := map[int]string{}
+	byCountry := map[string]map[string]bool{}
+	for _, row := range rows[1:] {
+		name, country := "", ""
+		if i, ok := col["name"]; ok && i < len(row) {
+			name = strings.TrimSpace(row[i])
 		}
-		return ""
+		if i, ok := col["country"]; ok && i < len(row) {
+			country = domain.NormalizeCountry(row[i])
+		}
+		if name == "" || country == "" {
+			continue
+		}
+		plant, kind := "", ""
+		if i, ok := col["plant"]; ok && i < len(row) {
+			plant = strings.TrimSpace(row[i])
+		}
+		if i, ok := col["type"]; ok && i < len(row) {
+			kind = strings.ToLower(strings.TrimSpace(row[i]))
+		}
+		if byCountry[country] == nil {
+			byCountry[country] = map[string]bool{}
+		}
+		byCountry[country][ids.ID(rowPlantName(kind, name, plant, country), country)] = true
+	}
+	for _, pc := range plantCols {
+		header := clip(rows[0][pc.Index])
+		if pc.Country != "" {
+			switch len(byCountry[pc.Country]) {
+			case 1:
+				for id := range byCountry[pc.Country] {
+					colPlant[pc.Index] = id
+				}
+			case 0:
+				warnings = append(warnings, fmt.Sprintf("column %q names a country with no plant in the file; its costs are ignored", header))
+			default:
+				warnings = append(warnings, fmt.Sprintf("column %q names a country with more than one plant; name the plant instead (Unit cost at <plant>); its costs are ignored", header))
+			}
+			continue
+		}
+		if id, ok := ids.LookupPlant(pc.Plant); ok {
+			colPlant[pc.Index] = id
+		} else {
+			warnings = append(warnings, fmt.Sprintf("column %q names a plant that is not in the file; its costs are ignored", header))
+		}
 	}
 	type cost struct {
 		group, plant string
@@ -115,22 +215,6 @@ func ParseMoney(rows [][]string, opts Options) (Money, []string) {
 				warnings = append(warnings, fmt.Sprintf("row %d: annual units %q is not a number; ignored", line, v))
 			}
 		}
-		for _, d := range duties {
-			if v := at(row, d.Index); v != "" && m.DutyRates[d.Country] == 0 {
-				if _, done := m.DutyRates[d.Country]; done {
-					continue
-				}
-				f, ok := dutyRate(v)
-				if !ok {
-					warnings = append(warnings, fmt.Sprintf("row %d: duty rate for %s %q is not a percent from 0 to 100; ignored", line, d.Country, v))
-					continue
-				}
-				if m.DutyRates == nil {
-					m.DutyRates = map[string]float64{}
-				}
-				m.DutyRates[d.Country] = f
-			}
-		}
 		if v := cell(row, "unit_price"); v != "" && m.UnitPriceUSD == 0 {
 			if f, ok := amount(v); ok {
 				m.UnitPriceUSD = f
@@ -138,22 +222,30 @@ func ParseMoney(rows [][]string, opts Options) (Money, []string) {
 				warnings = append(warnings, fmt.Sprintf("row %d: unit price %q is not a number; ignored", line, v))
 			}
 		}
+		for _, dc := range dutyCols {
+			v := ""
+			if dc.Index < len(row) {
+				v = strings.TrimSpace(row[dc.Index])
+			}
+			if v == "" || m.DutyRates[dc.Country] != 0 {
+				continue
+			}
+			f, ok := amount(strings.TrimSuffix(v, "%"))
+			if !ok || f > 100 {
+				warnings = append(warnings, fmt.Sprintf("row %d: duty rate %q for %s is not a percentage from 0 to 100; ignored", line, clip(v), dc.Country))
+				continue
+			}
+			if m.DutyRates == nil {
+				m.DutyRates = map[string]float64{}
+			}
+			m.DutyRates[dc.Country] = math.Round(f*1e6) / 1e8 // 16.4% is 0.164, not 0.16399999999999998
+		}
 		// Parse rejects a row without a name or country (and fails the import),
 		// so it creates no cost here.
 		if cell(row, "name") == "" || domain.NormalizeCountry(cell(row, "country")) == "" {
 			continue
 		}
 		if strings.ToLower(cell(row, "type")) == "plant" {
-			continue
-		}
-		v := cell(row, "unit_cost")
-		var others []PlantCostColumn
-		for _, pc := range atPlants {
-			if at(row, pc.Index) != "" {
-				others = append(others, pc)
-			}
-		}
-		if v == "" && len(others) == 0 {
 			continue
 		}
 		g, ok := matchGroup(cell(row, "group"), opts.Template)
@@ -166,37 +258,39 @@ func ParseMoney(rows [][]string, opts Options) (Money, []string) {
 				qty = qf
 			}
 		}
-		plant, known := ids.lookup(cell(row, "plant"), cell(row, "country"))
-		if v != "" {
+		// add records one cost of this row's part at plant.
+		add := func(v, plant, what string) {
 			f, ok := amount(v)
-			switch {
-			case !ok:
-				warnings = append(warnings, fmt.Sprintf("row %d: unit cost %q is not a number; ignored", line, v))
-			case !finite(f * qty):
-				warnings = append(warnings, fmt.Sprintf("row %d: unit cost times qty is too large; ignored", line))
-			case !known:
+			if !ok {
+				warnings = append(warnings, fmt.Sprintf("row %d: %s %q is not a number; ignored", line, what, clip(v)))
+				return
+			}
+			perUnit := f * qty
+			if !finite(perUnit) {
+				warnings = append(warnings, fmt.Sprintf("row %d: %s times qty is too large; ignored", line, what))
+				return
+			}
+			costs = append(costs, cost{group: g, plant: plant, perUnit: perUnit})
+		}
+		if v := cell(row, "unit_cost"); v != "" {
+			if plant, ok := ids.lookup(cell(row, "plant"), cell(row, "country")); ok {
+				add(v, plant, "unit cost")
+			} else {
 				warnings = append(warnings, fmt.Sprintf("row %d: plant is not in the product; cost ignored", line))
-			default:
-				costs = append(costs, cost{group: g, plant: plant, perUnit: f * qty})
 			}
 		}
-		for _, pc := range others {
-			if known && pc.ID == plant && v != "" {
-				continue // the row's own plant: its Unit cost is that cost
+		// The same part's cost at the other plants the file names (#1328). A
+		// column for the row's own plant does not add to its unit cost.
+		own, _ := ids.lookup(cell(row, "plant"), cell(row, "country"))
+		for _, pc := range plantCols {
+			plant, ok := colPlant[pc.Index]
+			if !ok || pc.Index >= len(row) || strings.TrimSpace(row[pc.Index]) == "" {
+				continue
 			}
-			w := at(row, pc.Index)
-			f, ok := amount(w)
-			switch {
-			case !ok:
-				warnings = append(warnings, fmt.Sprintf("row %d: unit cost at %s %q is not a number; ignored", line, pc.Plant, w))
-			case !finite(f * qty):
-				warnings = append(warnings, fmt.Sprintf("row %d: unit cost at %s times qty is too large; ignored", line, pc.Plant))
-			default:
-				costs = append(costs, cost{group: g, plant: pc.ID, perUnit: f * qty})
-				if k := strings.ToLower(cell(row, "type")); k == "" || k == "component" {
-					m.OtherPlant = append(m.OtherPlant, OtherPlantCost{Name: cell(row, "name"), Plant: pc.ID, PerUnit: f * qty})
-				}
+			if plant == own && cell(row, "unit_cost") != "" {
+				continue
 			}
+			add(strings.TrimSpace(row[pc.Index]), plant, "unit cost at "+pc.Plant)
 		}
 	}
 	if m.AnnualUnits > 0 && m.UnitPriceUSD > 0 {

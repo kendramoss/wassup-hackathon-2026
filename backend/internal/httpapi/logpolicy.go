@@ -47,7 +47,12 @@ func LogPolicy(models ...string) *logsafe.Policy {
 		classes = append(classes, string(c))
 	}
 	p.Allow("class", logsafe.OneOf(classes...))
-	p.Allow("privacy_reason", logsafe.OneOf(privacyBlockReasons()...))
+	p.Allow("privacy_reason", logsafe.OneOf(append(privacyBlockReasons(), "bad_json", "ambiguous_entity", "too_large", "dangling_ref", "unknown_token", "other")...))
+	p.Allow("event", logsafe.OneOf("stage", "done", "error", "message", "other"))
 	p.Allow("invalid_reason", invalidReasonRule)
+	// #1372: why a streamed frame could not be prepared; the frozen
+	// fail-closed outcome names and the two codes, nothing from the request.
+	p.Allow("privacy_outcome", logsafe.OneOf("unknown_or_forged_token", "stale_or_deleted_context", "invalid_policy_or_key", "unknown_caller_classification", "sanitization_failed", "privacy_service_unavailable"))
+	p.Allow("code", logsafe.OneOf("privacy_blocked", "privacy_unavailable"))
 	return p
 }

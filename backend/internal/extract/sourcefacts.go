@@ -63,8 +63,21 @@ func (sf *SheetFacts) Join(d *Draft) {
 		byName[p.Name] = append(byName[p.Name], i)
 	}
 	comps := map[string][]int{}
+	// Keyed by the name as a fact keeps it (cut at bom.MaxFactValueRunes), so
+	// a long name still joins; two names alike in their kept part are a
+	// duplicate and never join.
 	for i, c := range d.Product.Components {
-		comps[c.Name] = append(comps[c.Name], i)
+		comps[bom.ClipFact(c.Name)] = append(comps[bom.ClipFact(c.Name)], i)
+	}
+	// Operation rows (final assembly, #1328) join the draft's operations by
+	// name the same way; their cost goes to the operation's group and plant.
+	ops := map[string][]int{}
+	for i, o := range d.Product.Operations {
+		ops[bom.ClipFact(o.Name)] = append(ops[bom.ClipFact(o.Name)], i)
+	}
+	plantCountry := map[string]string{}
+	for _, pl := range d.Product.Plants {
+		plantCountry[pl.ID] = pl.Country
 	}
 	_, hasQty := sf.Labels["qty"]
 	_, hasCost := sf.Labels["unit_cost"]
@@ -83,6 +96,10 @@ func (sf *SheetFacts) Join(d *Draft) {
 			}
 			return false
 		}
+		in := comps
+		if p.Operation {
+			in = ops
+		}
 		switch {
 		case tokenName.MatchString(p.Name):
 			why("part name is private, not joined")
@@ -90,14 +107,21 @@ func (sf *SheetFacts) Join(d *Draft) {
 		case len(byName[p.Name]) > 1:
 			why("duplicate part name in the document")
 			continue
-		case len(comps[p.Name]) == 0:
+		case len(in[p.Name]) == 0:
 			why("part is not in the draft")
 			continue
-		case len(comps[p.Name]) > 1:
+		case len(in[p.Name]) > 1:
 			why("duplicate part name in the draft")
 			continue
 		}
-		c := &d.Product.Components[comps[p.Name][0]]
+		var c *domain.Component
+		if p.Operation {
+			// A stand-in: an operation has no code of its own to set.
+			o := d.Product.Operations[ops[p.Name][0]]
+			c = &domain.Component{Name: o.Name, Group: o.Group, Plant: o.Plant, MadeIn: plantCountry[o.Plant]}
+		} else {
+			c = &d.Product.Components[comps[p.Name][0]]
+		}
 		if p.HTS != "" && !has(p.Unclear, "hts") && codeLike.MatchString(p.HTS) {
 			c.HTS = p.HTS
 		}
@@ -113,7 +137,7 @@ func (sf *SheetFacts) Join(d *Draft) {
 			why("currency is not stated as USD in the unit cost column")
 		case sf.AnnualUnits <= 0:
 			why("annual units not given")
-		case hasQty && (p.Qty == "" || has(p.Missing, "qty")):
+		case hasQty && !p.Operation && (p.Qty == "" || has(p.Missing, "qty")): // an operation is done once a unit
 			why("quantity not given")
 		case hasQty && has(p.Unclear, "qty"):
 			why("quantity is not a plain number")
@@ -123,7 +147,7 @@ func (sf *SheetFacts) Join(d *Draft) {
 			why("draft part has no operation group or plant")
 		default:
 			qty := 1.0
-			if hasQty {
+			if hasQty && p.Qty != "" {
 				qty, _ = bom.Amount(p.Qty)
 			}
 			unit, _ := bom.Amount(p.UnitCost)
@@ -141,9 +165,21 @@ func (sf *SheetFacts) Join(d *Draft) {
 				costs[c.Group] = map[string]float64{}
 			}
 			costs[c.Group][c.Plant] += v
+			// The same part at the other plants the file names (#1328): the
+			// group keeps the part's, the plant is the draft's plant of that
+			// name. A column for the part's own plant does not add to it.
+			for _, pc := range p.CostAt {
+				plant := plantFor(d.Product.Plants, pc)
+				if plant == "" || plant == c.Plant {
+					continue
+				}
+				u, ok := bom.Amount(pc.UnitCost)
+				if w := qty * u * sf.AnnualUnits; ok && !math.IsInf(w, 0) && !math.IsNaN(w) && w > 0 {
+					costs[c.Group][plant] += w
+				}
+			}
 		}
 	}
-	sf.joinOtherPlants(d, byName, comps, costs)
 	if len(costs) > 0 {
 		if d.Economics == nil {
 			d.Economics = &planner.Economics{Illustrative: true}
@@ -153,39 +189,6 @@ func (sf *SheetFacts) Join(d *Draft) {
 			d.EconomicsSources = map[string]string{}
 		}
 		d.EconomicsSources["group_costs"] = "file"
-	}
-}
-
-// joinOtherPlants adds the parts' costs at other plants (#1328), read from
-// the "Unit cost at <plant> (USD)" columns of the same rows the draft was
-// parsed from (Draft.OtherPlantCosts), so each plant ID is the draft's own.
-// A cost is joined by exact part name under the rules of the row's own
-// cost: one row and one draft component of that name, a group and annual
-// units. A part whose own plant is that plant keeps its own Unit cost.
-func (sf *SheetFacts) joinOtherPlants(d *Draft, byName, comps map[string][]int, costs map[string]map[string]float64) {
-	if len(d.OtherPlantCosts) == 0 || sf.AnnualUnits <= 0 {
-		return
-	}
-	plants := map[string]bool{}
-	for _, pl := range d.Product.Plants {
-		plants[pl.ID] = true
-	}
-	for _, o := range d.OtherPlantCosts {
-		if tokenName.MatchString(o.Name) || len(byName[o.Name]) != 1 || len(comps[o.Name]) != 1 || !plants[o.Plant] {
-			continue
-		}
-		c := d.Product.Components[comps[o.Name][0]]
-		if c.Group == "" || c.Plant == o.Plant && sf.Parts[byName[o.Name][0]].Costed {
-			continue
-		}
-		v := o.PerUnit * sf.AnnualUnits
-		if v == 0 || math.IsInf(v, 0) || math.IsNaN(v) {
-			continue
-		}
-		if costs[c.Group] == nil {
-			costs[c.Group] = map[string]float64{}
-		}
-		costs[c.Group][o.Plant] += v
 	}
 }
 
@@ -222,6 +225,9 @@ func (sf *SheetFacts) FactsBlock(facts string) (string, []string) {
 				q += " " + p.Unit
 			} else if p.Unit != "" {
 				f = append(f, "unit "+p.Unit)
+			}
+			if p.Operation {
+				continue // model input is unchanged: operations were never listed (#1328)
 			}
 			part("qty", "quantity", q)
 			part("unit_cost", "unit cost ("+lbl("unit_cost", "Unit cost")+")", p.UnitCost)
@@ -407,4 +413,38 @@ func StructuredFacts(p domain.Product) string {
 		}
 	}
 	return b.String()
+}
+
+// plantFor is the draft plant a "Unit cost in <country>" or "Unit cost at
+// <plant>" column names, or "". A country names its one plant: with privacy
+// on, plant names in the draft and in a header are masked differently, but
+// countries are not (#1328).
+func plantFor(plants []domain.Plant, pc bom.PlantCost) string {
+	if pc.Country != "" {
+		found := ""
+		for _, p := range plants {
+			if p.Country == pc.Country {
+				if found != "" {
+					return "" // two plants there: the column does not say which
+				}
+				found = p.ID
+			}
+		}
+		return found
+	}
+	return plantNamed(plants, pc.Plant)
+}
+
+// plantNamed is the ID of the plant called name ("Johor" also finds
+// "Johor plant"), or "".
+func plantNamed(plants []domain.Plant, name string) string {
+	want := bom.PlantIdentity(name)
+	for _, alt := range []string{want, want + " plant"} {
+		for _, p := range plants {
+			if bom.PlantIdentity(p.Name) == alt {
+				return p.ID
+			}
+		}
+	}
+	return ""
 }

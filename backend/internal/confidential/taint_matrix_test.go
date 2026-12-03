@@ -90,12 +90,10 @@ func TestTaintMatrixC5HeadersAtEveryPositionRawAndLegacy(t *testing.T) {
 			text := pos.build(strings.Join(r.cells, " | "), func(from int) string { return c5DataRows(r, from) })
 			id := strconv.Itoa(ri)
 			row := strings.Join(r.cells, " | ")
-			if out, err := matrixRaw(t, "c5r"+id, text); !errors.Is(err, confidential.ErrTabularParty) {
-				t.Errorf("raw / %s / %s: not refused as party table text (%v): %q", pos.name, row, err, out)
-			}
-			if out, err := projectLegacy(t, "c5l"+id, text); !errors.Is(err, confidential.ErrTabularParty) {
-				t.Errorf("legacy / %s / %s: not refused as party table text (%v): %q", pos.name, row, err, out)
-			}
+			out, err := matrixRaw(t, "c5r"+id, text)
+			leftOutOrRefused(t, "raw / "+pos.name+" / "+row, err, out)
+			out, err = projectLegacy(t, "c5l"+id, text)
+			leftOutOrRefused(t, "legacy / "+pos.name+" / "+row, err, out)
 		}
 	}
 }

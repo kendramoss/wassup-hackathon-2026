@@ -48,7 +48,8 @@ type SheetFacts struct {
 	AnnualUnits float64           `json:"annual_units,omitempty"`
 	UnitPrice   float64           `json:"unit_price_usd,omitempty"`
 	Annual      float64           `json:"annual_import_value_usd,omitempty"`
-	// DutyRates are the file's own duty rates by origin (0.164 = 16.4%, #1328).
+	// DutyRates are the file's own "Duty rate <country> (%)" values, as
+	// fractions by canonical country (#1328).
 	DutyRates map[string]float64 `json:"duty_rates,omitempty"`
 	Product   string             `json:"product,omitempty"`
 	Family    string             `json:"family,omitempty"`
@@ -182,9 +183,7 @@ func (sf *SheetFacts) Apply(d *Draft) {
 			d.Economics.DutyRates = map[string]float64{}
 		}
 		for c, r := range sf.DutyRates {
-			if _, given := d.Economics.DutyRates[c]; !given {
-				d.Economics.DutyRates[c] = r
-			}
+			d.Economics.DutyRates[c] = r
 		}
 		sources["duty_rates"] = "file"
 	}

@@ -24,3 +24,14 @@ test("other errors keep the ordinary error box", () => {
   assert.equal(draftRefusal(new Error("move_key:not_found")), null);
   assert.equal(draftRefusal(null), null);
 });
+
+// 4 Dec: the full letter (Part 177) had no fields to fill; each named blank
+// now gets one, in letter order, once, and a bare [FILL IN] is left alone.
+test("the full letter's named blanks become fields, once each, in order", async () => {
+  const { fillInBlanks } = await import("../src/components/op/screens/draft-step.tsx");
+  const letter = "From [FILL IN: requester's legal name].\n[FILL IN]\nSigned [FILL IN: name of signer], [FILL IN: requester's legal name].\n[FILL IN: what the article is, how it works and its chief use in the United States]";
+  const b = fillInBlanks(letter);
+  assert.deepEqual(b.map((x) => x.label), ["Requester's legal name", "Name of signer", "What the article is, how it works and its chief use in the United States"]);
+  assert.equal(b[0].key, "[FILL IN: requester's legal name]");
+  assert.deepEqual(b.map((x) => x.area), [false, false, true]);
+});

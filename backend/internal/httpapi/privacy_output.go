@@ -3,6 +3,7 @@ package httpapi
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential/txstore"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/confidential/workflow"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/logsafe"
@@ -338,14 +339,20 @@ func (a *api) flushPrivacyStream(w http.ResponseWriter, r *http.Request, b *priv
 		if strings.TrimSpace(frame) == "" {
 			continue
 		}
+		event := "message"
 		for _, line := range strings.Split(frame, "\n") {
+			if strings.HasPrefix(line, "event: ") {
+				event = strings.TrimSpace(strings.TrimPrefix(line, "event: "))
+			}
 			if strings.HasPrefix(line, "data: ") {
 				var v any
 				if json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &v) != nil {
+					a.logStreamRefusal(r, event, "bad_json")
 					return confidential.ErrAmbiguousEntity
 				}
 				clean, err := a.privacyResponseValue(r, v)
 				if err != nil {
+					a.logStreamRefusal(r, event, streamRefusalReason(err))
 					return err
 				}
 				raw, _ := json.Marshal(clean)
@@ -360,4 +367,33 @@ func (a *api) flushPrivacyStream(w http.ResponseWriter, r *http.Request, b *priv
 	b.header.Set("X-Unde-Privacy-View", "model")
 	copyPrivacyResponse(w, b)
 	return nil
+}
+
+// #1372: which event a streamed answer failed on and why, as fixed names, so
+// a "could not safely prepare this result" can be traced. Nothing from the
+// value is logged.
+func (a *api) logStreamRefusal(r *http.Request, event, reason string) {
+	if a.d.Logger == nil {
+		return
+	}
+	switch event {
+	case "stage", "done", "error", "message":
+	default:
+		event = "other"
+	}
+	a.d.Logger.WarnContext(r.Context(), "privacy stream value refused", "request_id", requestRef(r.Context()), "event", event, "privacy_reason", reason)
+}
+
+func streamRefusalReason(err error) string {
+	switch {
+	case errors.Is(err, confidential.ErrAmbiguousEntity):
+		return "ambiguous_entity"
+	case errors.Is(err, confidential.ErrInputTooLarge):
+		return "too_large"
+	case errors.Is(err, confidential.ErrDanglingRef):
+		return "dangling_ref"
+	case errors.Is(err, confidential.ErrUnknownToken):
+		return "unknown_token"
+	}
+	return "other"
 }

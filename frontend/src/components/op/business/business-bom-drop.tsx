@@ -24,11 +24,11 @@ const SAMPLES = [
   { file: "heatgun-bom.pdf", type: "application/pdf", label: "PDF" },
 ];
 
-// #1316, #1328: a money file (imports a year, duty rates and group costs per
-// plant, no parts) is not read. Its numbers belong in the parts list itself,
-// which then carries every plant's money in one file.
+// #1316, #1328: a separate money file (imports a year, duty rates, group
+// costs per plant) has no parts. One file now holds both: say what to add to
+// the parts list instead of "No parts were found".
 export const MONEY_FILE =
-  "This is a money file, not a parts list. Put its numbers in the parts list and upload that alone: add a column “Unit cost at <plant> (USD)” for each other plant, and “Duty rate <country> (%)” columns if you know the rates. Without them, duty rates come from the HTS code.";
+  "This is a money file, not a parts list. Put its numbers in the parts list and upload that alone: add a \"Unit cost in <country> (USD)\" column for each plant and a \"Duty rate <country> (%)\" column for each origin.";
 const MONEY_WORDS = /duty|tariff|imports?\s*(a|per)\s*year|annual\s*import|cost\s*(per|of each)\s*group/i;
 export async function looksLikeMoneyFile(f: File): Promise<boolean> {
   if (/money/i.test(f.name)) return true;

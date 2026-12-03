@@ -190,7 +190,27 @@ export function NotCheckedBanner({ count, onRun, readOnly, busy }: { count: numb
 // Legacy plans keep the markup they always had; an operations plan reads its
 // own nullable figures with what is left out beside them; a stale plan shows
 // no amounts at all.
-export function BandNet({ plan, below, stale, objective }: { plan: Plan; below?: boolean; stale?: boolean; objective?: Objective }) {
+// #1361: what the importer pays in import tax a year today, so a saving has
+// something to be measured against. Needs the yearly import value and
+// today's country's rate; null otherwise.
+export function taxToday(econ: { annual_import_value_usd?: number; duty_rates?: Record<string, number> } | null | undefined, from: string | null | undefined): number | null {
+  const value = econ?.annual_import_value_usd ?? 0;
+  const rate = from ? econ?.duty_rates?.[from] : undefined;
+  return value > 0 && rate !== undefined ? value * rate : null;
+}
+
+// "Import tax a year: $1.23M today → $517k after this move". After is today
+// less the plan's own duty saving, so the two lines always add up.
+function TaxBeforeAfter({ today, saved }: { today?: number | null; saved?: number | null }) {
+  if (today == null || saved == null) return null;
+  return (
+    <p className="mt-2 text-sm">
+      Import tax a year: <span className="text-dim">{money(today)} today</span> → <span className="font-medium">{money(Math.max(0, today - saved))} after this move</span>
+    </p>
+  );
+}
+
+export function BandNet({ plan, below, stale, objective, today }: { plan: Plan; below?: boolean; stale?: boolean; objective?: Objective; today?: number | null }) {
   const ops = plan.operations;
   if (stale) {
     return (
@@ -217,6 +237,7 @@ export function BandNet({ plan, below, stale, objective }: { plan: Plan; below?:
           {figureText(ops.components.duty_effect_per_year, ops, ["duty"])} duty effect · {figureText(ops.components.operating_delta_per_year, ops, ["operating", "group_cost", "labour", "logistics"])} operating change ·{" "}
           {figureText(ops.components.amortized_one_time_per_year, ops, ["amortized_one_time", "one_time", "capex", "retooling", "horizon"])} one-time a year
         </p>
+        <TaxBeforeAfter today={today} saved={ops.components.duty_effect_per_year} />
         <NotGiven plan={plan} />
         <OpsScope ops={ops} className="mt-2" />
         <OpsUnknown ops={ops} className="mt-2" />
@@ -237,6 +258,7 @@ export function BandNet({ plan, below, stale, objective }: { plan: Plan; below?:
         )}
         {money(plan.duty_effect_per_year)} duty saved − {money(plan.added_cost_per_year)} added cost
       </p>
+      <TaxBeforeAfter today={today} saved={plan.duty_effect_per_year} />
       <NotGiven plan={plan} />
     </>
   );

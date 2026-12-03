@@ -501,7 +501,11 @@ func (p *Projector) DocRows(rows []DocRow) ([]DocRow, []string, error) {
 		switch r.Kind {
 		case DocRaw, DocText, DocTitle:
 			if r.Kind == DocRaw && rawTabularParty(r.Text) {
-				return nil, nil, ErrTabularParty
+				kept, dropped, ok := dropPartyDetails(r.Text)
+				if !ok || !dropped || rawTabularParty(kept) {
+					return nil, nil, ErrTabularParty
+				}
+				r.Text = kept
 			}
 			if r.Kind == DocRaw && rawUnsafe(r.Text) {
 				return nil, nil, ErrAmbiguousEntity

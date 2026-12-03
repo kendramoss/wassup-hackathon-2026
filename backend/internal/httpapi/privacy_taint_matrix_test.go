@@ -115,7 +115,10 @@ func TestTaintedLegacyRegionKeepsCountriesAndDropsPartNamesOnTheThreeRoutes(t *t
 		mxLine(2, "Housing Assembly", "Bellweather Ostrander", "Greece") + mxLine(3, "Gearbox Casing", "Tarquin Oddleigh", "Serbia")
 	for _, rt := range matrixRoutes() {
 		run, code, out := rt.run(t, text)
-		requireTabularRefusal(t, rt.name, run, code, out)
+		requireLeftOutOrRefused(t, rt.name, run, code, out)
+		if code < 300 && !strings.Contains(run.allRequests(), "Greece") {
+			t.Errorf("%s: the countries were not kept: %s", rt.name, run.allRequests())
+		}
 	}
 }
 

@@ -265,8 +265,8 @@ func TestDocRowsRawLegacyTextWithAnUnreadablePartyHeaderIsRefused(t *testing.T) 
 				out, _, err = p.DocRows([]confidential.DocRow{{Kind: confidential.DocRaw, Text: text}})
 				return err
 			})
-			if err == nil {
-				t.Errorf("header %q layout %d was accepted: %+v", h, j, out)
+			if err == nil && len(out) > 0 {
+				leftOutOrRefused(t, fmt.Sprintf("header %q layout %d", h, j), err, out[0].Text)
 			}
 		}
 	}
@@ -281,8 +281,11 @@ func TestDocRowsRawLegacyTextWithAHeaderTheLegacyRulesReadIsRefusedAsATaintedReg
 		out, _, err = p.DocRows([]confidential.DocRow{{Kind: confidential.DocRaw, Text: "=== FILE 1 PAGE 1 ===\nL1: Part | Supplier | Country\nL2: Housing | Bellweather Ostrander | Norway\n"}})
 		return err
 	})
-	if err == nil {
-		t.Fatalf("a tainted region (a party word in the header) was not refused: %+v", out)
+	if err == nil && len(out) > 0 {
+		leftOutOrRefused(t, "tainted region", err, out[0].Text)
+		if !strings.Contains(out[0].Text, "Housing") || !strings.Contains(out[0].Text, "Norway") || strings.Contains(out[0].Text, "Supplier") {
+			t.Fatalf("the supplier column was not left out cleanly: %q", out[0].Text)
+		}
 	}
 }
 
@@ -319,8 +322,8 @@ func TestLegacyOCRTextWithAPartyWordHeaderProtectsItsColumnOnTheFoldedForm(t *te
 
 func TestLegacyOCRTextWithProtectedOrPlainHeadersStaysAvailable(t *testing.T) {
 	out, err := projectLegacy(t, "ok1", "=== FILE 1 PAGE 1 ===\nL1: Part | Supplier | Country\nL2: Housing | Bellweather Ostrander | Norway\n")
-	if !errors.Is(err, confidential.ErrTabularParty) || out != "" {
-		t.Fatalf("untyped table text with a party header must be refused: %v %q", err, out)
+	if err != nil || out != "=== FILE 1 PAGE 1 ===\nL1: Part | Country\nL2: Housing | Norway\n" {
+		t.Fatalf("untyped table text with a party header must keep the rest without the party column: %v %q", err, out)
 	}
 	out, err = projectLegacy(t, "ok2", "=== FILE 1 PAGE 1 ===\nL1: Part | Process | Country\nL2: Housing | Casting | Norway\n")
 	if err != nil || !strings.Contains(out, "Casting") || !strings.Contains(out, "Norway") {
@@ -344,6 +347,9 @@ func TestLegacyOCRPartyWordInsideADataCellOfAProtectedColumnIsStillTokenized(t *
 			if strings.Contains(out, w) {
 				t.Errorf("value %q: %q was sent: %q", v, w, out)
 			}
+		}
+		if strings.Contains(out, "| 4") && !strings.Contains(out, "Supplier") {
+			continue // the supplier column was left out whole
 		}
 		if !strings.Contains(out, "[COMPANY_") && !strings.Contains(out, "[PERSON_") {
 			t.Errorf("value %q was not tokenized: %q", v, out)
