@@ -29,6 +29,14 @@ var invalidRules = []struct {
 	{regexp.MustCompile(`jurisdiction|market`), "jurisdiction:invalid"},
 	{regexp.MustCompile(`^facts`), "facts:invalid"},
 	{regexp.MustCompile(`^date`), "date:invalid"},
+	// The Draft step's refusals (#1333): which plan the letter was asked for.
+	{regexp.MustCompile(`^move_key ".*": run a plan search first`), "plan:missing"},
+	{regexp.MustCompile(`^move_key ".*" was rejected`), "move_key:rejected"},
+	{regexp.MustCompile(`^move_key ".*" is not in the last plan search`), "move_key:not_found"},
+	{regexp.MustCompile(`^target ".*" is not in`), "target:not_compared"},
+	{regexp.MustCompile(`^plan_index`), "plan_index:invalid"},
+	{regexp.MustCompile(`^(plan_id and move_key|give plan_index or plan_id)`), "move_key:conflict"},
+	{regexp.MustCompile(`^format`), "format:invalid"},
 	{regexp.MustCompile(`^no country column`), "country:missing"},
 	// The AI cost estimate needs imports a year or one group cost to scale from.
 	{regexp.MustCompile(`^add imports a year or at least one group cost`), "economics:missing"},
