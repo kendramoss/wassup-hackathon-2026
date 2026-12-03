@@ -4637,3 +4637,13 @@ Pre-registered before any Hydrogen verifier call is scored.
 - **Why:** live router calls on Gemini 3.8 Flash took 4–9 s with 200–833 output tokens; the answer (route, subfamily, regime, reason) needs about 50–80. Flash was thinking by default (`ROUTER_THINKING` unset since #1348).
 - **Check (plan step 2 of #1347):** `eval route -split dev -prompt router-v4`, Gemini 3.8 Flash, Vertex direct (not through the gateway, against the #994 policy; the gateway was not reachable from this machine). `minimal` is refused by Vertex for this model (HTTP 400, all 729 calls failed), so it must never be set. `low`: 696/725 (96.0%) against D232's 697/725 at default thinking; specialist 162/178 against 163; paired 2 fixed, 3 broken (exact McNemar p = 1.0). Median router call 2.2 s against 3.4 s (different paths, rough); median output tokens 57 against 215.
 - **Decision:** `ROUTER_THINKING=low` in `deploy.yml`. `eval` now applies `ROUTER_THINKING` to router-model calls as the server does, so a run measures the deployed setting.
+
+## D991 — Argon verifier at low thinking: pre-registered agreement check against default thinking (4 Dec, #1346)
+
+Pre-registered before any low-thinking verifier call is scored.
+
+- **Question.** Does `gemini-4-argon` as the verifier at thinking level `low` agree with Argon at the gateway-default level, and is it faster and cheaper?
+- **Runner change.** `cmd/eval challenge` gets `-verifier-thinking`: it wraps the verifier model in `llm.WithThinking`, which the gateway receives as `reasoning_effort`. `internal/verifier` is unchanged. Rows now also record the setting and each case's gateway-reported input and output tokens (output includes thinking tokens). With the flag empty, the runner's requests are unchanged.
+- **Same as D983.** The 28 dev cases, prompt v2, panel on, one vote, plan bar 0.92, the frozen local corpus, three workers, through the LiteLLM gateway only. Same metrics, and the same adoption rule: agreement ≥ 95% on supported/not and at the 0.92 bar, failures counted as disagreements, and no not shown → shown flips. Also reported: match to the expected labels, p50/p95 case latency, average model calls per check, output tokens per case, and gateway-reported cost.
+- **Reference.** The D984 Argon default-thinking rows (`eval/results/verifier-1346/gemini-4-argon-dev.jsonl`), not rerun. They have no token counts, so the thinking comparison uses cost per model call (same model and price) and a one-request default-vs-low probe. The first low row is checked for a drop in cost per call before the run is read.
+- **Budget.** Cap $4, no top-up. If the cap stops the run, stopped cases are reported as stopped.
