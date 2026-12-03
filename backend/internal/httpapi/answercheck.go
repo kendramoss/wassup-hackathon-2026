@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"regexp"
 	"strings"
 	"unicode"
 
@@ -17,6 +18,7 @@ const (
 	UngroundedReason   = "The answer names parts that are not in your list"
 	MeaninglessReason  = "Most part names do not describe a part; add real names"
 	PrecedentMixReason = "The cited ruling held a different origin; an expert should check"
+	VagueReason        = "The parts are too vague to judge; a person should check"
 )
 
 // checkAnswer adjusts the engine's answer after it returns (#1247, #1254):
@@ -45,6 +47,12 @@ func checkAnswer(c domain.Case, p *domain.Prediction, prec PrecedentStore, hidde
 			reasons = append(reasons, UngroundedReason)
 		}
 	}
+	if inventsStory(c, *p) {
+		p.DecisiveStep = VagueReason
+		p.Reasoning = VagueReason
+		p.KeyFactors = []string{VagueReason}
+		reasons = append(reasons, VagueReason)
+	}
 	if contradictsCitations(*p, prec) {
 		reasons = append(reasons, PrecedentMixReason)
 	}
@@ -53,6 +61,51 @@ func checkAnswer(c domain.Case, p *domain.Prediction, prec PrecedentStore, hidde
 	}
 	capConfidence(p)
 	return strings.Join(reasons, "; ")
+}
+
+// commonParts are part names an answer tends to invent when the given names
+// say nothing (#1308).
+var commonParts = map[string]bool{"motor": true, "board": true, "gearbox": true, "gear": true, "battery": true, "housing": true,
+	"cable": true, "fan": true, "compressor": true, "heating": true, "pump": true, "sensor": true, "display": true, "chip": true,
+	"impeller": true, "blade": true, "switch": true, "magnet": true, "coil": true, "lens": true}
+
+var assemblyIn = regexp.MustCompile(`(?i)assembl\w*\s+(?:is\s+|was\s+)?(?:in|at)\s+(?:the\s+)?([A-Za-z][A-Za-z ]{1,40})`)
+
+// inventsStory reports whether the answer's decisive step or key factors name
+// a common part absent from the input, or put assembly in a country where no
+// given plant is.
+func inventsStory(c domain.Case, p domain.Prediction) bool {
+	if c.Product == nil || len(c.Product.Components) == 0 {
+		return false
+	}
+	vocab := inputVocabulary(c)
+	text := strings.Join(append([]string{p.DecisiveStep}, p.KeyFactors...), ". ")
+	for _, w := range contentWords(text) {
+		if commonParts[w] && !vocab[w] {
+			return true
+		}
+	}
+	plants := map[string]bool{}
+	for _, pl := range c.Product.Plants {
+		for _, o := range domain.CountryParts(domain.NormalizeCountry(pl.Country)) {
+			plants[o] = true
+		}
+	}
+	if len(plants) == 0 {
+		return false
+	}
+	for _, m := range assemblyIn.FindAllStringSubmatch(text, -1) {
+		words := strings.Fields(m[1])
+		for n := len(words); n > 0; n-- {
+			if name, ok := domain.KnownCountry(strings.Join(words[:n], " ")); ok {
+				if !plants[name] {
+					return true
+				}
+				break
+			}
+		}
+	}
+	return false
 }
 
 func capConfidence(p *domain.Prediction) {

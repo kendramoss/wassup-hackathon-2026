@@ -114,3 +114,29 @@ func TestAnswerCheckRejectsMeaninglessNamesAtTheAPI(t *testing.T) {
 		t.Fatalf("predict %d %v, want 400", code, out)
 	}
 }
+
+func TestInventsStoryVagueParts(t *testing.T) {
+	c := domain.Case{Product: &domain.Product{
+		Name:       "Gadget",
+		Plants:     []domain.Plant{{ID: "p1", Name: "Plant A", Country: "China"}, {ID: "p2", Name: "Plant B", Country: "Vietnam"}, {ID: "p3", Name: "Plant C", Country: "Thailand"}},
+		Components: []domain.Component{{Name: "aa", MadeIn: "China"}, {Name: "bb", MadeIn: "Vietnam"}},
+		Operations: []domain.Operation{{Name: "Final assembly", Plant: "p3"}},
+	}}
+	bad := domain.Prediction{Origin: "China", DecisiveStep: "Manufacturing of the core functional components (motor, PCBA, gearbox) and final assembly in China"}
+	if !inventsStory(c, bad) {
+		t.Fatal("invented parts not caught")
+	}
+	wrongPlace := domain.Prediction{Origin: "Japan", DecisiveStep: "Final assembly in Japan"}
+	if !inventsStory(c, wrongPlace) {
+		t.Fatal("assembly country with no plant not caught")
+	}
+	ok := domain.Prediction{Origin: "Thailand", DecisiveStep: "Final assembly in Thailand", KeyFactors: []string{"aa from China"}}
+	if inventsStory(c, ok) {
+		t.Fatal("grounded answer flagged")
+	}
+	p := bad
+	p.Confidence = 0.9
+	if r := checkAnswer(c, &p, nil, true); !strings.Contains(r, VagueReason) || p.DecisiveStep != VagueReason || p.Confidence > ReviewConfidenceCap {
+		t.Fatalf("reason %q step %q conf %v", r, p.DecisiveStep, p.Confidence)
+	}
+}
