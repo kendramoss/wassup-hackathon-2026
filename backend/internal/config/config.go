@@ -86,6 +86,10 @@ type Config struct {
 	// Models (IDs depend on the provider; the defaults are served by both).
 	EngineModel string
 	RouterModel string
+	// RouterThinking sets the thinking level ("minimal", "low", ...) or
+	// token budget on calls to RouterModel. Empty keeps the provider
+	// default (#1347).
+	RouterThinking string
 	// CaseAgentModel runs the ask-the-case agent; empty uses EngineModel.
 	// Flash answers in seconds where Argon's tool turns take 20-30 s each
 	// (18 Oct).
@@ -111,6 +115,15 @@ type Config struct {
 	// runs after the answer (#1263): past it, the case is saved without
 	// questions instead of holding the answer back. 0 means no extra bound.
 	ClarifyTimeout time.Duration
+	// VerifierTimeout bounds each precedent-check model attempt;
+	// VerifierMaxRetries retries it before FallbackVerifierModel answers
+	// (#1344). FallbackVerifierModel defaults to FallbackEngineModel;
+	// FALLBACK_VERIFIER_MODEL=off disables it. VerifierHedgeAfter resends a
+	// slow check attempt (D611); 0 is off.
+	VerifierTimeout       time.Duration
+	VerifierMaxRetries    int
+	FallbackVerifierModel string
+	VerifierHedgeAfter    time.Duration
 
 	// Model call behaviour.
 	LLMTimeout      time.Duration
@@ -473,6 +486,7 @@ func FromEnv(getenv func(string) string) (Config, error) {
 		OnCloudRun:             e.str("K_SERVICE", "") != "",
 		EngineModel:            e.str("ENGINE_MODEL", "gemini-4-argon"),
 		RouterModel:            e.str("ROUTER_MODEL", "gemini-3.8-flash"),
+		RouterThinking:         e.str("ROUTER_THINKING", ""),
 		CaseAgentModel:         e.str("CASE_AGENT_MODEL", ""),
 		VerifierModel:          e.str("VERIFIER_MODEL", "gemini-4-argon"),
 		FallbackEngineModel:    fallbackModel(e.str("FALLBACK_ENGINE_MODEL", "gemini-3.8-flash")),
@@ -481,6 +495,9 @@ func FromEnv(getenv func(string) string) (Config, error) {
 		FallbackFastPath:       e.float("FALLBACK_FAST_PATH", 0),
 		EngineTimeout:          e.duration("ENGINE_TIMEOUT", 90*time.Second),
 		ClarifyTimeout:         e.duration("CLARIFY_TIMEOUT", 25*time.Second),
+		VerifierTimeout:        e.duration("VERIFIER_TIMEOUT", 20*time.Second),
+		VerifierMaxRetries:     e.integer("VERIFIER_MAX_RETRIES", 1),
+		VerifierHedgeAfter:     e.duration("VERIFIER_HEDGE_AFTER", 0),
 		LLMTimeout:             e.duration("LLM_TIMEOUT", 30*time.Second), // per attempt; 4 attempts fit Cloud Run's 300 s (D54)
 		LLMMaxRetries:          e.integer("LLM_MAX_RETRIES", 3),
 		LLMCallGap:             e.duration("LLM_CALL_GAP", 0),
@@ -780,6 +797,7 @@ func FromEnv(getenv func(string) string) (Config, error) {
 	if c.FallbackEngineModel != "" && c.EngineAttempts == 0 {
 		c.EngineAttempts = 2
 	}
+	c.FallbackVerifierModel = fallbackModel(e.str("FALLBACK_VERIFIER_MODEL", c.FallbackEngineModel))
 	if err := errors.Join(append(e.errs, c.validate())...); err != nil {
 		return Config{}, fmt.Errorf("config: %w", err)
 	}
@@ -1107,8 +1125,20 @@ func (c Config) validate() error {
 	if c.ClarifyTimeout < 0 || c.ClarifyTimeout > 150*time.Second {
 		bad("CLARIFY_TIMEOUT must be between 0 and 150s, got %s", c.ClarifyTimeout)
 	}
+	if c.VerifierTimeout <= 0 || c.VerifierTimeout > 150*time.Second {
+		bad("VERIFIER_TIMEOUT must be positive and at most 150s, got %s", c.VerifierTimeout)
+	}
+	if c.VerifierMaxRetries < 0 {
+		bad("VERIFIER_MAX_RETRIES must not be negative, got %d", c.VerifierMaxRetries)
+	}
+	if c.VerifierHedgeAfter < 0 {
+		bad("VERIFIER_HEDGE_AFTER must be zero or positive, got %s", c.VerifierHedgeAfter)
+	}
 	if c.LLMCallGap < 0 {
 		bad("LLM_CALL_GAP must be zero or positive, got %s", c.LLMCallGap)
+	}
+	if !validThinking(c.RouterThinking) {
+		bad("ROUTER_THINKING must be empty, minimal, low, medium, high or a token budget >= 0, got %q", c.RouterThinking)
 	}
 	if c.LLMCoolDown < 0 || c.LLMMaxInFlight < 0 {
 		bad("LLM_COOL_DOWN and LLM_MAX_IN_FLIGHT must be zero or positive, got %s and %d", c.LLMCoolDown, c.LLMMaxInFlight)
@@ -1140,9 +1170,14 @@ func (c Config) String() string {
 	if c.FallbackEngineModel != "" {
 		fallback = fmt.Sprintf("%s@%s attempts=%d fast_path=%.2f", c.FallbackEngineModel, c.FallbackEngineLocation, c.EngineAttempts, c.FallbackFastPath)
 	}
+	verifierFallback := "off"
+	if c.FallbackVerifierModel != "" {
+		verifierFallback = c.FallbackVerifierModel
+	}
 	return fmt.Sprintf("provider=%s engine=%s router=%s verifier=%s fallback=%s k=%d fast_path=%.2f plan_conf=%.2f max_tool_calls=%d timeout=%s call_gap=%s max_in_flight=%d cloud_run=%t verifier_search=%s facts=%s cases=%s",
 		c.LLMProvider, c.EngineModel, c.RouterModel, c.VerifierModel, fallback, c.PrecedentK,
-		c.FastPathConfidence, c.PlanConfidence, c.VerifierMaxToolCalls, c.LLMTimeout, c.LLMCallGap, c.LLMMaxInFlight, c.OnCloudRun, c.VerifierSearch, c.FactsDir, c.CasesStore) + fmt.Sprintf(" audit=%t rate_store=%s calibration=%s calibrated_fast_path=%.2f", c.Audit, c.RateLimitStore, c.Calibration, c.CalibratedFastPath)
+		c.FastPathConfidence, c.PlanConfidence, c.VerifierMaxToolCalls, c.LLMTimeout, c.LLMCallGap, c.LLMMaxInFlight, c.OnCloudRun, c.VerifierSearch, c.FactsDir, c.CasesStore) + fmt.Sprintf(" audit=%t rate_store=%s calibration=%s calibrated_fast_path=%.2f", c.Audit, c.RateLimitStore, c.Calibration, c.CalibratedFastPath) +
+		fmt.Sprintf(" verifier_timeout=%s verifier_retries=%d verifier_fallback=%s verifier_hedge=%s", c.VerifierTimeout, c.VerifierMaxRetries, verifierFallback, c.VerifierHedgeAfter)
 }
 
 // env parses typed values and collects parse errors.
@@ -1241,4 +1276,15 @@ func (e *env) duration(key string, def time.Duration) time.Duration {
 		e.errs = append(e.errs, fmt.Errorf("%s=%q is not a duration (e.g. 90s)", key, v))
 	}
 	return d
+}
+
+// validThinking matches llm.ParseThinking.
+func validThinking(s string) bool {
+	s = strings.ToLower(strings.TrimSpace(s))
+	switch s {
+	case "", "minimal", "low", "medium", "high":
+		return true
+	}
+	n, err := strconv.ParseInt(s, 10, 32)
+	return err == nil && n >= 0
 }

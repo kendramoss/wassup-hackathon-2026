@@ -81,6 +81,9 @@ func toGenaiConfig(req Request) *genai.GenerateContentConfig {
 		}
 		cfg.Tools = []*genai.Tool{{FunctionDeclarations: decls}}
 	}
+	if tc := genaiThinking(req.Thinking); tc != nil {
+		cfg.ThinkingConfig = tc
+	}
 	if req.JSONSchema != nil {
 		cfg.ResponseMIMEType = "application/json"
 		cfg.ResponseJsonSchema = req.JSONSchema

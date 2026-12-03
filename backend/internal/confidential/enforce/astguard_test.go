@@ -134,9 +134,10 @@ var offlineTools = []string{
 // Each must be guarded: the function itself, or the single wrapper that is
 // its only caller, calls GuardModel.
 var serverSites = map[string]string{
-	"cmd/server/main.go:newRawBase":      "newBase",
-	"cmd/server/main.go:newEngineModel":  "newEngineModel",
-	"cmd/server/japan.go:japanAuthority": "japanAuthority",
+	"cmd/server/main.go:newRawBase":       "newBase",
+	"cmd/server/main.go:newEngineModel":   "newEngineModel",
+	"cmd/server/main.go:newVerifierModel": "newVerifierModel",
+	"cmd/server/japan.go:japanAuthority":  "japanAuthority",
 }
 
 func hasCall(f *ast.File, fn, method string) bool {

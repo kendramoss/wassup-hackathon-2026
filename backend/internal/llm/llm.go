@@ -83,6 +83,10 @@ type Request struct {
 	JSONSchema      map[string]any
 	SchemaName      string
 	MaxOutputTokens int
+	// Thinking sets the model's thinking effort: a level ("minimal", "low",
+	// "medium", "high") or a token budget ("512"). Empty leaves the provider
+	// default. Set by WithThinking only; see ParseThinking.
+	Thinking string
 }
 
 // Usage is token accounting for one call.
