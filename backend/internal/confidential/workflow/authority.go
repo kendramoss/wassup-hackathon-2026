@@ -205,6 +205,26 @@ func (a *Authority) authorize(ctx context.Context, p confidential.Principal, s c
 	if p.Tenant != s.Tenant {
 		return confidential.ErrDenied
 	}
+	// The root, head and case header are independent reads; fetch them at
+	// once and check them in the same order as before.
+	type docRead struct {
+		d   txstore.Doc
+		ok  bool
+		err error
+	}
+	type headerRead struct {
+		h   store.PrivacyHeader
+		err error
+	}
+	headC, headerC := make(chan docRead, 1), make(chan headerRead, 1)
+	go func() {
+		d, ok, err := a.kv.Get(ctx, heads, id(s.Case, s.Source))
+		headC <- docRead{d, ok, err}
+	}()
+	go func() {
+		h, err := a.headers.PrivacyHeader(ctx, s.Case)
+		headerC <- headerRead{h, err}
+	}()
 	root, exists, err := a.kv.Get(ctx, roots, id(s.Case))
 	if err != nil {
 		return err
@@ -221,13 +241,14 @@ func (a *Authority) authorize(ctx context.Context, p confidential.Principal, s c
 		}
 	}
 	if purpose == confidential.PurposeMaintenance && s.Source == "maintenance" {
-		h, err := a.headers.PrivacyHeader(ctx, s.Case)
-		if err != nil {
-			return err
+		hr := <-headerC
+		if hr.err != nil {
+			return hr.err
 		}
-		return g.checkMemo(ctx, h, purpose)
+		return g.checkMemo(ctx, hr.h, purpose)
 	}
-	d, ok, err := a.kv.Get(ctx, heads, id(s.Case, s.Source))
+	hd := <-headC
+	d, ok, err := hd.d, hd.ok, hd.err
 	if err != nil {
 		return err
 	}
@@ -237,7 +258,8 @@ func (a *Authority) authorize(ctx context.Context, p confidential.Principal, s c
 	if d["tenant"] != p.Tenant {
 		return confidential.ErrDenied
 	}
-	h, err := a.headers.PrivacyHeader(ctx, s.Case)
+	hr := <-headerC
+	h, err := hr.h, hr.err
 	if errors.Is(err, store.ErrNotFound) && d["pending"] == true {
 		exp, valid := number(d, "expires")
 		workspace, _ := d["workspace"].(string)

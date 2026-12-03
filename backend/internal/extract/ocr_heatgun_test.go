@@ -122,7 +122,7 @@ func TestHeatGunPDFGivesTheSameRecordsAsTheSample(t *testing.T) {
 	for c := range exact {
 		t.Logf("column %-18s exact %2d  unclear %2d  of %d", want[0][c], exact[c], unclear[c], len(want)-1)
 	}
-	for _, c := range []int{0, 1, 4, 5} {
+	for _, c := range []int{0, 1, 3, 4, 5} { // #1251: names must not fall back to part numbers
 		if exact[c] != len(want)-1 {
 			t.Errorf("column %q must read exactly in every record, got %d", want[0][c], exact[c])
 		}
