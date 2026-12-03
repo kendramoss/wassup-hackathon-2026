@@ -12,6 +12,7 @@ import {
   type SourceDraft,
   type Operation,
   type Plant,
+  type CaseResponse,
   type PredictRequest,
   type PredictStage,
   type Product,
@@ -21,6 +22,7 @@ import { copy } from "@/lib/copy";
 import { sourceReference, withSourceReference, freshSourceDraft } from "@/lib/privacy-source";
 import { japanAgreements, japanTariffEditions, supportedJapanAgreements, validJapanHS } from "@/lib/japan-preference";
 import { rememberDemo } from "@/lib/demo-store";
+import { adopt } from "@/lib/task-queue";
 import { predictBody, productSignature, type Carried } from "@/lib/product-facts-reconcile";
 import { ActionSlotProvider } from "../action-bar";
 import { CaseTabs, Elapsed, ErrorBox, Footer, Main, Next } from "../chrome";
@@ -530,6 +532,26 @@ export function ProductStep() {
       setError(new Error("Couldn't refresh the reference. Your edits are kept. Sign in or re-upload the original."));
     } finally { setRefreshingSource(false); }
   };
+  // The check running now, so "Run in background" can hand it to the task
+  // queue and open a new Step 1 (lib/task-queue).
+  const running = useRef<{ work: Promise<CaseResponse>; body: PredictRequest } | null>(null);
+  const backgrounded = useRef(false);
+  const originHref = (c: CaseResponse) => `/cases/${encodeURIComponent(c.id!)}/origin`;
+  const toBackground = () => {
+    const r = running.current;
+    if (!r || backgrounded.current) return;
+    backgrounded.current = true;
+    const demo = demoId;
+    const remember = (c: CaseResponse) => {
+      if (demo && c.id) rememberDemo(c.id, demo);
+      return originHref(c);
+    };
+    adopt(
+      { kind: "check", label: name.trim() || product.name.trim() || "New check", since: busySince, retry: () => streamPredict(r.body, () => {}).then(remember) },
+      r.work.then(remember),
+    );
+    router.push(`/cases/new?fresh=${Date.now()}`);
+  };
   const submit = async () => {
     if (noCreate || !ready) return;
     setBusy(true);
@@ -544,12 +566,19 @@ export function ProductStep() {
     try {
       // Streams the steps when the backend has STREAM_PREDICT on; otherwise
       // answers plain JSON and the spinner alone shows progress.
-      const c = await streamPredict(body, (s) =>
+      const work = streamPredict(body, (s) =>
         setStages((xs) => (xs.some((x) => x.name === s.name) ? xs.map((x) => (x.name === s.name ? s : x)) : [...xs, s])),
       );
+      running.current = { work, body };
+      const c = await work;
+      running.current = null;
+      // Sent to the background: the task queue links to the result.
+      if (backgrounded.current) return;
       if (demoId && c.id) rememberDemo(c.id, demoId);
-      router.push(`/cases/${encodeURIComponent(c.id!)}/origin`);
+      router.push(originHref(c));
     } catch (e) {
+      running.current = null;
+      if (backgrounded.current) return;
       setError(e);
       setBusy(false);
       setStages([]);
@@ -1085,7 +1114,7 @@ export function ProductStep() {
               </Button>
             </div>
           </div>
-          {busy && <PredictStatus since={busySince} date={date} stages={stages} japan={japan} />}
+          {busy && <PredictStatus since={busySince} date={date} stages={stages} japan={japan} onBackground={noCreate ? undefined : toBackground} />}
         </div>
       </Main>
       {/* The same action in the top bar, where every other step has its main
@@ -1144,7 +1173,7 @@ const cell =
 // While the prediction runs: what the engine is doing, how long it usually
 // takes, and a plain note if it runs long, so a quiet screen never reads as
 // a stuck one (#144).
-function PredictStatus({ since, date, stages, japan }: { since: number; date: string; stages: PredictStage[]; japan: boolean }) {
+function PredictStatus({ since, date, stages, japan, onBackground }: { since: number; date: string; stages: PredictStage[]; japan: boolean; onBackground?: () => void }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
@@ -1178,6 +1207,14 @@ function PredictStatus({ since, date, stages, japan }: { since: number; date: st
       <p className="duo mt-2 text-xs text-dim">
         {slow ? "The model may be busy. You can keep waiting; if it fails, an error with a retry appears here." : "You will be taken to the result when it is ready."}
       </p>
+      {onBackground && (
+        <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-line pt-3">
+          <Button variant="ghost" onClick={onBackground}>
+            {copy.queue.toBackground}
+          </Button>
+          <span className="text-xs text-dim">{copy.queue.toBackgroundHint}</span>
+        </div>
+      )}
     </div>
   );
 }

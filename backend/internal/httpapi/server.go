@@ -104,7 +104,7 @@ func NewHandler(logger *slog.Logger, info Info, deps ...Deps) http.Handler {
 		if _, ok := d.Planner.(Estimator); ok {
 			mux.HandleFunc("POST /v1/cases/{id}/plan/estimate", a.rateOnly(light, a.privacyWorkflow(a.planEstimate)))
 		}
-		mux.HandleFunc("POST /v1/cases/{id}/export", a.cheap(a.export))
+		mux.HandleFunc("POST /v1/cases/{id}/export", a.cheap(a.privacyWorkflow(a.export)))
 		mux.HandleFunc("POST /v1/cases/{id}/answers", a.limit(light, a.answers))
 		// Broker review links (D200): the owner's routes go through loadCase;
 		// the broker's carry the link token in X-Review-Token, never in a path.

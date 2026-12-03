@@ -3,6 +3,7 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { Explained } from "../term";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { adopt, deferred } from "@/lib/task-queue";
 import { api, ApiError, opLock, opsActive, saveEconomics, streamPlan, withStaleFlags, type CaseResponse, type Economics, type MoveRef, type Plan, type PlanEstimate, type PlanRequest, type PlanResult, type Product } from "@/lib/api/client";
 import { VIEWER_REASON, caseReadOnly, writeGate } from "@/lib/roles";
 import { copy } from "@/lib/copy";
@@ -183,7 +184,13 @@ function PlanSearch({ id, c, setCase }: CaseCtx) {
     }, fallback);
   }, [id, target, c.economics]);
 
-  useEffect(() => () => abort.current?.abort(), []);
+  // A search sent to the background keeps running when the screen is left;
+  // any other is stopped (lib/task-queue).
+  const backgrounded = useRef(false);
+  const chain = useRef<ReturnType<typeof deferred<string>> | null>(null);
+  useEffect(() => () => {
+    if (!backgrounded.current) abort.current?.abort();
+  }, []);
 
   // The demo's record of the real change (which parts were already in the
   // target, and which CBP's change kept in place). A case loaded in this
@@ -255,6 +262,24 @@ function PlanSearch({ id, c, setCase }: CaseCtx) {
   const mustClearStored = (e: Economics) =>
     !c.pinned && !demoFor(id) && !caseReadOnly(c) && opsActive(c.economics?.operations) && !opsActive(e.operations) && !((e.annual_import_value_usd ?? 0) > 0);
 
+  // Ends the search's task, if it was sent to the background: done links to
+  // this plan, failed says why.
+  const planHref = `/cases/${encodeURIComponent(id)}/plan${target ? `?target=${encodeURIComponent(target)}` : ""}`;
+  const settle = (ok: boolean, why?: string) => {
+    const d = chain.current;
+    chain.current = null;
+    backgrounded.current = false;
+    if (!d) return;
+    if (ok) d.resolve(planHref);
+    else d.reject(new Error(why ?? copy.queue.failed.plan));
+  };
+  const toBackground = () => {
+    const d = chain.current;
+    if (!d || backgrounded.current) return;
+    backgrounded.current = true;
+    adopt({ kind: "plan", label: c.display_name || c.product?.name || "Your product", target, since: progress?.since, fallback: planHref }, d.promise);
+    router.push(`/cases/new?fresh=${Date.now()}`);
+  };
   const run = (): Promise<void> => go(false);
 
   const go = async (fromDrawer: boolean) => {
@@ -297,6 +322,9 @@ function PlanSearch({ id, c, setCase }: CaseCtx) {
       if (latest.current.id !== id || ctl.signal.aborted) return;
     }
     if (fromDrawer) setShowMoney(false);
+    // A new search (not the automatic retry below) replaces one still running.
+    if (chain.current && !retriedStale.current) settle(false, copy.queue.failed.plan);
+    if (!chain.current) chain.current = deferred<string>();
     abort.current?.abort();
     abort.current = new AbortController();
     setError(null);
@@ -346,6 +374,7 @@ function PlanSearch({ id, c, setCase }: CaseCtx) {
               break;
             case "done":
               finished = true;
+              settle(true);
               if (e.data.plan) {
                 setResult(e.data.plan);
                 const plan = e.data.plan;
@@ -369,6 +398,7 @@ function PlanSearch({ id, c, setCase }: CaseCtx) {
                 break;
               }
               setError(Object.assign(new Error(e.data.message), { retryable: e.data.retryable, code: e.data.code }));
+              settle(false, e.data.message);
               setProgress(null);
               break;
           }
@@ -377,6 +407,7 @@ function PlanSearch({ id, c, setCase }: CaseCtx) {
       );
       if (!finished) {
         setError(new ApiError(copy.plan.cut, 0, "network", true));
+        settle(false, copy.plan.cut);
         setProgress(null);
       }
     } catch (e) {
@@ -385,6 +416,7 @@ function PlanSearch({ id, c, setCase }: CaseCtx) {
         staleRetry = true;
       } else {
         if (!(e instanceof DOMException && e.name === "AbortError")) setError(e);
+        settle(false, e instanceof Error && e.name !== "AbortError" ? e.message : copy.queue.failed.plan);
         setProgress(null);
       }
     }
@@ -654,9 +686,14 @@ function PlanSearch({ id, c, setCase }: CaseCtx) {
         </Next>
         <div className="ml-auto flex flex-wrap items-center gap-2.5">
           {searching && (
-            <Button variant="ghost" onClick={() => abort.current?.abort()}>
-              Cancel
-            </Button>
+            <>
+              <Button variant="ghost" onClick={() => abort.current?.abort()}>
+                Cancel
+              </Button>
+              <Button variant="ghost" onClick={toBackground} title={copy.queue.toBackgroundHint}>
+                {copy.queue.toBackground}
+              </Button>
+            </>
           )}
           {best ? (
             <Button onClick={() => draft(moveKey(best))}>{copy.plan.draft}</Button>

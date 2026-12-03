@@ -66,7 +66,7 @@ func (a *api) planDescription(c store.Case, p domain.Plan, res *planner.Result) 
 	if res != nil && res.Family != "" {
 		family = res.Family
 	}
-	if tm, ok := a.d.Templates[family]; ok && c.Product != nil {
+	if tm, ok := a.d.Templates[family]; ok && c.Product != nil && movePlantsKnown(*c.Product, p.Move) {
 		madeWith := tm.Version
 		if res != nil && res.Templates[family] != "" {
 			madeWith = res.Templates[family]
@@ -142,4 +142,17 @@ func withoutSourceFacts(facts string) string {
 		return facts[:i]
 	}
 	return facts
+}
+
+// movePlantsKnown reports whether every plant a move goes to is one of the
+// product's. When one is not, its country cannot be read from the product
+// and planDescription keeps the plan search's own words rather than print
+// "move ... to ." with no country (#1377).
+func movePlantsKnown(p domain.Product, m domain.Move) bool {
+	for _, gm := range m {
+		if _, ok := p.PlantByID(gm.ToPlant); !ok {
+			return false
+		}
+	}
+	return true
 }
