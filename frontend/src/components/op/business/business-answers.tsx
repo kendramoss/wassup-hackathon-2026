@@ -62,6 +62,8 @@ export function BusinessAnswers() {
   const params = useSearchParams();
   const ids = [...new Set((params.get("ids") ?? "").split(",").filter(Boolean))].slice(0, 10);
   const failed = [...new Set((params.get("failed") ?? "").split(",").filter(Boolean))];
+  // Step 1 filled blank tariff codes with suggestions (#1335).
+  const codesSuggested = params.get("codes") === "suggested";
   // Why a country did not finish (#1268): too many checks at once (429) or
   // a dropped connection. Anything else keeps the general line.
   const busy = new Set((params.get("busy") ?? "").split(","));
@@ -197,6 +199,7 @@ export function BusinessAnswers() {
                     <p>
                       {basis(c)}
                       {us && canPlan(c) ? " The changes open in the detailed view." : ""}
+                      {!us && codesSuggested ? " Some tariff codes were filled in for you. A customs broker should check them." : ""}
                     </p>
                     {us && canPlan(c) ? (
                       <Link
