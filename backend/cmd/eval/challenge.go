@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/corpus"
@@ -62,8 +63,17 @@ func (m *moveChallengeBudget) Generate(ctx context.Context, req llm.Request) (ll
 	if parent := llm.CostTallyFrom(ctx); parent != nil {
 		parent.Record(usd)
 	}
+	if t, ok := ctx.Value(challengeTokensKey{}).(*challengeTokens); ok {
+		t.in.Add(int64(r.Usage.InputTokens))
+		t.out.Add(int64(r.Usage.OutputTokens))
+	}
 	return r, err
 }
+
+// challengeTokens sums one case's gateway-reported tokens.
+type challengeTokens struct{ in, out atomic.Int64 }
+
+type challengeTokensKey struct{}
 
 func readMoveChallengeRows(path string) ([]moveChallengeRow, error) {
 	f, err := os.Open(path)
@@ -98,7 +108,11 @@ func moveChallengeCmd(args []string) error {
 	maxUSD := fl.Float64("max-usd", 30, "model-call budget remaining for this run")
 	resume := fl.Bool("resume", false, "continue only unattempted cases under same candidate")
 	summarizeOnly := fl.Bool("summarize-only", false, "offline scoring of complete stored rows")
+	thinking := fl.String("verifier-thinking", "", "thinking level or budget for verifier calls; empty keeps the provider default")
 	if err := fl.Parse(args); err != nil {
+		return err
+	}
+	if _, err := llm.ParseThinking(*thinking); err != nil {
 		return err
 	}
 	if (*split != "dev" && *split != "test") || *out == "" || *workers < 1 || *workers > 6 || *maxUSD <= 0 || *maxUSD > 30 {
@@ -172,7 +186,7 @@ func moveChallengeCmd(args []string) error {
 			return err
 		}
 		for _, r := range rows {
-			if r.DatasetSHA256 != hash || r.Candidate != candidate || r.Split != *split || done[r.ID] || r.ModelID != cfg.VerifierModel || r.PromptVersion != cfg.VerifierPrompt || r.Panel != (cfg.VerifierPanel == "on") || r.PlanBar != cfg.PlanConfidence {
+			if r.DatasetSHA256 != hash || r.Candidate != candidate || r.Split != *split || done[r.ID] || r.ModelID != cfg.VerifierModel || r.PromptVersion != cfg.VerifierPrompt || r.Panel != (cfg.VerifierPanel == "on") || r.PlanBar != cfg.PlanConfidence || r.VerifierThinking != *thinking {
 				return errors.New("resume candidate/dataset/split mismatch or duplicate row")
 			}
 			done[r.ID] = true
@@ -187,7 +201,7 @@ func moveChallengeCmd(args []string) error {
 	defer f.Close()
 	provider := llm.NewLiteLLM(os.Getenv("LITELLM_BASE_URL"), os.Getenv("LITELLM_API_KEY"), 2*time.Minute)
 	budget := &moveChallengeBudget{inner: provider, spent: spent, limit: *maxUSD}
-	model := llm.WithRetry(llm.WithPace(budget, cfg.LLMCallGap, llm.NewGate(4, cfg.LLMCoolDown)), cfg.LLMMaxRetries, 2*time.Second)
+	model := llm.WithThinking(llm.WithRetry(llm.WithPace(budget, cfg.LLMCallGap, llm.NewGate(4, cfg.LLMCoolDown)), cfg.LLMMaxRetries, 2*time.Second), cfg.VerifierModel, *thinking)
 	checker := verifier.NewMajority(verifier.NewWithPanel(model, search, verifier.Options{Model: cfg.VerifierModel, MaxToolCalls: cfg.VerifierMaxToolCalls, MaxOutputTokens: 6000, Prompt: cfg.VerifierPrompt}, cfg.VerifierPanel == "on", cfg.VerifierPanelLow, cfg.VerifierPanelHigh), cfg.VerifierVotes)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -207,10 +221,11 @@ func moveChallengeCmd(args []string) error {
 			start := time.Now()
 			before, _ := time.Parse(time.DateOnly, c.Input.Before)
 			var tally llm.CostTally
-			callCtx, stop := context.WithTimeout(llm.ContextWithCostTally(ctx, &tally), 8*time.Minute)
+			var tokens challengeTokens
+			callCtx, stop := context.WithTimeout(context.WithValue(llm.ContextWithCostTally(ctx, &tally), challengeTokensKey{}, &tokens), 8*time.Minute)
 			defer stop()
 			res, callErr := checker.Verify(callCtx, verifier.Task{FactsA: c.Input.FactsA, FactsB: c.Input.FactsB, Target: c.Input.Target, Before: before, Exclude: d.ExcludedRulings, KnownOriginA: c.Input.KnownOriginA})
-			r := moveChallengeRow{ID: c.ID, Split: c.Split, DatasetSHA256: hash, Candidate: candidate, ModelID: cfg.VerifierModel, PromptVersion: cfg.VerifierPrompt, Panel: cfg.VerifierPanel == "on", PlanBar: cfg.PlanConfidence, OriginA: res.OriginA, OriginB: res.OriginB, ChangesOrigin: res.ChangesOrigin, Confidence: res.Verdict.Confidence, Supporting: res.Verdict.SupportingRuling, Counter: res.Verdict.CounterRuling, ModelCalls: res.ModelCalls, CostUSD: tally.USD(), LatencyMS: time.Since(start).Milliseconds()}
+			r := moveChallengeRow{ID: c.ID, Split: c.Split, DatasetSHA256: hash, Candidate: candidate, ModelID: cfg.VerifierModel, PromptVersion: cfg.VerifierPrompt, Panel: cfg.VerifierPanel == "on", PlanBar: cfg.PlanConfidence, OriginA: res.OriginA, OriginB: res.OriginB, ChangesOrigin: res.ChangesOrigin, Confidence: res.Verdict.Confidence, Supporting: res.Verdict.SupportingRuling, Counter: res.Verdict.CounterRuling, ModelCalls: res.ModelCalls, CostUSD: tally.USD(), LatencyMS: time.Since(start).Milliseconds(), VerifierThinking: *thinking, InputTokens: tokens.in.Load(), OutputTokens: tokens.out.Load()}
 			r.Supported = callErr == nil && res.Verdict.PrecedentSupported && res.Verdict.Confidence >= cfg.PlanConfidence
 			if callErr != nil {
 				r.Error = "model_error"
