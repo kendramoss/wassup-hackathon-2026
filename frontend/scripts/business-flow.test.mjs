@@ -126,6 +126,33 @@ test("typed name wins over imported name and filename", async () => {
   } finally { h.app.unmount(); }
 });
 
+test("a second file replaces the name the first file gave; a typed name stays (#1352)", async () => {
+  const lamp = { ...imported, product: { ...imported.product, name: "LED desk lamp" } };
+  const grill = { ...imported, product: { ...imported.product, name: "Gas grill" } };
+  const h = setup();
+  try {
+    h.upload()(lamp, "lamp.csv");
+    await h.app.flush();
+    assert.equal(h.saved().name, "LED desk lamp");
+    h.app.btn("Use another file").props.onClick();
+    await h.app.flush();
+    assert.equal(h.saved().name, "", "Use another file clears a name the file gave");
+    h.upload()(grill, "grill.csv");
+    await h.app.flush();
+    assert.equal(h.saved().name, "Gas grill");
+  } finally { h.app.unmount(); }
+  const t = setup({ retained: { ...draft(), parts: [] } });
+  try {
+    t.upload()(lamp, "lamp.csv");
+    await t.app.flush();
+    t.app.btn("Use another file").props.onClick();
+    await t.app.flush();
+    t.upload()(grill, "grill.csv");
+    await t.app.flush();
+    assert.equal(t.saved().name, "Workshop fan", "a typed name survives files");
+  } finally { t.app.unmount(); }
+});
+
 test("typed product type is optional, retained and sent without invented part groups", async () => {
   let h = setup({ retained: { ...draft(), markets: ["us"] } });
   const original = globalThis.fetch;
