@@ -30,7 +30,8 @@ type modelGate struct {
 	// background caps calls marked with Background one below slots, so a
 	// plan search never holds every slot and a check always has one free
 	// (#1212). nil when the cap is under two.
-	background chan struct{}
+	// Owners share it fairly (BackgroundFor, #1345).
+	background *fairSlots
 	cool       time.Duration
 
 	mu        sync.Mutex
@@ -55,7 +56,7 @@ func (g *Gate) model(id string) *modelGate {
 			m.slots = make(chan struct{}, g.maxInFlight)
 		}
 		if g.maxInFlight > 1 {
-			m.background = make(chan struct{}, g.maxInFlight-1)
+			m.background = newFairSlots(g.maxInFlight - 1)
 		}
 		g.models[id] = m
 	}
@@ -165,11 +166,10 @@ func (g *modelGate) cooling() bool {
 // request ended does not sit through the rest of the queue.
 func (g *modelGate) enter(ctx context.Context, gap time.Duration) (func(), error) {
 	bg := g.background != nil && isBackground(ctx)
+	owner := backgroundOwner(ctx)
 	if bg {
-		select {
-		case g.background <- struct{}{}:
-		case <-ctx.Done():
-			return nil, ctx.Err()
+		if err := g.background.acquire(ctx, owner); err != nil {
+			return nil, err
 		}
 	}
 	if g.slots != nil {
@@ -177,7 +177,7 @@ func (g *modelGate) enter(ctx context.Context, gap time.Duration) (func(), error
 		case g.slots <- struct{}{}:
 		case <-ctx.Done():
 			if bg {
-				<-g.background
+				g.background.release(owner)
 			}
 			return nil, ctx.Err()
 		}
@@ -187,7 +187,7 @@ func (g *modelGate) enter(ctx context.Context, gap time.Duration) (func(), error
 			<-g.slots
 		}
 		if bg {
-			<-g.background
+			g.background.release(owner)
 		}
 	}
 	if gap > 0 {

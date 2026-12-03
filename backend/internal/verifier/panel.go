@@ -58,6 +58,7 @@ func (p *Panel) Verify(ctx context.Context, t Task) (Result, error) {
 		total.Usage.OutputTokens += x.Usage.OutputTokens
 		total.Usage.TotalTokens += x.Usage.TotalTokens
 		total.ToolErrors += x.ToolErrors
+		total.FallbackCalls += x.FallbackCalls
 		if errs[i] == nil {
 			runs = append(runs, x)
 		}
@@ -96,7 +97,7 @@ func (p *Panel) Verify(ctx context.Context, t Task) (Result, error) {
 			best.Verdict.CounterRuling = counter
 		}
 	}
-	best.ModelCalls, best.Steps, best.Usage, best.ToolErrors = total.ModelCalls, total.Steps, total.Usage, total.ToolErrors
+	best.ModelCalls, best.Steps, best.Usage, best.ToolErrors, best.FallbackCalls = total.ModelCalls, total.Steps, total.Usage, total.ToolErrors, total.FallbackCalls
 	best.Verdict.Agreement = fmt.Sprintf("%d/%d", len(group), len(runs))
 	return best, nil
 }
