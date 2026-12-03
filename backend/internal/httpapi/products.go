@@ -110,13 +110,16 @@ func (a *api) importProduct(w http.ResponseWriter, r *http.Request) {
 			warnings = append(warnings, "hts in the file is not a valid 8- or 10-digit HTS number; ignored")
 		}
 	}
-	if m.AnnualImportValueUSD > 0 || len(m.GroupCosts) > 0 {
-		out["economics"] = planner.Economics{Illustrative: true, AnnualImportValueUSD: m.AnnualImportValueUSD, GroupCosts: m.GroupCosts}
+	if m.AnnualImportValueUSD > 0 || len(m.GroupCosts) > 0 || len(m.DutyRates) > 0 {
+		out["economics"] = planner.Economics{Illustrative: true, AnnualImportValueUSD: m.AnnualImportValueUSD, GroupCosts: m.GroupCosts, DutyRates: m.DutyRates}
 		if m.AnnualImportValueUSD > 0 {
 			sources["annual_import_value_usd"] = "file"
 		}
 		if len(m.GroupCosts) > 0 {
 			sources["group_costs"] = "file"
+		}
+		if len(m.DutyRates) > 0 {
+			sources["duty_rates"] = "file" // #1328
 		}
 	}
 	if len(sources) > 0 {

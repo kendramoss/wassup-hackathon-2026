@@ -48,6 +48,7 @@ func (m *Majority) Verify(ctx context.Context, t Task) (Result, error) {
 		total.Usage.OutputTokens += r.Usage.OutputTokens
 		total.Usage.TotalTokens += r.Usage.TotalTokens
 		total.ToolErrors += r.ToolErrors
+		total.FallbackCalls += r.FallbackCalls
 		if errs[i] != nil {
 			continue
 		}
@@ -67,7 +68,7 @@ func (m *Majority) Verify(ctx context.Context, t Task) (Result, error) {
 	}
 	sort.SliceStable(group, func(i, j int) bool { return group[i].Verdict.Confidence < group[j].Verdict.Confidence })
 	best := group[(len(group)-1)/2] // median; the lower one of an even pair
-	best.ModelCalls, best.Steps, best.Usage, best.ToolErrors = total.ModelCalls, total.Steps, total.Usage, total.ToolErrors
+	best.ModelCalls, best.Steps, best.Usage, best.ToolErrors, best.FallbackCalls = total.ModelCalls, total.Steps, total.Usage, total.ToolErrors, total.FallbackCalls
 	best.Verdict.Agreement = fmt.Sprintf("%d/%d", len(group), len(ok))
 	return best, nil
 }

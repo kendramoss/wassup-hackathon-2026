@@ -22,6 +22,20 @@ type PartFact struct {
 	Edition  string   `json:"hts_edition,omitempty"`
 	Missing  []string `json:"missing,omitempty"`
 	Unclear  []string `json:"unclear,omitempty"`
+	// CostAt is the part's unit cost at other plants, from "Unit cost at
+	// <plant> (USD)" columns (#1328): only cells that are plain amounts.
+	CostAt []PlantCost `json:"cost_at,omitempty"`
+	// Operation is true for an operation row (final assembly): it is read for
+	// its cost only.
+	Operation bool `json:"operation,omitempty"`
+}
+
+// PlantCost is one part's unit cost at another plant: Country for a "Unit
+// cost in <country>" column, else Plant as the header names it.
+type PlantCost struct {
+	Plant    string `json:"plant,omitempty"`
+	Country  string `json:"country,omitempty"`
+	UnitCost string `json:"unit_cost"`
 }
 
 // Facts is the deterministic reading of one labelled table: the product-level
@@ -105,7 +119,7 @@ func ReadFacts(rows [][]string, nums []int) Facts {
 	// unit cost column: its label is kept so the currency can be checked.
 	if _, ok := col["unit_cost"]; !ok {
 		for i, h := range rows[0] {
-			if strings.HasPrefix(strings.ToLower(strings.TrimSpace(h)), "unit cost") {
+			if strings.HasPrefix(strings.ToLower(strings.TrimSpace(h)), "unit cost") && !isPlantCostHeader(h) {
 				col["unit_cost"] = i
 				break
 			}
@@ -127,18 +141,21 @@ func ReadFacts(rows [][]string, nums []int) Facts {
 		}
 		return "", true
 	}
+	plantCols := PlantCostColumns(rows[0])
 	for n, row := range rows[1:] {
 		if blank(row) || n+1 >= len(nums) {
 			continue
 		}
-		if kind, _ := cell(row, "type"); kind != "" && !strings.EqualFold(kind, "component") {
+		kind, _ := cell(row, "type")
+		operation := strings.EqualFold(kind, "operation")
+		if kind != "" && !strings.EqualFold(kind, "component") && !operation {
 			continue
 		}
 		name, _ := cell(row, "name")
 		if name == "" {
 			continue
 		}
-		p := PartFact{Row: nums[n+1], Name: clipKeep(name)}
+		p := PartFact{Row: nums[n+1], Name: clipKeep(name), Operation: operation}
 		read := func(key string, dst *string, check func(string) bool) {
 			v, has := cell(row, key)
 			if !has {
@@ -158,6 +175,17 @@ func ReadFacts(rows [][]string, nums []int) Facts {
 		read("unit_cost", &p.UnitCost, isAmount)
 		read("hts", &p.HTS, func(v string) bool { return codeLike.MatchString(v) })
 		read("edition", &p.Edition, nil)
+		for _, col := range plantCols {
+			if col.Index < len(row) {
+				if v := strings.TrimSpace(row[col.Index]); v != "" && isAmount(v) && utf8.RuneCountInString(v) <= MaxFactValueRunes {
+					c := PlantCost{Country: col.Country, UnitCost: v}
+					if c.Country == "" {
+						c.Plant = clip(col.Plant)
+					}
+					p.CostAt = append(p.CostAt, c)
+				}
+			}
+		}
 		f.Parts = append(f.Parts, p)
 	}
 	return f
@@ -173,3 +201,7 @@ func clip(s string) string {
 }
 
 func clipKeep(s string) string { return clip(s) }
+
+// ClipFact cuts s as a fact's name is cut, so a draft name can be matched
+// with the fact read from the same row.
+func ClipFact(s string) string { return clip(s) }

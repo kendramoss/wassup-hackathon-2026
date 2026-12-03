@@ -216,6 +216,10 @@ type Result struct {
 	// ToolErrors counts search/read calls that failed (e.g. CROSS down). A
 	// verdict reached without that evidence is not cached (D58).
 	ToolErrors int
+	// FallbackCalls counts model calls answered by a fallback model rather
+	// than the verifier's own (#1344). Such a verdict is not cached: the
+	// cache key names the verifier model, and the next run should ask it.
+	FallbackCalls int `json:",omitempty"`
 }
 
 // Proof records which rulings a fresh run actually retrieved directly and
@@ -562,7 +566,7 @@ func (v *Verifier) Verify(ctx context.Context, t Task) (Result, error) {
 		}
 	}
 
-	res := Result{Steps: steps, ModelCalls: m.calls, Usage: m.usage, ToolErrors: toolErrors}
+	res := Result{Steps: steps, ModelCalls: m.calls, Usage: m.usage, ToolErrors: toolErrors, FallbackCalls: m.fallbackCalls}
 	mu.Lock()
 	res.Proof = newProof(t, eligible)
 	mu.Unlock()

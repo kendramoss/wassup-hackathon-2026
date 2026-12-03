@@ -1,0 +1,8 @@
+Product,Family,HTS code,Annual units,Unit price (USD),Type,Name,Qty,Country,Plant,Group,Unit cost (USD),Unit cost in China (USD),Unit cost in Malaysia (USD),Duty rate China (%),Duty rate Malaysia (%),Plant capabilities
+Hair dryer,motorised_tools_small_appliances,8516.31.00,60000,18.50,component,motor and fan,1,China,Zhongshan plant,motor_fan_assembly,3.20,3.20,3.3283,16.4,13.9,motor_fan_assembly; pcba; heating_element; housing_moulding; switch_cord_minor_parts; cord_knobs_covers
+,,,,,component,control board (PCBA),1,China,Zhongshan plant,pcba,1.80,1.80,1.8533,,,
+,,,,,component,heating element,1,Malaysia,Johor plant,heating_element,1.10,1.045,1.10,,,motor_fan_assembly; pcba; heating_element; housing_moulding; switch_cord_minor_parts; cord_knobs_covers; final_assembly
+,,,,,component,body shell,1,Malaysia,Johor plant,housing_moulding,0.90,0.855,0.90,,,
+,,,,,component,switch and wiring,1,China,Zhongshan plant,switch_cord_minor_parts,0.60,0.60,0.63,,,
+,,,,,component,power cord and nozzle,1,China,Zhongshan plant,cord_knobs_covers,0.70,0.70,0.735,,,
+,,,,,operation,"fit the motor, heater and board in the shell, close, test and pack",,Malaysia,Johor plant,final_assembly,1.40,1.3433,1.40,,,
