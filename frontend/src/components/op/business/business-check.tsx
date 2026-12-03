@@ -1002,7 +1002,7 @@ function CheckForm({ draft, initialStep, focusCodes = false }: { draft: Draft | 
                       />
                       {fieldError(`${id}-product-hs`)}
                       <p id={`${id}-hs-help`} className="biz-help">
-                        {markets.filter((m) => m !== "us").map(marketName).join(", ")} {markets.filter((m) => m !== "us").length > 1 ? "check" : "checks"} origin with tariff (HS) codes. Add the codes of the product and its main parts if you know them. Without them, the answer for {markets.filter((m) => m !== "us").length > 1 ? "these countries" : "this country"} is “Not sure”. Your customs broker or supplier can give you the codes.
+                        {markets.filter((m) => m !== "us").map(marketName).join(", ")} {markets.filter((m) => m !== "us").length > 1 ? "check" : "checks"} origin with tariff (HS) codes. Add the codes of the product and its main parts if you know them. Without them, the answer for {markets.filter((m) => m !== "us").length > 1 ? "these countries" : "this country"} waits for the codes. Your customs broker or supplier can give you the codes.
                       </p>
                     </div>
                   )}
