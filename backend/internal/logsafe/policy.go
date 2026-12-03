@@ -208,7 +208,7 @@ func DefaultPolicy() *Policy {
 	for _, m := range knownMessages {
 		p.messages[m] = true
 	}
-	for _, k := range []string{"latency_ms", "status", "input_tokens", "output_tokens", "spent_usd", "cap_usd", "used", "quota",
+	for _, k := range []string{"latency_ms", "wait_ms", "status", "input_tokens", "output_tokens", "spent_usd", "cap_usd", "used", "quota",
 		"daily_quota", "system_chars", "messages", "text_chars", "http_status", keyMaskedAttrs} {
 		p.keys[k] = Number()
 	}

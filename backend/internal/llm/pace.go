@@ -72,7 +72,9 @@ type paced struct {
 func (p *paced) Provider() string { return p.next.Provider() }
 
 func (p *paced) Generate(ctx context.Context, req Request) (Response, error) {
+	t0 := time.Now()
 	release, err := p.gate.enter(ctx, p.gap)
+	addGateWait(ctx, time.Since(t0))
 	if err != nil {
 		return Response{}, fmt.Errorf("llm: pace: %w", err)
 	}

@@ -290,7 +290,7 @@ func buildModels(ctx context.Context, cfg config.Config, base llm.Model, meter *
 	if cfg.LLMCallGap > 0 || cfg.LLMMaxInFlight > 0 {
 		logger.Info("model calls paced", "max_in_flight", cfg.LLMMaxInFlight, "gap_after_overload", cfg.LLMCallGap.String(), "cool_down", cfg.LLMCoolDown.String())
 	}
-	model = llm.WithLogging(llm.WithRetry(paced, cfg.LLMMaxRetries, time.Second), logger)
+	model = llm.WithLogging(llm.WithRetry(llm.WithThinking(paced, cfg.RouterModel, cfg.RouterThinking), cfg.LLMMaxRetries, time.Second), logger)
 	if smoke {
 		return model, nil, nil
 	}
