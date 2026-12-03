@@ -1002,6 +1002,20 @@ func TestEvalDriftAlertsConfig(t *testing.T) {
 	}
 }
 
+func TestVerifierPrefetchConfig(t *testing.T) {
+	c, err := FromEnv(getenv(vertexEnv()))
+	if err != nil || c.VerifierPrefetch != "off" {
+		t.Fatalf("default = %q %v", c.VerifierPrefetch, err)
+	}
+	on, err := FromEnv(getenv(merge(vertexEnv(), map[string]string{"VERIFIER_PREFETCH": "on"})))
+	if err != nil || on.VerifierPrefetch != "on" {
+		t.Fatalf("on = %q %v", on.VerifierPrefetch, err)
+	}
+	if _, err := FromEnv(getenv(merge(vertexEnv(), map[string]string{"VERIFIER_PREFETCH": "maybe"}))); err == nil || !strings.Contains(err.Error(), "VERIFIER_PREFETCH") {
+		t.Fatalf("bad value accepted: %v", err)
+	}
+}
+
 func TestVerifierModelConfig(t *testing.T) {
 	c, err := FromEnv(getenv(vertexEnv()))
 	if err != nil {

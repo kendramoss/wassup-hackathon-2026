@@ -1,0 +1,142 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useId, useRef, useState } from "react";
+import { copy } from "@/lib/copy";
+import { dismissTask, retryTask, useTasks, type Task } from "@/lib/task-queue";
+import { Elapsed } from "./chrome";
+import { cx } from "./ui";
+
+// Rows have one fixed height, so the list stops at four and a half rows and
+// the half row shows there is more to scroll to.
+const ROW = 60;
+const MAX_ROWS = 4.5;
+
+// The background task queue, bottom right on every page (lib/task-queue):
+// "Checking…" for a check sent to the background from Step 1, "Planning
+// moves…" for a plan search sent from the plan step. An accordion: its
+// toggle stays at the bottom and the list opens upwards from it. A finished
+// task links to its result; a failed one says why and offers a retry.
+export function TaskQueue() {
+  const tasks = useTasks();
+  const [open, setOpen] = useState(true);
+  const listId = useId();
+  // A task just sent to the background opens the list, so it is seen.
+  const seen = useRef(0);
+  useEffect(() => {
+    if (tasks.length > seen.current) setOpen(true);
+    seen.current = tasks.length;
+  }, [tasks.length]);
+  if (tasks.length === 0) return null;
+  const running = tasks.filter((t) => t.state === "running").length;
+  const failed = tasks.some((t) => t.state === "failed");
+  const summary = running ? copy.queue.show(running) : failed ? copy.queue.someFailed : copy.queue.allDone;
+  return (
+    <div className="biz-skin">
+      <aside aria-label={copy.queue.title} className="no-print fixed bottom-4 left-4 right-12 z-40 sm:bottom-6 sm:left-auto sm:right-14 sm:w-[352px]">
+        <div className="biz-card overflow-hidden">
+          {/* The list sits above the toggle and grows upwards: the box is
+              anchored to the bottom of the window. */}
+          <div
+            id={listId}
+            className={cx(
+              "grid transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none",
+              open ? "grid-rows-[1fr]" : "grid-rows-[0fr]",
+            )}
+            inert={!open}
+          >
+            <div className="min-h-0 overflow-hidden">
+              <ul aria-live="polite" className="overflow-y-auto overscroll-contain px-1.5 pt-1.5" style={{ maxHeight: ROW * MAX_ROWS + 6 }}>
+                {tasks.map((t) => (
+                  <Row key={t.id} task={t} />
+                ))}
+              </ul>
+              {running > 0 && <p className="px-4 pb-1 pt-1.5 text-[11.5px] text-dim">{copy.queue.keepOpen}</p>}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setOpen((o) => !o)}
+            aria-expanded={open}
+            aria-controls={listId}
+            className={cx("flex min-h-12 w-full items-center gap-2.5 px-4 text-left text-[13.5px] hover:bg-wash/60", open && "border-t border-[var(--hair)]")}
+          >
+            <Dot state={running ? "running" : failed ? "failed" : "done"} />
+            <span className="font-medium text-ink">{copy.queue.title}</span>
+            <span className="ml-auto whitespace-nowrap rounded-full bg-wash px-2 py-0.5 text-[12px] text-dim">{summary}</span>
+            <svg aria-hidden="true" viewBox="0 0 16 16" className={cx("size-4 shrink-0 text-dim transition-transform duration-200 motion-reduce:transition-none", open && "rotate-180")}>
+              <path d="M4 10l4-4 4 4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            <span className="sr-only">{open ? copy.queue.hide : copy.queue.showList}</span>
+          </button>
+        </div>
+      </aside>
+    </div>
+  );
+}
+
+function Dot({ state }: { state: Task["state"] }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={cx(
+        "size-2 shrink-0 rounded-full",
+        state === "running" && "bg-ok motion-safe:animate-pulse",
+        state === "done" && "bg-ok",
+        state === "failed" && "bg-fail",
+      )}
+    />
+  );
+}
+
+const action = "inline-flex min-h-8 shrink-0 items-center rounded-full bg-ok-wash px-3 text-[12.5px] font-medium text-ok hover:bg-ok hover:text-white";
+
+function Row({ task: t }: { task: Task }) {
+  const what = t.target ? `${t.label} · ${copy.queue.to(t.target)}` : t.label;
+  const status = t.state === "running" ? copy.queue.running[t.kind] : t.state === "done" ? copy.queue.done[t.kind] : copy.queue.failed[t.kind];
+  // A failed task's second line says why; the whole reason is in its title.
+  const detail = t.state === "failed" && t.error ? t.error : what;
+  return (
+    <li className="flex items-center gap-3 rounded-xl px-2.5 hover:bg-wash/50" style={{ height: ROW }}>
+      <Dot state={t.state} />
+      <div className="min-w-0 flex-1">
+        <p className={cx("flex items-baseline gap-2 truncate text-[13.5px] font-medium", t.state === "failed" ? "text-fail" : "text-ink")}>
+          {status}
+          {t.state === "running" && (
+            <span className="text-[12px] font-normal text-dim">
+              <Elapsed since={t.since} />
+            </span>
+          )}
+        </p>
+        <p className="truncate text-[12.5px] text-dim" title={t.state === "failed" ? `${what}: ${detail}` : what}>
+          {detail}
+        </p>
+      </div>
+      {t.state === "done" && t.href && (
+        <Link href={t.href} onClick={() => dismissTask(t.id)} className={action} aria-label={`${copy.queue.open[t.kind]}: ${t.label}`}>
+          {copy.queue.reopen}
+        </Link>
+      )}
+      {t.state === "failed" &&
+        (t.retry ? (
+          <button type="button" onClick={() => retryTask(t.id)} className={action} aria-label={`${copy.queue.retry}: ${t.label}`}>
+            {copy.queue.retry}
+          </button>
+        ) : t.href ? (
+          <Link href={t.href} onClick={() => dismissTask(t.id)} className={action} aria-label={`${copy.queue.reopen}: ${t.label}`}>
+            {copy.queue.reopen}
+          </Link>
+        ) : null)}
+      {t.state !== "running" && (
+        <button
+          type="button"
+          onClick={() => dismissTask(t.id)}
+          aria-label={copy.queue.dismiss(t.label)}
+          className="-mr-1 inline-grid size-8 shrink-0 place-items-center rounded-full text-base text-dim hover:bg-wash hover:text-ink"
+        >
+          ×
+        </button>
+      )}
+    </li>
+  );
+}
