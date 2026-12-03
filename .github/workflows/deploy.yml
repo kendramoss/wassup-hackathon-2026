@@ -1,5 +1,5 @@
 # legacy name kept: Secret Manager secret origin-proof-admin-token keeps its name (renaming needs a migration, D-rename).
-# On every push to main: run CI, deploy whichever service changed to Cloud Run,
+# On every push to main: deploy whichever service changed to Cloud Run,
 # then smoke-test the live site. Auth is keyless (Workload Identity Federation);
 # one-time GCP setup is scripts/setup-github-deploy.sh.
 name: Deploy
@@ -29,8 +29,8 @@ env:
   PUBLIC_URL: https://undelabs.dev
 
 jobs:
-  ci:
-    uses: ./.github/workflows/ci.yml
+  # No CI here (#1271): main takes only PRs that passed ci-ok on a branch
+  # up to date with main (enforce_admins is on), so the merged tree was tested.
 
   changes:
     runs-on: ubuntu-latest
@@ -54,9 +54,8 @@ jobs:
   # --no-allow-unauthenticated: the deployer can't change IAM, and leaving the
   # flag out keeps each service's existing access.
   #
-  # Build and smoke the candidate while CI runs (#1271): a --no-traffic
-  # revision serves nobody, so only the traffic shift (job "backend") waits
-  # for CI. A candidate from a run whose CI fails keeps 0% traffic; the next
+  # Build and smoke a --no-traffic candidate (#845); job "backend" then shifts
+  # traffic to it. A candidate that fails its smoke keeps 0% traffic; the next
   # deploy moves the candidate tag.
   backend-build:
     needs: changes
@@ -117,10 +116,9 @@ jobs:
           ID_TOKEN: ${{ steps.idtoken.outputs.id_token }}
         run: bash scripts/backend-candidate-smoke.sh "$CANDIDATE_URL" "$ID_TOKEN"
 
-  # Only this job waits for CI. Production keeps the previous revision until
-  # CI and the candidate smoke have both passed.
+  # Production keeps the previous revision until the candidate smoke passed.
   backend:
-    needs: [ci, changes, backend-build]
+    needs: [changes, backend-build]
     if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     permissions:
@@ -132,7 +130,7 @@ jobs:
           workload_identity_provider: ${{ env.WIF_PROVIDER }}
           service_account: ${{ env.DEPLOYER }}
       - uses: google-github-actions/setup-gcloud@v3
-      # The named revision, not --to-latest: the build ran before CI finished.
+      # The named revision, not --to-latest: only the smoked revision goes live.
       - name: Shift traffic to the candidate
         env:
           REVISION: ${{ needs.backend-build.outputs.revision }}
@@ -141,7 +139,7 @@ jobs:
           gcloud run services update-traffic backend --project "$PROJECT" --region "$REGION" --remove-tags candidate --quiet
           echo "Promoted $REVISION to 100%." >> "$GITHUB_STEP_SUMMARY"
 
-  # Builds alongside CI and the backend; nothing waits for it but the shift.
+  # Builds alongside the backend; nothing waits for it but the shift.
   frontend-build:
     needs: changes
     if: needs.changes.outputs.frontend == 'true'
@@ -176,13 +174,13 @@ jobs:
           [ -n "$rev" ] || { echo "::error::no candidate tag after deploy"; exit 1; }
           echo "revision=$rev" >> "$GITHUB_OUTPUT"
 
-  # The traffic shift waits for CI and for the backend shift, so the live
+  # The traffic shift waits for the backend shift, so the live
   # frontend never points at an API that is not live yet. Runs when the
   # backend did not change, but not when its build, smoke or shift failed.
   frontend:
-    needs: [ci, changes, backend-build, backend, frontend-build]
+    needs: [changes, backend-build, backend, frontend-build]
     if: >-
-      always() && needs.ci.result == 'success'
+      always()
       && needs.changes.outputs.frontend == 'true'
       && needs.frontend-build.result == 'success'
       && (needs.backend-build.result == 'success' || needs.backend-build.result == 'skipped')
