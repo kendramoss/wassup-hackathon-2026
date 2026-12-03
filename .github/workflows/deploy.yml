@@ -73,21 +73,14 @@ jobs:
           workload_identity_provider: ${{ env.WIF_PROVIDER }}
           service_account: ${{ env.DEPLOYER }}
       - uses: google-github-actions/setup-gcloud@v3
-      # TRUSTED_PROXY_CIDRS (#1325): Cloud Run hands the container its
-      # requests from a link-local address, so the frontend's X-Client-IP is
-      # honoured from 169.254.0.0/16 and each signed-out visitor gets their own
-      # limits and spend share (#1270). Only callers Cloud Run IAM lets in
-      # (the frontend, the deployer) reach the backend at all. The first
-      # request with the header logs "client address: X-Client-IP honoured"
-      # or "... ignored" with the address it came from; on "ignored", set this
-      # to that address's range.
-      # DAILY_SPEND_CLIENT_SHARE: 1 = one visitor may use the whole $25 daily
-      # cap: Demo Day, 4 Dec. Lower it again after the demo.
+      # DAILY_SPEND_CLIENT_SHARE: visitors share one budget key until
+      # per-visitor keys land (#1270). 1 = visitors may use the whole $25
+      # daily cap: Demo Day, 4 Dec. Lower it again after the demo.
       - run: >-
           gcloud run deploy backend --source backend
           --project "$PROJECT" --region "$REGION" --quiet
           --service-account "agent-backend@$PROJECT.iam.gserviceaccount.com"
-          --set-env-vars "GOOGLE_CLOUD_PROJECT=$PROJECT,GOOGLE_CLOUD_LOCATION=global,LLM_PROVIDER=vertex,CASES_STORE=firestore,VERIFIER_CACHE_STORE=firestore,TEXTILE_ENGINE=on,TEXTILE_FAST_PATH=0.95,TEXTILE_PROMPT=v2,DAILY_SPEND_CAP_USD=25,DAILY_SPEND_CLIENT_SHARE=1,TRUSTED_PROXY_CIDRS=169.254.0.0/16,CASE_OWNERSHIP=on,PHARMA_ENGINE=on,PHARMA_FAST_PATH=0.85,USMCA_ENGINE=on,USMCA_FAST_PATH=0.95,FALLBACK_ENGINE_MODEL=gemini-3.8-flash,CASE_AGENT_MODEL=gemini-3.8-flash,FALLBACK_ENGINE_LOCATION=global,ENGINE_ATTEMPTS=1,LLM_CALL_GAP=8s,LLM_COOL_DOWN=60s,LLM_MAX_IN_FLIGHT=4,VERIFIER_PANEL=on,NEAR_MISS_ADVICE=on,FOLLOW_ADVICE=on,DUTY_LIVE_MFN=on,STREAM_PREDICT=on,HTS_SUGGEST=on,EXPORT_CFR177=on,BOM_VERSIONS=on,TEAMS=on,TEAMS_AUDIENCE=88903435351-i8mugbokimlne3ns8rlsql93qrc7mths.apps.googleusercontent.com,API_KEYS=on,STRICT_AUTH=on,REQUIRE_BEARER=on,USMCA_RULES_EXT=on,ATIGA_CHECK=on,BROKER_WORKFLOW=on,ERP_IMPORT=on,USAGE_METERING=on,ADMIN_CONSOLE=on,RETENTION=on,AUDIT_EXPORT=on,STATUS_PAGE=on,TARIFF_WATCH=on,SUPPLIER_DECLARATIONS=on,ADCVD_CHECK=on,ADCVD_SCOPE_READER=on,ADCVD_READER_MODEL=gemini-4-argon,TEXTILE_RULES=on,CACHE_PURGE=on,WEBHOOKS=on,BLOB_ENCRYPTION=kms,BLOB_ENCRYPTION_KMS_KEY=projects/$PROJECT/locations/us-central1/keyRings/op-keys/cryptoKeys/op-cache"
+          --set-env-vars "GOOGLE_CLOUD_PROJECT=$PROJECT,GOOGLE_CLOUD_LOCATION=global,LLM_PROVIDER=vertex,CASES_STORE=firestore,VERIFIER_CACHE_STORE=firestore,TEXTILE_ENGINE=on,TEXTILE_FAST_PATH=0.95,TEXTILE_PROMPT=v2,DAILY_SPEND_CAP_USD=25,DAILY_SPEND_CLIENT_SHARE=1,CASE_OWNERSHIP=on,PHARMA_ENGINE=on,PHARMA_FAST_PATH=0.85,USMCA_ENGINE=on,USMCA_FAST_PATH=0.95,FALLBACK_ENGINE_MODEL=gemini-3.8-flash,CASE_AGENT_MODEL=gemini-3.8-flash,FALLBACK_ENGINE_LOCATION=global,ENGINE_ATTEMPTS=1,LLM_CALL_GAP=8s,LLM_COOL_DOWN=60s,LLM_MAX_IN_FLIGHT=4,VERIFIER_PANEL=on,NEAR_MISS_ADVICE=on,FOLLOW_ADVICE=on,DUTY_LIVE_MFN=on,STREAM_PREDICT=on,HTS_SUGGEST=on,EXPORT_CFR177=on,BOM_VERSIONS=on,TEAMS=on,TEAMS_AUDIENCE=88903435351-i8mugbokimlne3ns8rlsql93qrc7mths.apps.googleusercontent.com,API_KEYS=on,STRICT_AUTH=on,REQUIRE_BEARER=on,USMCA_RULES_EXT=on,ATIGA_CHECK=on,BROKER_WORKFLOW=on,ERP_IMPORT=on,USAGE_METERING=on,ADMIN_CONSOLE=on,RETENTION=on,AUDIT_EXPORT=on,STATUS_PAGE=on,TARIFF_WATCH=on,SUPPLIER_DECLARATIONS=on,ADCVD_CHECK=on,ADCVD_SCOPE_READER=on,ADCVD_READER_MODEL=gemini-4-argon,TEXTILE_RULES=on,CACHE_PURGE=on,WEBHOOKS=on,BLOB_ENCRYPTION=kms,BLOB_ENCRYPTION_KMS_KEY=projects/$PROJECT/locations/us-central1/keyRings/op-keys/cryptoKeys/op-cache"
           --set-secrets "ADMIN_TOKEN=origin-proof-admin-token:latest,AUDIT_ACTOR_KEY=audit-actor-key:latest,WEBHOOKS_SECRET_KEY=webhooks-secret-key:latest"
           --timeout=900
           --min-instances 0
@@ -121,20 +114,7 @@ jobs:
         env:
           CANDIDATE_URL: ${{ steps.candidate.outputs.url }}
           ID_TOKEN: ${{ steps.idtoken.outputs.id_token }}
-        # With the admin token the smoke skips the visitor limits and spend
-        # shares, so a used-up visitor budget cannot fail a deploy (as on
-        # 2 Dec, #1270) and the smoke spends none of it (#1325). The deployer
-        # needs secretAccessor on the secret (setup-github-deploy.sh); until
-        # it has it, the smoke runs without the token, as before, with a warning.
-        run: |
-          if ADMIN_TOKEN=$(gcloud secrets versions access latest --secret origin-proof-admin-token --project "$PROJECT" 2>/dev/null) && [ -n "$ADMIN_TOKEN" ]; then
-            echo "::add-mask::$ADMIN_TOKEN"
-            export ADMIN_TOKEN
-          else
-            unset ADMIN_TOKEN
-            echo "::warning::The deployer cannot read origin-proof-admin-token, so the smoke counts against the visitors' limits and can fail on a used-up budget (#1325). Run scripts/setup-github-deploy.sh."
-          fi
-          bash scripts/backend-candidate-smoke.sh "$CANDIDATE_URL" "$ID_TOKEN"
+        run: bash scripts/backend-candidate-smoke.sh "$CANDIDATE_URL" "$ID_TOKEN"
 
   # Production keeps the previous revision until the candidate smoke passed.
   backend:

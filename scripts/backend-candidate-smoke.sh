@@ -6,8 +6,6 @@
 # Usage: backend-candidate-smoke.sh CANDIDATE_URL ID_TOKEN [EXPECTED_FAMILY]
 # Inputs are synthetic. Bad requests are rejected before any model call.
 # The token is never printed. Results go to stdout and, in Actions, the job summary.
-# ADMIN_TOKEN, when set, is sent as X-Admin-Token so the smoke skips the visitor
-# limits and spend shares (#1325); it is never printed either.
 set -euo pipefail
 
 url=${1:?candidate URL}
@@ -18,12 +16,10 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 fail=0
 
-hdr=(-H "Authorization: Bearer $token" -H 'Content-Type: application/json')
-[ -n "${ADMIN_TOKEN:-}" ] && hdr+=(-H "X-Admin-Token: $ADMIN_TOKEN")
-
 post() { # name body -> sets code, out
   local n=$1
-  code=$(curl -sS -o "$tmp/$n" -w '%{http_code}' --max-time 120 "${hdr[@]}" \
+  code=$(curl -sS -o "$tmp/$n" -w '%{http_code}' --max-time 120 \
+    -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
     --data-binary "$2" "$url/v1/products/family-check") || code=000
   out=$(cat "$tmp/$n" 2>/dev/null || true)
 }
@@ -37,8 +33,6 @@ row() { # case result http detail
   echo "### Backend candidate smoke (real Vertex)"
   echo
   echo "Candidate: \`$url\`"
-  echo
-  if [ -n "${ADMIN_TOKEN:-}" ]; then echo "Sent as admin: visitor limits do not apply."; else echo "Sent without the admin token: counts against the visitors' limits."; fi
   echo
   echo '| Case | Result | HTTP | Detail |'
   echo '| --- | --- | ---: | --- |'

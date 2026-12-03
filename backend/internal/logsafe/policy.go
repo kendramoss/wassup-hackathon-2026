@@ -28,9 +28,6 @@ var productionConfigWarnings = []string{
 	"AUDIT_ACTOR_KEY is unset (or AUDIT=off): no audit trail is written; this is an explicit product choice, not certification",
 }
 
-// proxyRangeRE is the proxy_range of the X-Client-IP trust lines (#1325).
-var proxyRangeRE = regexp.MustCompile(`^([0-9]{1,3}\.[0-9]{1,3}\.0\.0/16|[0-9a-f]{1,4}:[0-9a-f]{1,4}::/32|[0-9a-f]{1,4}::/32|::/32|unparsed)$`)
-
 // Rule accepts or rejects one value for one key. It receives values that are
 // never LogValuers (except logsafe's own). It returns the value to emit.
 type Rule func(slog.Value) (slog.Value, bool)
@@ -201,8 +198,6 @@ var knownMessages = []string{
 	"watch failed", "webhooks on: signed HTTPS callbacks for workspace events", "webhooks: could not list endpoints", "webhooks: event not sent: payload unusable",
 	"webhooks: could not queue a delivery", "webhooks: sweep failed", "webhooks: could not read an endpoint", "webhooks: could not record an attempt",
 	"workspace usage metering on", "workspace usage unavailable; not enforcing the budget", msgStdLog,
-	"client address: X-Client-IP honoured from a trusted proxy",
-	"client address: X-Client-IP ignored, the connection is not in TRUSTED_PROXY_CIDRS; visitors share this range's limits",
 }
 
 // DefaultPolicy is the operational allowlist: status, latency, token counts,
@@ -240,10 +235,6 @@ func DefaultPolicy() *Policy {
 	p.keys["warning"] = OneOf(productionConfigWarnings...)
 	// Why a sheet went to the AI reader: fixed codes and counts only (#1180).
 	p.keys["why"] = whyRule
-	// A network range, never an address (#1325).
-	p.keys["proxy_range"] = func(v slog.Value) (slog.Value, bool) {
-		return v, v.Kind() == slog.KindString && proxyRangeRE.MatchString(v.String())
-	}
 	p.keys["err"] = errRule
 	p.keys["route"] = routeRule(p.routes)
 	return p

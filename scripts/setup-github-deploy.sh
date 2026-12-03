@@ -52,9 +52,4 @@ for sa in agent-backend@$PROJECT.iam.gserviceaccount.com \
     --member="serviceAccount:$DEPLOYER" --role=roles/iam.serviceAccountUser >/dev/null
 done
 
-# The candidate smoke sends the admin token, so a used-up visitor budget cannot
-# fail a deploy (#1325). The deployer can already deploy a backend that mounts it.
-gcloud secrets add-iam-policy-binding origin-proof-admin-token --project "$PROJECT" --quiet \
-  --member="serviceAccount:$DEPLOYER" --role=roles/secretmanager.secretAccessor >/dev/null
-
 echo "Done. GitHub Actions can now deploy as $DEPLOYER."
