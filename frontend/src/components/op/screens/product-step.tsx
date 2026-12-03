@@ -426,6 +426,10 @@ export function ProductStep() {
         setFamily(sourceFamily);
         setFamCheck(null);
         setFamilyTouched(true); // don't let a later BOM import reset it
+      } else {
+        familyReq.current++;
+        setFamily("");
+        setFamCheck(null);
       }
       if (c.product?.components?.length) {
         setProduct(c.product);

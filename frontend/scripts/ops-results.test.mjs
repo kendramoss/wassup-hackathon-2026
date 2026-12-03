@@ -1,5 +1,6 @@
 import "./render-support.mjs";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { afterEach, test } from "node:test";
 import { stubNavigation } from "./lib/hook-runtime.mjs";
 
@@ -391,4 +392,17 @@ test("operations money never shows a real sub-50-cent amount as $0; a real zero 
   const app = await mount(PlanStep, caseJson({ plan: planResult({ plans: [move({ operations: opsPriced({ net_modelled_per_year: 0.4, components: { ...opsPriced().components, labour_delta_per_year: -0.4 } }) })] }) }));
   assert.match(flatText(app), /\$0\.40/);
   assert.match(flatText(app), /−\$0\.40/);
+});
+
+test("a lead plan that costs money a year is not the best move", async () => {
+  const V = await import("../src/components/op/ops-view.ts");
+  assert.equal(V.leadLoses({ net_per_year: -280000 }), true);
+  assert.equal(V.leadLoses({ net_per_year: -280000 }, true), false);
+  assert.equal(V.leadLoses({ net_per_year: 0 }), false);
+  assert.equal(V.leadLoses({ net_per_year: 1200 }), false);
+  assert.equal(V.leadLoses({ net_per_year: -5, net_priced: false }), false);
+  assert.equal(V.leadLoses({ net_per_year: 9, operations: { priced: true, net_modelled_per_year: -40 } }), true);
+  const src = await readFile(new URL("../src/components/op/screens/plan-step.tsx", import.meta.url), "utf8");
+  assert.match(src, /loses \? "No move lowers the cost" : "The best move"/);
+  assert.match(src, /"Keep the current setup"/);
 });

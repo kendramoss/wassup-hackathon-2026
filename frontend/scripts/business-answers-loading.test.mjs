@@ -12,13 +12,13 @@ test('EU with supplied codes and no list rule does not ask for the same codes ag
  const {verdict}=new Function(...['React','useEffect','useState'],js+';return {verdict};')(React,React.useEffect,React.useState);
  const c={jurisdiction:'eu',prediction:{reasoning:'Annex 22-01 has no rule for this good. Art. 60(2) UCC requires a judgement on the facts.'},triage:{route:'needs_info'},product:{hts:'8419.89',components:[{name:'Motor',hts:'8501.10'}]}};
  const v=verdict(c);
- assert.doesNotMatch(v.note,/Needs the tariff codes/);
+ assert.doesNotMatch(v.note,/Add the tariff codes/);
  assert.match(v.note,/no product rule|broker/i);
 });
 
 test('EU missing codes keeps code guidance, while a listed-rule result keeps its answer',()=>{
  const {verdict}=new Function('React','useEffect','useState',js+';return {verdict};')(React,React.useEffect,React.useState);
- assert.match(verdict({jurisdiction:'eu',prediction:{reasoning:'HS codes required'},triage:{route:'needs_info'},product:{components:[]}}).note,/Needs the tariff codes/);
+ assert.match(verdict({jurisdiction:'eu',prediction:{reasoning:'HS codes required'},triage:{route:'needs_info'},product:{components:[]}}).note,/Add the tariff codes/);
  assert.equal(verdict({jurisdiction:'eu',prediction:{origin_country:'Thailand'},triage:{route:'auto'},product:{hts:'8473',components:[{hts:'8471'}]}}).stamp,'THAILAND');
 });
 

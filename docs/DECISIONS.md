@@ -4556,3 +4556,57 @@ Committed and pushed after translation but before any prediction call on this se
 - **Billing.** Translation $0.061401 and scoring $0.2360981, total $0.2974991 gateway-reported. Shared-ledger nanodollar rounding settles $0.061401009 plus $0.236098101 = $0.297499110 across 50 requests, all settled, no holds, incidents or refused requests. Both stages stayed below their separate $1 hard caps. The $20 jpeval local ledger is only a conservative planning envelope; it is not money spent. Global authorization remains disabled after deleting task-local authorizations; shared programme spend after both stages is $799.974855165 of $1,000.
 - **Timing and drift.** Scoring elapsed 207 seconds; median model-call latency 8.131 seconds, p95 11.491 seconds. These offline single-worker timings are not a hosted-production SLA. Monthly drift recording compares 22/25 with earlier Japan 37/44 and reports no decline alert (one-sided p = 0.7842); that is not proof of equality or generalization. No audit/webhook alert was emitted. CBP December remains unchanged at 12/13.
 - **Artifacts and reproduction.** Raw rows under `eval/jp/runs/`, the corresponding `jp-fresh_1201-gemini-4-argon-jp-engine-v1-litellm-rescore-2026-12-jp-metrics.json`, one appended RUNLOG entry, updated December `result.json` and drift history/results. The summarizer accepts the exact registered `-jp` monthly suffix and rejects ambiguous multiple matching metrics; November output stays unchanged. Reproduction checks include the new labels, twins, candidate metrics and December result. The earlier D979 note that Japanese scoring was pending is historical; this entry completes that work.
+
+## D983 — Gemini 4 Neon and 3.8 Flash as the move verifier: pre-registered agreement check against Argon (3 Dec, #1346)
+
+Pre-registered before any Neon or Flash verifier call is scored. Refs #1346, #1348.
+
+- **Question.** Can `gemini-4-neon` serve as the precedent-check (verifier) model, or as its fallback, in place of `gemini-4-argon`? And how far does `gemini-3.8-flash`, which #1348 makes the fallback verifier, agree with Argon? The engine model is out of scope (its calibration is Argon's, #1346 step 3).
+- **Cases.** The 28 development cases of the frozen verifier challenge (`eval/challenges/verifier/cases.json`, SHA-256 `a08297ba…0b42e`, D974): 12 positive, 12 contrast controls, 4 incomplete-fact. The reserved test split is not touched: the harness scores a whole split, and 220 cases × 3 models would exceed this run's budget. Dev cases were used for the v2/v4 prompt work, so this measures model agreement, not fresh accuracy.
+- **Runner.** The existing `go run ./cmd/eval challenge -split dev` at this commit, unchanged: prompt v2, panel on at [0.89, 0.95), one vote, six tool calls per perspective, 6000 output tokens, plan bar 0.92, local frozen precedent corpus, three workers. One run per model, with only `VERIFIER_MODEL` changed. All three through an OpenAI-compatible LiteLLM gateway to Gemini (never Vertex).
+- **Thinking level.** The harness sends no thinking or reasoning setting, so every model runs at its gateway default. Same level is not configurable without a backend change, which this issue does not make. Neon's default may be higher than Argon's; latency is read with that caveat.
+- **Argon reference.** A fresh Argon run at this commit, not the stored D974 rows, so that code is identical. The challenge runner does not bypass the gateway cache. Any Argon row with zero reported cost is a cache replay: its verdict counts, its latency does not, and this is reported.
+- **Metrics, per candidate versus Argon, case by case.** (1) Supported/not supported: agreement on `changes_origin`. (2) Plan bar: agreement on `shown` (precedent-supported with confidence ≥ 0.92). (3) Flips: cases Argon does not show that the candidate shows. Also reported: match to the expected labels, p50/p95 case latency, failed calls (error rows), gateway-reported cost. A failed case counts as a disagreement.
+- **Adoption rule.** A model may be adopted as the verifier, or as its fallback, only if agreement with Argon is ≥ 95% on both (1) and (2) and there is no not-shown → shown flip. Otherwise it is not adopted; for Flash that means the #1348 fallback is either kept with its measured agreement stated or the fallback is disabled. Cost and latency are reported, not thresholds. 28 related cases are a small sample: one disagreement is 3.6 points, so passing needs at most one.
+- **Budget.** Run cap $10 (runner `-max-usd 4` per model); programme cap $1,000.
+
+## D984 — Neon and Flash verifier check: results of D983 (3 Dec, #1346)
+
+- **Execution.** Runner and corpus as pre-registered, at `e7f70ddc`. The local precedent corpus matches the frozen retrieval manifest (2,790 rulings, content SHA `6542fe21…`). All calls went through an OpenAI-compatible LiteLLM gateway to Gemini; none went to Vertex. Every row has a gateway-reported cost (no cache replays), so the Argon reference latencies count. Raw rows, summaries and `compare.py` are under `eval/results/verifier-1346/`.
+- **Deviation: Neon's budget.** The pre-registered $4 per-model cap stopped Neon after 19 of 28 cases. The runner reserves $0.50 before each raw call, and Neon costs about $0.13 a case against Argon's $0.04, so the cap was underestimated. The cap-stopped run is kept unchanged as `gemini-4-neon-dev-capped.jsonl`. Its 9 `budget_reached` rows were then dropped from the working file, and those 9 cases were resumed once with an extra $2 (`-resume -max-usd 4.7`, two workers). Neon is reported both ways below. Budget stops are not counted as model failures.
+
+| Model | Cases answered | Failed calls | Agree with Argon, supported / not | Agree at the 0.92 plan bar | Not shown → shown flips | p50 / p95 case latency | Cost | Matched expected labels |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `gemini-4-argon` (reference) | 28/28 | 0 | — | — | — | 53.8 s / 159.4 s | $1.03 | 25/28 |
+| `gemini-4-neon`, completed set | 20/28 | 8 (`model_error`) | 20/28 (71.4%); 20/20 where both answered | 20/28 (71.4%); 20/20 | 0 | 54.7 s / 156.3 s | $3.75 | 19/28 |
+| `gemini-4-neon`, as capped | 15/28 | 4 `model_error` + 9 `budget_reached` | 15/28 (53.6%); 15/15 | 15/28; 15/15 | 0 | 59.1 s / 157.3 s | $2.73 | 14/28 |
+| `gemini-3.8-flash` | 28/28 | 0 | 28/28 (100%) | 28/28 (100%) | 0 | 33.7 s / 105.7 s | $1.15 | 25/28 |
+
+- **Reading.** Wherever Neon answered, it agreed with Argon on every case and showed the same three moves. But 8 of 28 cases failed outright, all on decisive forward or reverse moves (`compare.json` lists them), and the runner records only `model_error`, so their cause is not established. With failures counted as disagreements (D983), Neon is at 71.4% and fails the ≥ 95% rule. It is not faster than Argon at gateway-default thinking and costs about 3.6 times as much. Flash matched Argon on every case, supported / not and plan bar alike, with no flips; it was about 37% faster at p50 and cost about the same.
+- **Decision.** Neon is not adopted as the verifier or as its fallback. Flash passes D983's rule as the fallback verifier for #1348, on 28 related development cases only (one disagreement would cost 3.6 points). The Argon primary is unchanged. A Neon re-check needs the cause of its `model_error`s first: the output-token limit with Neon's default thinking is a candidate, not a finding.
+- **Spend.** Gateway-reported cost for this check is $5.92: Argon $1.03, Neon $3.75 (capped run $2.73 plus resume $1.02), Flash $1.15. Three one-call probes add under a cent. This is within the $10 run cap and the $1,000 programme cap. The capped Neon run had one call without a cost header; it is not included in the figure.
+
+## D985 — Gemini 4 Hydrogen as the move verifier: pre-registered addendum to D983 (3 Dec, #1346)
+
+Pre-registered before any Hydrogen verifier call is scored.
+
+- **Question.** Does `gemini-4-hydrogen` agree with Argon well enough to be the verifier, and does it beat `gemini-3.8-flash` (D984) as the demo's main verifier? The gateway serves the id `gemini-4-hydrogen` (one-call probe).
+- **Same as D983.** Cases (28 dev cases of `cases.json`), runner (`cmd/eval challenge`, prompt v2, panel on, one vote, plan bar 0.92, the same frozen local corpus), metrics (supported/not and plan-bar agreement with Argon, not shown → shown flips, failed calls, p50/p95 case latency, gateway-reported cost) and adoption rule (≥ 95% agreement on both, failures counted as disagreements, no flips). All calls go through the LiteLLM gateway.
+- **Argon reference.** The D984 Argon rows (`eval/results/verifier-1346/gemini-4-argon-dev.jsonl`, run at `e7f70ddc`) are reused, not rerun. Between that commit and this one, `cmd/eval` and `internal/verifier` are unchanged. `internal/llm` and `internal/config` gained pacing, timeouts, a verifier fallback and a router-only thinking setting; none of these is used by the challenge runner's verifier calls, which still send no thinking setting.
+- **Thinking.** Gateway default, as in D983.
+- **Budget.** Cap $4 (`-max-usd 4`). If the cap stops the run, the stopped cases are reported as stopped, not topped up, and Hydrogen is reported on what it answered, plus as counted with stops as disagreements.
+- **Beats Flash.** Hydrogen beats Flash for the demo only if it passes the adoption rule, and is faster at p50 or catches a disagreement Flash missed, at no more than twice Flash's cost per case.
+
+## D986 — Hydrogen verifier check: results of D985 (3 Dec, #1346)
+
+- **Execution.** One run at `9daabad3`, as pre-registered: 28 dev cases, three workers, through the LiteLLM gateway, with no cap stop and no deviation. Every row has a gateway-reported cost. Rows and the updated `compare.json` are under `eval/results/verifier-1346/`. Argon and Flash are the D984 rows.
+
+| Model | Answered | Failed calls | Agree with Argon, supported / not | Agree at the 0.92 plan bar | Not shown → shown flips | p50 / p95 case latency | Cost (per case) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `gemini-4-argon` (reference, D984) | 28/28 | 0 | — | — | — | 53.8 s / 159.4 s | $1.03 ($0.037) |
+| `gemini-4-hydrogen` | 26/28 | 2 (`model_error`) | 23/28 (82.1%); 23/26 where both answered | 25/28 (89.3%); 25/26 | 0 | 34.0 s / 61.5 s | $1.69 ($0.060) |
+| `gemini-3.8-flash` (D984) | 28/28 | 0 | 28/28 (100%) | 28/28 (100%) | 0 | 33.7 s / 105.7 s | $1.15 ($0.041) |
+
+- **Reading.** Hydrogen has the tightest tail (p95 61.5 s) and makes no not shown → shown flips. But it disagrees with Argon on supported / not for three answered move cases (both variants of H305371 and the N355989/N356522 reverse move), and it withholds one move Argon shows (`dev-BA-N366512-N366513-reverse-move`). It also failed two forward-volume cases outright. It matched the expected labels on 21 of 28, against 25 for both Argon and Flash.
+- **Decision.** Hydrogen fails D983's ≥ 95% rule on both measures and is not adopted as verifier or fallback. It does not beat Flash as the demo verifier under D985: Flash agrees with Argon on every case at the same p50 and about two-thirds of the cost. Flash remains the fallback verifier (D984) and the Argon primary is unchanged.
+- **Spend.** $1.69 gateway-reported, within the $4 cap. #1346 eval total is now $7.61.

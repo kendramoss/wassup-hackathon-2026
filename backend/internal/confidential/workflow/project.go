@@ -103,6 +103,11 @@ func projectValue(p *confidential.Projector, key string, v any) (any, error) {
 				return x, nil
 			}
 		}
+		if (key == "move_key" || key == "plan_id") && x != "" {
+			if out, ok, err := projectMoveKey(p, x); ok {
+				return out, err
+			}
+		}
 		if x != "" {
 			switch key {
 			case "company", "company_name", "manufacturer", "manufacturer_name", "supplier", "supplier_name", "vendor", "vendor_name", "customer", "customer_name", "buyer", "buyer_name", "seller", "seller_name", "consignee", "consignee_name", "shipper", "shipper_name", "importer", "importer_name", "exporter", "exporter_name":
@@ -261,4 +266,31 @@ func regenerateFacts(p *confidential.Projector, x, out map[string]any) error {
 	}
 	out["facts"] = facts
 	return nil
+}
+
+// projectMoveKey projects a move key, "group@plant" joined by "+"
+// (domain.Move.Key), part by part: each group as a functional id and each
+// plant as a plant id, the same way a move's group and to_plant are
+// projected. So the key a draft sends names the same tokens as the stored
+// plan, also when the plant is no longer one of the product's plants and
+// free-text detection would not know it (#1333). ok is false when x is not
+// shaped like a move key; it is then projected as free text.
+func projectMoveKey(p *confidential.Projector, x string) (string, bool, error) {
+	parts := strings.Split(x, "+")
+	for i, part := range parts {
+		group, plant, found := strings.Cut(part, "@")
+		if !found || group == "" || plant == "" {
+			return "", false, nil
+		}
+		g, err := p.Text(confidential.FieldFunctionalID, group)
+		if err != nil {
+			return "", true, err
+		}
+		pl, err := p.Token(confidential.ClassPlantID, plant)
+		if err != nil {
+			return "", true, err
+		}
+		parts[i] = g + "@" + pl
+	}
+	return strings.Join(parts, "+"), true, nil
 }

@@ -4,8 +4,19 @@ import json, csv, sys, os
 HERE = os.path.dirname(os.path.abspath(__file__))
 FIX = os.path.join(HERE, "..", "..", "backend", "internal", "demos", "fixtures")
 OUT = HERE
+# N351460 scenario 1 gives facts only; this is the parts list those facts describe.
+DRYER_LATCH = {"plants": [
+    {"id": "cn", "name": "China", "country": "China", "capabilities": ["resin_compounding"]},
+    {"id": "th", "name": "Thailand moulding plant", "country": "Thailand", "capabilities": ["component_moulding", "final_assembly"]}],
+  "components": [
+    {"name": "PA66 plastic resin pellets", "made_in": "China", "plant": "cn", "group": "resin_compounding", "qty": 1},
+    {"name": "metal spring", "made_in": "China", "plant": "cn", "group": "bought_in", "qty": 1}],
+  "operations": [
+    {"name": "dehumidify the resin and injection-mould the housing and lever", "plant": "th", "group": "component_moulding"},
+    {"name": "hand-attach the spring to the lever and housing and press the three parts together", "plant": "th", "group": "final_assembly"}]}
 def product(f):
     d = json.load(open(f"{FIX}/{f}.json"))
+    if f == "dryer_latch_moulded": return d, DRYER_LATCH
     def find(o):
         if isinstance(o, dict):
             if "components" in o and "plants" in o: return o
@@ -31,6 +42,12 @@ SPEC = [
    {"burner assembly":7.80,"oxygen depletion sensor assemblies and ignitor module":6.20,"front and back panel assemblies and wall bracket":9.40,"thermostatic gas valve and aluminium tubes":8.60,"gas selector valve and regulators":3.90},{"final_assembly":7.50}),
  ("tublight_2025","06-led-tub-light-n350085",150000,14.00,"9405.11.40",("Bac Ninh plant","Vietnam",["led_pcba","lens","base_harness_seals","final_assembly"]),
    {"LED printed circuit board assembly (PCBA), populated with a South Korean LED":1.60,"lens":0.55,"lamp base":0.70,"wiring harness":0.45,"PVC sealing and O-ring":0.12},{"final_assembly":0.90}),
+ ("paper_napkins_2024","08-paper-napkins-n341898",2000000,1.20,"4818.30.00",("Ho Chi Minh City converting plant","Vietnam",["surface_printing_decor","final_assembly"]),
+   {"parent rolls of tissue paper":0.42},{"final_assembly":0.18}),
+ ("dryer_latch_moulded","09-dryer-latch-moulded-n351460",500000,1.10,"3926.90.99",("Penang moulding plant","Malaysia",["component_moulding","final_assembly"]),
+   {"PA66 plastic resin pellets":0.12,"metal spring":0.05},{"component_moulding":0.20,"final_assembly":0.08}),
+ ("plush_dinosaur_2024","10-plush-dinosaur-n343777",80000,12.50,"9503.00.00",("Dhaka sewing plant","Bangladesh",["plush_shell_cut_sew","final_assembly"]),
+   {"sewn and embroidered plush body shell and dorsal fin":2.40,"polyester fibre fill and pellet bag":0.60},{"final_assembly":0.70}),
  ("speed_sensor_2025","07-speed-sensor-n350727",300000,6.80,"9031.80.80",("Monterrey plant","Mexico",["pcba_manufacturing","housing_and_cables","final_assembly"]),
    {"Printed circuit board assembly (PCBA) with Hall Effect sensor":1.35,"Wire harness":0.42,"Specialized electrical connector":0.30,"Plastic housing":0.25},{"final_assembly":0.55}),
 ]
@@ -44,7 +61,9 @@ for f, slug, units, price, hts, extra, costs, opcost in SPEC:
         if pid in capsdone or pid not in plants: return ""
         capsdone.add(pid); return "; ".join(plants[pid].get("capabilities") or [])
     def pname(pid, country):
-        return plants[pid]["name"] if pid in plants else country
+        if pid not in plants: return country
+        n = plants[pid]["name"]
+        return plants[pid]["country"] if n.lower().endswith(" suppliers") else n
     for c in p["components"]:
         pid = c.get("plant") or ""
         rows.append([c["name"], c["made_in"], pname(pid, c["made_in"]), ("" if c.get("group")=="bought_in" else c.get("group","")), "component", caps(pid), c.get("qty") or 1, f'{costs[c["name"]]:.2f}', "", "", ""])
@@ -57,7 +76,7 @@ for f, slug, units, price, hts, extra, costs, opcost in SPEC:
         rows.append([o.get("name") or o.get("description"), plants[pid]["country"], pname(pid,""), g, "operation", caps(pid), "", cost, "", "", ""])
     for pid, pl in plants.items():
         if pid not in capsdone:
-            rows.append([pl["name"], pl["country"], pl["name"], "", "plant", caps(pid), "", "", "", "", ""])
+            rows.append([pname(pid, pl["country"]), pl["country"], pname(pid, pl["country"]), "", "plant", caps(pid), "", "", "", "", ""])
     rows.append([extra[0], extra[1], extra[0], "", "plant", "; ".join(extra[2]), "", "", "", "", ""])
     rows[0][8], rows[0][9], rows[0][10] = str(units), f"{price:.2f}", hts
     with open(f"{OUT}/{slug}.csv", "w", newline="") as fh:

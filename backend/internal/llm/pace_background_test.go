@@ -11,7 +11,7 @@ import (
 func TestBackgroundCallsLeaveOneSlot(t *testing.T) {
 	hold := make(chan struct{})
 	fake := &Fake{Respond: func(r Request) (Response, error) {
-		if r.Model == "plan" {
+		if r.System == "plan" {
 			<-hold
 		}
 		return Response{Text: "ok"}, nil
@@ -19,18 +19,18 @@ func TestBackgroundCallsLeaveOneSlot(t *testing.T) {
 	m := WithPace(fake, 0, NewGate(3, time.Minute))
 	bg := Background(context.Background())
 	for range 2 {
-		go func() { _, _ = m.Generate(bg, Request{Model: "plan"}) }()
+		go func() { _, _ = m.Generate(bg, Request{Model: "m", System: "plan"}) }()
 	}
 	time.Sleep(20 * time.Millisecond)
 
 	third := make(chan struct{})
 	go func() {
-		_, _ = m.Generate(bg, Request{Model: "plan"})
+		_, _ = m.Generate(bg, Request{Model: "m", System: "plan"})
 		close(third)
 	}()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	if _, err := m.Generate(ctx, Request{Model: "check"}); err != nil {
+	if _, err := m.Generate(ctx, Request{Model: "m", System: "check"}); err != nil {
 		t.Fatalf("a check waited behind the plan search: %v", err)
 	}
 	select {
@@ -44,7 +44,7 @@ func TestBackgroundCallsLeaveOneSlot(t *testing.T) {
 
 // A background call that gives up while waiting returns its place.
 func TestBackgroundCancelReturnsItsPlace(t *testing.T) {
-	g := NewGate(2, time.Minute)
+	g := NewGate(2, time.Minute).model("m")
 	release, err := g.enter(context.Background(), 0) // an interactive call holds one slot
 	if err != nil {
 		t.Fatal(err)

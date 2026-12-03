@@ -28,10 +28,12 @@ func (l *logging) Provider() string { return l.next.Provider() }
 
 func (l *logging) Generate(ctx context.Context, req Request) (Response, error) {
 	start := time.Now()
+	ctx, wait := withGateWait(ctx)
 	resp, err := l.next.Generate(ctx, req)
 	attrs := []any{
 		"provider", l.next.Provider(), "model", req.Model,
 		"latency_ms", time.Since(start).Milliseconds(),
+		"wait_ms", wait.total().Milliseconds(),
 	}
 	if err != nil {
 		l.log.ErrorContext(ctx, "llm call failed", append(attrs, "err", logsafe.Err(err))...)

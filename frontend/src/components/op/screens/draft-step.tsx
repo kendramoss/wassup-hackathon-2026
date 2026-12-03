@@ -17,7 +17,7 @@ import { ReviewNote } from "../review-note";
 import { BrokerReviews } from "../broker-reviews";
 import { BrokerPreview } from "../broker-preview";
 import { Button, Fold, Spinner, cx } from "../ui";
-import { forgetDrafts, previewDraft } from "../case-prefetch";
+import { draftPick, forgetDrafts, previewDraft } from "../case-prefetch";
 
 export function DraftStep() {
   return <CaseShell tab="draft">{(ctx) => <Draft {...ctx} />}</CaseShell>;
@@ -57,13 +57,18 @@ function Draft({ id, c, setCase }: CaseCtx) {
   // null until known: the cfr177 format needs EXPORT_CFR177 on the server,
   // and a 400 to its preview means it's off, so the choice stays hidden.
   const [cfr177, setCfr177] = useState<boolean | null>(null);
-  const [error, setError] = useState<unknown>(null);
+  // An error belongs to the move it was drafted for: picking another move or
+  // the current setup does not show the last one's refusal (#1333).
+  const pickKey = `${move ?? ""}|${target ?? ""}`;
+  const [failure, setFailure] = useState<{ pick: string; error: unknown } | null>(null);
+  const error = failure && failure.pick === pickKey ? failure.error : null;
+  const setError = (e: unknown) => setFailure(e == null ? null : { pick: pickKey, error: e });
   const draft = drafts[format] ?? null;
   const [values, setValues] = useState<Record<string, string>>({});
   const [moreFields, setMoreFields] = useState(false);
   const formId = useId();
 
-  const pick = move ? { move_key: move, target } : {};
+  const pick = draftPick(c, move, target);
   // A visit only previews; Download and Print record the export (#86).
   const fetchDraft = () => {
     // The same preview the other steps may have loaded already (4 Dec).
@@ -254,7 +259,13 @@ function Draft({ id, c, setCase }: CaseCtx) {
           </div>
           {/* From lg up the letter scrolls in its own box beside the form (18 Oct). */}
           <div className="letter-scroll min-w-0 lg:sticky lg:top-[150px] lg:max-h-[calc(100vh-170px)] lg:overflow-y-auto lg:pb-6 lg:pr-3">
-            {error ? <ErrorBox error={error} onRetry={load} /> : null}
+            {error ? (
+              draftRefusal(error) ? (
+                <PlanGone id={id} message={draftRefusal(error)!} />
+              ) : (
+                <ErrorBox error={error} onRetry={load} />
+              )
+            ) : null}
             {!draft && !error && <Spinner label="Drafting the letter…" />}
             {draft && (
               <article
@@ -292,3 +303,37 @@ function Draft({ id, c, setCase }: CaseCtx) {
 
 // Kept here for existing imports; it lives in ../letter.
 export { ReviewNotes };
+
+// The server refuses a draft whose plan is not in the latest search (#1333):
+// a fixed code in the message names why. Each gets a plain sentence and a way
+// on, not a bare "Invalid input".
+const DRAFT_REFUSALS: Record<string, string> = {
+  "move_key:not_found": "This plan is not in your latest plan search.",
+  "plan_index:invalid": "This plan is not in your latest plan search.",
+  "plan:missing": "This case has no plan search yet.",
+  "move_key:rejected": "This plan did not pass the check, so it can't be drafted.",
+  "target:not_compared": "This country is not in your latest country comparison.",
+};
+
+export function draftRefusal(error: unknown): string | null {
+  if (!(error instanceof ApiError) || error.code !== "invalid_input") return null;
+  for (const [code, text] of Object.entries(DRAFT_REFUSALS)) if (error.message.includes(code)) return text;
+  return null;
+}
+
+function PlanGone({ id, message }: { id: string; message: string }) {
+  const base = `/cases/${encodeURIComponent(id)}`;
+  return (
+    <div role="status" className="border border-ask-line bg-ask-wash px-4 py-3 text-[13px] text-ask">
+      <p className="duo">{message} Pick a plan again in step 3, or draft the letter for your current setup.</p>
+      <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+        <Link href={`${base}/plan`} className="text-ok underline underline-offset-2">
+          Back to step 3
+        </Link>
+        <Link href={`${base}/draft?setup=current`} className="text-ok underline underline-offset-2">
+          Draft for the current setup
+        </Link>
+      </p>
+    </div>
+  );
+}

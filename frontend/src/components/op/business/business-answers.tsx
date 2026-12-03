@@ -17,8 +17,9 @@ import "./business.css";
 
 type Row = { id: string; c: CaseResponse | null; failed: boolean };
 
-// The likely country in a few words, or "Not sure" when the engine asks for
-// more (needs_info) or gave no country. A country the engine is not sure
+// The likely country in a few words, or a status naming the next step when
+// the engine asks for more (needs_info) or gave no country (#1340: a status,
+// not "Not sure", so a row of rules checks does not read as doubt). A country the engine is not sure
 // enough of to accept on its own (needs_review) is shown, in amber, with a
 // note that a broker should check it (#1184).
 function codesMissing(c: CaseResponse): boolean {
@@ -29,18 +30,20 @@ function verdict(c: CaseResponse): { stamp: string; tone: "sure" | "check" | "un
   const o = c.prediction?.origin_country?.trim();
   const us = c.jurisdiction === "us";
   if (!o || c.triage?.route === "needs_info")
-    return {
-      stamp: "NOT SURE",
-      tone: "unsure",
-      note: us ? "Needs a few answers about the parts" : codesMissing(c)
-        ? "Needs the tariff codes (HS codes) of the parts"
-        : c.jurisdiction === "eu" && /no (?:list )?rule for this good|no product rule/i.test(c.prediction?.reasoning ?? "")
-          ? "The EU has no product rule for this. A customs broker must assess where the last substantial step happens."
-          : "Needs a customs broker to review the facts.",
-    };
+    return us
+      ? { stamp: "ANSWERS NEEDED", tone: "unsure", note: "Answer a few questions about the parts to get the answer." }
+      : codesMissing(c)
+        ? { stamp: "CODES NEEDED", tone: "unsure", note: "Add the tariff codes (HS codes) of the parts to get the answer." }
+        : {
+            stamp: "BROKER REVIEW",
+            tone: "unsure",
+            note: c.jurisdiction === "eu" && /no (?:list )?rule for this good|no product rule/i.test(c.prediction?.reasoning ?? "")
+              ? "The EU has no product rule for this. A customs broker decides where the last main step happens."
+              : "The rules are checked. A customs broker confirms the final answer.",
+          };
   const stamp = us ? `MADE IN ${o.toUpperCase()}` : o.toUpperCase();
   if (c.triage?.route === "needs_review")
-    return { stamp, tone: "check", note: "Likely, but not certain. A customs broker should check this one." };
+    return { stamp, tone: "check", note: "Likely “made in” country. A customs broker confirms it." };
   return { stamp, tone: "sure", note: "Likely “made in” country" };
 }
 
@@ -62,6 +65,8 @@ export function BusinessAnswers() {
   const params = useSearchParams();
   const ids = [...new Set((params.get("ids") ?? "").split(",").filter(Boolean))].slice(0, 10);
   const failed = [...new Set((params.get("failed") ?? "").split(",").filter(Boolean))];
+  // Step 1 filled blank tariff codes with suggestions (#1335).
+  const codesSuggested = params.get("codes") === "suggested";
   // Why a country did not finish (#1268): too many checks at once (429) or
   // a dropped connection. Anything else keeps the general line.
   const busy = new Set((params.get("busy") ?? "").split(","));
@@ -197,6 +202,7 @@ export function BusinessAnswers() {
                     <p>
                       {basis(c)}
                       {us && canPlan(c) ? " The changes open in the detailed view." : ""}
+                      {!us && codesSuggested ? " We filled in some tariff codes for you. A customs broker confirms them." : ""}
                     </p>
                     {us && canPlan(c) ? (
                       <Link
@@ -215,7 +221,7 @@ export function BusinessAnswers() {
                           }
                           className="biz-link"
                         >
-                          {v.tone !== "unsure" ? "Why this answer" : us ? "Answer the questions" : codesMissing(c) ? "Add the codes" : "Why this needs review"}
+                          {v.tone !== "unsure" ? "Why this answer" : us ? "Answer the questions" : codesMissing(c) ? "Add the codes" : "What the broker checks"}
                         </Link>
                         {us && (
                           <span className="biz-help">
