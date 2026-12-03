@@ -2,6 +2,7 @@ package confidential
 
 import (
 	"context"
+	"errors"
 	"regexp"
 	"strings"
 
@@ -114,6 +115,9 @@ type Report struct {
 	TypedFallbacks     int // a typed field failed its shape and was scanned as free text
 	AmbiguousPreserved int
 	NERSuppressed      int
+	// PartyColumnsLeftOut counts texts whose untyped tables had supplier or
+	// contact columns left out instead of being refused.
+	PartyColumnsLeftOut int
 }
 
 // Projector projects values into one case-version vocabulary. It is created by
@@ -265,6 +269,18 @@ func (p *Projector) text(f Field, s string, refuse bool) (string, error) {
 		pol = p.tabularPolicy()
 	}
 	res, err := p.det.detect(p.ctx, s, p.inv, pol)
+	if errors.Is(err, ErrTabularParty) && !jsonText(s) {
+		// Leave a table's supplier and contact columns out rather than refuse
+		// the whole text (tabular_drop.go); what cannot be is still refused.
+		if kept, dropped, ok := dropPartyDetails(s); ok && dropped {
+			pol = p.tabularPolicy()
+			s = kept
+			res, err = p.det.detect(p.ctx, s, p.inv, pol)
+			if err == nil {
+				p.rep.PartyColumnsLeftOut++
+			}
+		}
+	}
 	if err != nil {
 		return "", err
 	}

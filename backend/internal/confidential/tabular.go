@@ -18,8 +18,9 @@ import (
 // ErrAmbiguousEntity so every caller that already refuses keeps refusing.
 var ErrTabularParty = fmt.Errorf("%w: party details in pasted table text", ErrAmbiguousEntity)
 
-// TabularPartyMessage is the fixed, value-free text the user sees.
-const TabularPartyMessage = "Supplier or contact details were found in a table. Remove those columns and try again."
+// TabularPartyMessage is the fixed, value-free text the user sees when the
+// party details could not be left out (tabular_drop.go).
+const TabularPartyMessage = "A table here lists suppliers or contacts, and we couldn't leave them out safely. A check doesn't need them: delete those details and try again."
 
 // tabularPolicy is what the untyped-tabular refusal needs beyond the text: the
 // scope that typed regions were registered under and the check for a value the
@@ -46,6 +47,7 @@ func tabularLine(body string) bool {
 		return true
 	}
 	n := 0
+	commasOnly := !strings.ContainsAny(body, "|\t;")
 	for _, c := range strings.FieldsFunc(body, func(r rune) bool { return r == '|' || r == '\t' || r == ',' || r == ';' }) {
 		c = strings.TrimSpace(c)
 		if c == "" {
@@ -54,10 +56,17 @@ func tabularLine(body string) bool {
 		if maxTabularCell > 0 && utf8.RuneCountInString(c) > maxTabularCell {
 			return false
 		}
+		if n > 0 && commasOnly && proseJoin[strings.SplitN(c, " ", 2)[0]] {
+			return false // "..., and the good's FOB price" is a sentence
+		}
 		n++
 	}
 	return n >= 2
 }
+
+// proseJoin are the lowercase words that start a clause after a comma in a
+// sentence, never a table cell: a comma-split line with one is prose.
+var proseJoin = map[string]bool{"and": true, "or": true, "but": true, "which": true, "while": true, "so": true, "then": true}
 
 // countryPartyWords are the generic party words a place label may carry:
 // "China suppliers" names where bought-in parts come from, not who sells them.

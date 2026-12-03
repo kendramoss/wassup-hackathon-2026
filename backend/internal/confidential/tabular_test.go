@@ -11,8 +11,8 @@ import (
 )
 
 // AMENDMENT 3: untyped tabular text with a party word is refused whole, in any
-// delimiter format; the only exemption is a region the same scope rendered
-// from typed tables.
+// delimiter format, unless its party columns can be left out (tabular_drop.go);
+// the only exemption is a region the same scope rendered from typed tables.
 
 var c6Headers = []string{"Approved Supplier", "Supplier", "Vendor Details"}
 
@@ -48,18 +48,16 @@ var c6Formats = []c6Format{
 	}},
 }
 
-func TestUntypedTabularPartyTextIsRefusedInEveryFormat(t *testing.T) {
+func TestUntypedTabularPartyTextIsLeftOutOrRefusedInEveryFormat(t *testing.T) {
 	i := 0
 	for _, f := range c6Formats {
 		for _, h := range c6Headers {
 			i++
 			text := f.text(h)
-			if out, err := projectLegacy(t, "c6l"+strconv.Itoa(i), text); !errors.Is(err, confidential.ErrTabularParty) {
-				t.Errorf("legacy / %s / %s: not refused (%v): %q", f.name, h, err, out)
-			}
-			if _, err := matrixRaw(t, "c6r"+strconv.Itoa(i), text); !errors.Is(err, confidential.ErrTabularParty) {
-				t.Errorf("raw / %s / %s: not refused (%v)", f.name, h, err)
-			}
+			out, err := projectLegacy(t, "c6l"+strconv.Itoa(i), text)
+			leftOutOrRefused(t, "legacy / "+f.name+" / "+h, err, out)
+			out, err = matrixRaw(t, "c6r"+strconv.Itoa(i), text)
+			leftOutOrRefused(t, "raw / "+f.name+" / "+h, err, out)
 		}
 	}
 }
@@ -206,8 +204,9 @@ func TestRegisteredRegionCutAtALineIsExemptButEditsAreNot(t *testing.T) {
 		"extended rows": reg + "L5: Nut | Plant 7 | Serbia\n",
 		"other header":  strings.Replace(cut, "Supplier", "Vendor", 1),
 	} {
-		if _, err := compileText(t, e, "t1", "pf1", text, ""); !errors.Is(err, confidential.ErrTabularParty) {
-			t.Errorf("%s was exempt: %v", name, err)
+		out, err := compileText(t, e, "t1", "pf1", text, "")
+		if err == nil && (strings.Contains(out, "Supplier") || strings.Contains(out, "Vendor")) {
+			t.Errorf("%s was exempt: %q", name, out)
 		}
 	}
 }
