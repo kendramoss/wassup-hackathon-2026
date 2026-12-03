@@ -27,17 +27,28 @@ func ConfiguredFallbackModel(model Model) string {
 	return ""
 }
 
+// WithFallbackOnUnavailable is WithFallback that also falls back when the
+// primary ends in any provider-unavailable error (Unavailable), such as a
+// transport failure or retries exhausted on a 500.
+func WithFallbackOnUnavailable(primary, fallback Model, fallbackModel string) Model {
+	if fallbackModel == "" {
+		return primary
+	}
+	return &fallingBack{primary: primary, next: fallback, model: fallbackModel, onUnavailable: true}
+}
+
 type fallingBack struct {
-	primary Model
-	next    Model
-	model   string
+	primary       Model
+	next          Model
+	model         string
+	onUnavailable bool
 }
 
 func (f *fallingBack) Provider() string { return f.primary.Provider() }
 
 func (f *fallingBack) Generate(ctx context.Context, req Request) (Response, error) {
 	resp, err := f.primary.Generate(ctx, req)
-	if err == nil || !fallbackEligible(err) {
+	if err == nil || !(fallbackEligible(err) || f.onUnavailable && Unavailable(err)) {
 		if err == nil && resp.RequestedModel == "" {
 			resp.RequestedModel = req.Model
 		}
