@@ -73,7 +73,11 @@ func TestInvalidReasonNamesFieldAndProblemOnly(t *testing.T) {
 		`unknown field "supplier_nmae"`:                                                    "body:unknown_field",
 		`invalid input: request body: json: cannot unmarshal number`:                       "body:invalid",
 		`invalid input: components[1]: hts "Oddleigh" is not an HTS heading or subheading`: "components[1].hts:invalid",
-		`invalid input: something Zephyrine said`:                                          "other",
+		`invalid input: move_key "led@zephyrine_plant" is not in the last plan search`:     "move_key:not_found",
+		`invalid input: move_key "led@zephyrine_plant": run a plan search first`:           "plan:missing",
+		`invalid input: move_key "led@zephyrine_plant" was rejected (no_supporting_precedent); only shown plans or plans below the confidence bar can be drafted`: "move_key:rejected",
+		`invalid input: target "Zephyrine" is not in the latest country comparison; compare it again, then draft`:                                                 "target:not_compared",
+		`invalid input: something Zephyrine said`: "other",
 	} {
 		got := invalidReason(msg)
 		if got != want {
