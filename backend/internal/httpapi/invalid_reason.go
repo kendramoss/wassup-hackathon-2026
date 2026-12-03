@@ -55,7 +55,9 @@ func invalidReason(msg string) string {
 			break
 		}
 		p = strings.TrimSpace(p)
-		if strings.HasPrefix(p, "known: ") {
+		// "known: ..." lists, and the Draft refusals' advice after "; " (#1333),
+		// are not a second problem.
+		if strings.HasPrefix(p, "known: ") || strings.HasPrefix(p, "only shown plans") || strings.HasPrefix(p, "compare it again") || strings.HasPrefix(p, "start a new case from the demo") {
 			continue
 		}
 		code := "other"
