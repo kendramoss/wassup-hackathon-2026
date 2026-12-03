@@ -24,6 +24,22 @@ const SAMPLES = [
   { file: "heatgun-bom.pdf", type: "application/pdf", label: "PDF" },
 ];
 
+// #1316: the demo *-money.csv files hold imports a year, duty rates and group
+// costs per plant, not parts. No upload box reads that layout, so say what the
+// file is and where its numbers go instead of "No parts were found".
+export const MONEY_FILE =
+  "This is a money file, not a parts list. Upload the matching parts list instead (for example hair-dryer.csv for hair-dryer-money.csv): it already carries the first plant's money. Duty rates come from the HTS code; type the second plant's group costs in Money inputs.";
+const MONEY_WORDS = /duty|tariff|imports?\s*(a|per)\s*year|annual\s*import|cost\s*(per|of each)\s*group/i;
+export async function looksLikeMoneyFile(f: File): Promise<boolean> {
+  if (/money/i.test(f.name)) return true;
+  if (!/\.csv$/i.test(f.name) && f.type !== "text/csv") return false;
+  try {
+    return MONEY_WORDS.test(await f.slice(0, 4096).text());
+  } catch {
+    return false;
+  }
+}
+
 const plainError = (e: unknown) => {
   if (isSigninRequired(e)) return "Sign in to use a parts list file.";
   const busy = unavailableMessage(e);
@@ -107,6 +123,10 @@ export function BomDrop({
     try {
       const draft = await draftFromFiles(picked, { name: name.trim(), signal: ctl.signal });
       const parts = draft.product.components ?? [];
+      if (!parts.length && (await Promise.all(picked.map(looksLikeMoneyFile))).some(Boolean)) {
+        if (isLatest()) setProblem(MONEY_FILE);
+        return;
+      }
       if (!parts.length) throw new Error("No parts were found. Add name and country columns, or use the full form to review the file.");
       if (parts.length > 40) throw new Error(`This file has ${parts.length} parts; this form accepts at most 40. Use the full form to review all parts.`);
       if (parts.some((p) => !p.name?.trim() || !p.made_in?.trim())) throw new Error("Add a name and country for each part, then upload again, or review the file in the full form.");
