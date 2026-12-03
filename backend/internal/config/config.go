@@ -115,11 +115,12 @@ type Config struct {
 	// runs after the answer (#1263): past it, the case is saved without
 	// questions instead of holding the answer back. 0 means no extra bound.
 	ClarifyTimeout time.Duration
-	// VerifierTimeout bounds each precedent-check model attempt;
-	// VerifierMaxRetries retries it before FallbackVerifierModel answers
-	// (#1344). FallbackVerifierModel defaults to FallbackEngineModel;
-	// FALLBACK_VERIFIER_MODEL=off disables it. VerifierHedgeAfter resends a
-	// slow check attempt (D611); 0 is off.
+	// VerifierTimeout bounds each precedent-check model attempt. The default
+	// is 60s so a Gemini 4 Argon turn can finish; 20s often expired, retried
+	// once and fell back to Flash (#1344). VerifierMaxRetries retries the
+	// primary before FallbackVerifierModel answers. FallbackVerifierModel
+	// defaults to FallbackEngineModel; FALLBACK_VERIFIER_MODEL=off disables
+	// it. VerifierHedgeAfter resends a slow check attempt (D611); 0 is off.
 	VerifierTimeout       time.Duration
 	VerifierMaxRetries    int
 	FallbackVerifierModel string
@@ -495,7 +496,7 @@ func FromEnv(getenv func(string) string) (Config, error) {
 		FallbackFastPath:       e.float("FALLBACK_FAST_PATH", 0),
 		EngineTimeout:          e.duration("ENGINE_TIMEOUT", 90*time.Second),
 		ClarifyTimeout:         e.duration("CLARIFY_TIMEOUT", 25*time.Second),
-		VerifierTimeout:        e.duration("VERIFIER_TIMEOUT", 20*time.Second),
+		VerifierTimeout:        e.duration("VERIFIER_TIMEOUT", 60*time.Second),
 		VerifierMaxRetries:     e.integer("VERIFIER_MAX_RETRIES", 1),
 		VerifierHedgeAfter:     e.duration("VERIFIER_HEDGE_AFTER", 0),
 		LLMTimeout:             e.duration("LLM_TIMEOUT", 30*time.Second), // per attempt; 4 attempts fit Cloud Run's 300 s (D54)

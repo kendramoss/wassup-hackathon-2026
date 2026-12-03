@@ -368,9 +368,10 @@ func NewWithPanel(model llm.Model, search Searcher, opts Options, panel bool, lo
 	return NewPanel(first, views, low, high)
 }
 
-// New returns a verifier.
+// New returns a verifier. Its searcher shares results with other checks in
+// the same plan search when the context carries a retrieval memo.
 func New(m llm.Model, s Searcher, opts Options) *Verifier {
-	return &Verifier{model: m, search: s, opts: opts}
+	return &Verifier{model: m, search: Memo(s), opts: opts}
 }
 
 type searchArgs struct {

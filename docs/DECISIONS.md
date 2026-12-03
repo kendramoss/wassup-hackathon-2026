@@ -4662,3 +4662,11 @@ Pre-registered before any low-thinking verifier call is scored.
 - **Latency.** Low thinking was not faster. Its tail comes from a few cases of 3–4 calls taking 384 s and 480 s, which points to gateway queueing rather than model thinking; this run does not separate the two. Six calls had no cost header and are costed from tokens at promo prices.
 - **Decision.** Low thinking fails D983's ≥ 95% rule on supported / not (89.3%), though it matches at the 0.92 bar, and it shows no speed or cost gain here. The verifier stays at Argon's default thinking. The `-verifier-thinking` flag stays in the runner for later checks.
 - **Spend.** $1.03 gateway-reported, within the $4 cap. #1346 eval total is now $8.64.
+
+## D993 — Shared retrieval memo for one plan search: pre-registered before scoring (4 Dec, #1344)
+
+Pre-registered before any verifier call of this change is scored. No result is recorded here yet. Numbered D993 because D991 and D992 are the low-thinking verifier check.
+
+- **Change.** A plan search keeps one in-memory memo of `search_rulings` and `read_ruling` results. The key is the query or ruling number, plus the case date bound and the excluded ruling ids. The memo is stored on that search's context and is not a process-wide map, so another case, request or tenant cannot read it. A miss still calls the existing searcher, including `workflow.PublicSearcher`, so the privacy guard is not bypassed. A failed call is not kept. The model, prompt, verdict schema and 0.92 bar are unchanged.
+- **Runner, when credentials are present.** `go run ./cmd/eval challenge -split dev` through the LiteLLM gateway only, never Vertex. Compare with `eval/results/verifier-1346/gemini-4-argon-dev.jsonl`. Pass: at least 95% agreement on supported/not and at the 0.92 bar, zero not-shown→shown flips, and expected-label accuracy no worse than 25/28. Report p50/p95, model calls per check, cost and failed calls. Cap $4 for this run. Do not top up.
+- **Why this may not move the 28-case score.** Those cases call `Verify` once each and do not attach the memo, so the tool path is the one already measured. The memo changes repeated searches inside one plan search, not the first answer to a new query.
