@@ -101,7 +101,6 @@ jobs:
           --set-secrets "ADMIN_TOKEN=origin-proof-admin-token:latest,AUDIT_ACTOR_KEY=audit-actor-key:latest,WEBHOOKS_SECRET_KEY=webhooks-secret-key:latest"
           --timeout=900
           --concurrency 10
-          --memory 1Gi
           --min-instances 1
           --max-instances 6
           --no-traffic --tag candidate
