@@ -23,15 +23,17 @@ type Panel struct {
 	low, high float64
 }
 
-// NewPanel wraps first with views that run when its confidence is in
-// [low, high).
+// NewPanel wraps first with views that start at the same time. Their answers
+// are used only when the first confidence is in [low, high).
 func NewPanel(first Checker, views []Checker, low, high float64) *Panel {
 	return &Panel{first: first, views: views, low: low, high: high}
 }
 
-// Verify starts the first check and the views together. The returned verdict
-// matches the old rule: the first result, unless its confidence is in
-// [low, high), in which case the views join it and the majority is kept.
+// Verify starts the first check and the views together, and waits for every
+// one of them before returning. The returned verdict matches the old rule:
+// the first result, unless its confidence is in [low, high), in which case
+// the views join it and the majority is kept. Waiting, even when the views
+// are discarded, keeps their model calls inside this check.
 func (p *Panel) Verify(ctx context.Context, t Task) (Result, error) {
 	if len(p.views) == 0 {
 		return p.first.Verify(ctx, t)
@@ -56,6 +58,7 @@ func (p *Panel) Verify(ctx context.Context, t Task) (Result, error) {
 		}()
 	}
 	fr := <-firstCh
+	wg.Wait()
 	if fr.err != nil {
 		return fr.r, fr.err
 	}
@@ -64,7 +67,6 @@ func (p *Panel) Verify(ctx context.Context, t Task) (Result, error) {
 	if c < p.low || c >= p.high {
 		return r, nil
 	}
-	wg.Wait()
 	runs := []Result{r}
 	total := r
 	for i, x := range results {
