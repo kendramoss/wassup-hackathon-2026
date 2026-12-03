@@ -1,6 +1,6 @@
 Name,Country,Plant,Group,Type,Plant capabilities,Qty,Unit cost (USD),Annual units,Unit price (USD),HTS code
-PA66 plastic resin pellets,China,China suppliers,resin_compounding,component,resin_compounding,1,0.12,500000,1.10,3926.90.99
-metal spring,China,China suppliers,,component,,1,0.05,,,
+PA66 plastic resin pellets,China,China,resin_compounding,component,resin_compounding,1,0.12,500000,1.10,3926.90.99
+metal spring,China,China,,component,,1,0.05,,,
 dehumidify the resin and injection-mould the housing and lever,Thailand,Thailand moulding plant,component_moulding,operation,component_moulding; final_assembly,,0.20,,,
 hand-attach the spring to the lever and housing and press the three parts together,Thailand,Thailand moulding plant,final_assembly,operation,,,0.08,,,
 Penang moulding plant,Malaysia,Penang moulding plant,,plant,component_moulding; final_assembly,,,,,

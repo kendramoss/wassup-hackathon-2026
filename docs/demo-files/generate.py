@@ -6,7 +6,7 @@ FIX = os.path.join(HERE, "..", "..", "backend", "internal", "demos", "fixtures")
 OUT = HERE
 # N351460 scenario 1 gives facts only; this is the parts list those facts describe.
 DRYER_LATCH = {"plants": [
-    {"id": "cn", "name": "China suppliers", "country": "China", "capabilities": ["resin_compounding"]},
+    {"id": "cn", "name": "China", "country": "China", "capabilities": ["resin_compounding"]},
     {"id": "th", "name": "Thailand moulding plant", "country": "Thailand", "capabilities": ["component_moulding", "final_assembly"]}],
   "components": [
     {"name": "PA66 plastic resin pellets", "made_in": "China", "plant": "cn", "group": "resin_compounding", "qty": 1},
@@ -61,7 +61,9 @@ for f, slug, units, price, hts, extra, costs, opcost in SPEC:
         if pid in capsdone or pid not in plants: return ""
         capsdone.add(pid); return "; ".join(plants[pid].get("capabilities") or [])
     def pname(pid, country):
-        return plants[pid]["name"] if pid in plants else country
+        if pid not in plants: return country
+        n = plants[pid]["name"]
+        return plants[pid]["country"] if n.lower().endswith(" suppliers") else n
     for c in p["components"]:
         pid = c.get("plant") or ""
         rows.append([c["name"], c["made_in"], pname(pid, c["made_in"]), ("" if c.get("group")=="bought_in" else c.get("group","")), "component", caps(pid), c.get("qty") or 1, f'{costs[c["name"]]:.2f}', "", "", ""])
@@ -74,7 +76,7 @@ for f, slug, units, price, hts, extra, costs, opcost in SPEC:
         rows.append([o.get("name") or o.get("description"), plants[pid]["country"], pname(pid,""), g, "operation", caps(pid), "", cost, "", "", ""])
     for pid, pl in plants.items():
         if pid not in capsdone:
-            rows.append([pl["name"], pl["country"], pl["name"], "", "plant", caps(pid), "", "", "", "", ""])
+            rows.append([pname(pid, pl["country"]), pl["country"], pname(pid, pl["country"]), "", "plant", caps(pid), "", "", "", "", ""])
     rows.append([extra[0], extra[1], extra[0], "", "plant", "; ".join(extra[2]), "", "", "", "", ""])
     rows[0][8], rows[0][9], rows[0][10] = str(units), f"{price:.2f}", hts
     with open(f"{OUT}/{slug}.csv", "w", newline="") as fh:
