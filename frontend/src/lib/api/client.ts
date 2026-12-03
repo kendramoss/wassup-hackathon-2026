@@ -644,7 +644,20 @@ export type PredictStage = { name: "router" | "precedents" | "engine" | "clarify
 // streamPredict runs predict and reports each step as the backend streams it.
 // A backend with STREAM_PREDICT off answers plain JSON: then onStage is
 // never called and the case comes back as from api.predict.
+// #1372: a progress frame the privacy layer could not prepare ends the stream
+// with privacy_unavailable or privacy_blocked. It depends on that run's model
+// text or a busy privacy store, so one more run usually passes (as "Try
+// again" did on 4 Dec). Retry once by itself before showing the error.
 export async function streamPredict(body: PredictRequest, onStage: (s: PredictStage) => void): Promise<CaseResponse> {
+  try {
+    return await streamPredictOnce(body, onStage);
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 502 && (e.code === "privacy_unavailable" || e.code === "privacy_blocked")) return streamPredictOnce(body, onStage);
+    throw e;
+  }
+}
+
+async function streamPredictOnce(body: PredictRequest, onStage: (s: PredictStage) => void): Promise<CaseResponse> {
   const wire = JSON.stringify(wireRequest(body));
   let res: Response;
   try {
