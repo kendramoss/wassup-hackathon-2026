@@ -82,7 +82,7 @@ func (a *Authority) Activate(ctx context.Context) error {
 	})
 }
 func (a *Authority) Current(ctx context.Context) error {
-	d, ok, err := a.kv.Get(ctx, policies, "active")
+	d, ok, err := a.get(ctx, policies, "active")
 	if err != nil {
 		return err
 	}
@@ -225,7 +225,7 @@ func (a *Authority) authorize(ctx context.Context, p confidential.Principal, s c
 		if err != nil {
 			return err
 		}
-		return g.check(ctx, h, purpose)
+		return g.checkMemo(ctx, h, purpose)
 	}
 	d, ok, err := a.kv.Get(ctx, heads, id(s.Case, s.Source))
 	if err != nil {
@@ -250,7 +250,7 @@ func (a *Authority) authorize(ctx context.Context, p confidential.Principal, s c
 	if err != nil {
 		return err
 	}
-	if err = g.check(ctx, h, purpose); err != nil {
+	if err = g.checkMemo(ctx, h, purpose); err != nil {
 		return err
 	}
 	if !release && !h.Pending && root["import_source"] != nil && root["import_finalized"] != true {

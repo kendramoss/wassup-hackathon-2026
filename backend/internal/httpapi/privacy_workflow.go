@@ -265,6 +265,9 @@ func (a *api) beginPrivacy(r *http.Request, body any) (*http.Request, func(), an
 	if err != nil {
 		return r, nil, nil, err
 	}
+	if r.Method == http.MethodGet {
+		ctx = workflow.WithReadMemo(ctx)
+	}
 	purpose := confidential.PurposeCustomerWorkflow
 	if p.HasKey || confidential.ModelAudience(r.Context()) {
 		purpose = confidential.PurposeMCPModel
