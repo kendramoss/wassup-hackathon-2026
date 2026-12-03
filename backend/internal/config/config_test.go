@@ -50,7 +50,7 @@ func TestDefaults(t *testing.T) {
 	if _, err := FromEnv(getenv(merge(vertexEnv(), map[string]string{"VERIFIER_PROMPT": "v4"}))); err == nil {
 		t.Error("VERIFIER_PROMPT=v4 accepted")
 	}
-	if c.RateLightPerMin != 20 || c.RateHeavyPerMin != 4 || c.RateGlobalPerMin != 120 || c.AdminToken != "" {
+	if c.RateLightPerMin != 30 || c.RateHeavyPerMin != 4 || c.RateGlobalPerMin != 240 || c.AdminToken != "" {
 		t.Errorf("rate/admin defaults = %d %d %d %q", c.RateLightPerMin, c.RateHeavyPerMin, c.RateGlobalPerMin, c.AdminToken)
 	}
 	if c.CasesDir != "../data/cases" || c.VerifierCacheDir != "../data/verifier-cache" || c.PlannerConcurrency != 8 || c.VerifierVotes != 1 {
@@ -706,7 +706,7 @@ func TestAPISecurityLimitsConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.RateBasicPerMin != 120 || c.RateMaxInFlight != 4 || c.RateAuthFailuresPerMin != 10 || c.DailySpendClientShare != 0.1 || c.RequireBearer {
+	if c.RateBasicPerMin != 120 || c.RateMaxInFlight != 8 || c.RateAuthFailuresPerMin != 10 || c.DailySpendClientShare != 0.1 || c.RequireBearer {
 		t.Fatalf("defaults basic=%d in_flight=%d auth_failures=%d share=%v bearer=%t", c.RateBasicPerMin, c.RateMaxInFlight, c.RateAuthFailuresPerMin, c.DailySpendClientShare, c.RequireBearer)
 	}
 	tests := []struct {

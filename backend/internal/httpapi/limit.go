@@ -56,7 +56,7 @@ type Limits struct {
 const HeavyWeight = 5
 
 // DefaultLimits suit a judged demo: a person clicking through never hits them.
-var DefaultLimits = Limits{BasicPerMin: 120, LightPerMin: 20, HeavyPerMin: 4, GlobalPerMin: 120, MaxInFlight: 4, AuthFailuresPerMin: 10, ReviewPerMin: 30, DeclarationPerMin: 30}
+var DefaultLimits = Limits{BasicPerMin: 120, LightPerMin: 30, HeavyPerMin: 4, GlobalPerMin: 240, MaxInFlight: 8, AuthFailuresPerMin: 10, ReviewPerMin: 30, DeclarationPerMin: 30}
 
 type class int
 
