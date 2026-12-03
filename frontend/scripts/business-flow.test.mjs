@@ -105,6 +105,9 @@ test("a parts list file stays on step 1 with what it read; Check the parts and U
     h.app.btn("Use another file").props.onClick();
     await h.app.flush();
     assert.equal(typeof h.upload(), "function");
+    assert.ok(h.app.btn("Next: your parts"), "another file starts from a fresh parts list");
+    assert.equal(h.app.btn("Check my product"), undefined);
+    assert.deepEqual(h.saved().parts, [{ name: "", country: "" }]);
     h.upload()(imported, "fan.csv");
     await h.app.flush();
     h.app.btn("Check the parts").props.onClick();

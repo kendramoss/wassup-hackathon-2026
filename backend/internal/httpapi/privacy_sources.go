@@ -210,6 +210,14 @@ func (a *api) extractSource(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, fmt.Errorf("%w: no country column", domain.ErrInvalid))
 		return
 	}
+	if family == "" && structuredSheet {
+		if f := a.familyFromSheetGroups(sf); f != "" {
+			t := a.d.Templates[f]
+			if _, ok, _ := sheetDraftWhy(sf, structuredName, f, &t); ok {
+				family, familySource, familyReason = f, "ai", "The file's groups match this family."
+			}
+		}
+	}
 	if family == "" && !structuredSheet && !structuredOCR {
 		// No family chosen, in the file or as a hint (#1159): guess one from
 		// the name and the document, so the parts get groups and the plan has
@@ -673,6 +681,70 @@ var maskToken = regexp.MustCompile(`\[[A-Z]+(?:_[A-Z]+)*_[a-z0-9]+\]`)
 // private, so motor_fan_assembly arrives as motor_[PERSON_x]_assembly. Group
 // ids are a public, closed list, so a masked id that fits exactly one of the
 // template's ids is that id. Other cells are left as they are.
+// familyFromSheetGroups names the one template whose group ids hold every
+// group a structured sheet states, with no model call.
+func (a *api) familyFromSheetGroups(sf *extract.SheetFacts) string {
+	if sf == nil {
+		return ""
+	}
+	match := ""
+	for id, t := range a.d.Templates {
+		ids := map[string]bool{}
+		for _, g := range t.Groups {
+			ids[g.ID] = true
+		}
+		seen, fits := 0, true
+		for _, tb := range sf.Tables {
+			var rows [][]string
+			for _, rf := range tb.Rows {
+				if rf.Kind == "" && len(rf.Cells) > 0 {
+					rows = append(rows, rf.Cells)
+				}
+			}
+			rows = unmaskGroupCells(rows, &t)
+			if len(rows) < 2 {
+				continue
+			}
+			col := -1
+			for i, h := range rows[0] {
+				if strings.Contains(strings.ToLower(h), "group") {
+					col = i
+					break
+				}
+			}
+			if col < 0 {
+				continue
+			}
+			for _, r := range rows[1:] {
+				if col >= len(r) {
+					continue
+				}
+				for _, g := range strings.Split(r[col], ";") {
+					g = strings.ToLower(strings.TrimSpace(g))
+					if g == "" || g == "final_assembly" || g == "bought_in" {
+						continue
+					}
+					seen++
+					if !ids[g] {
+						fits = false
+					}
+				}
+			}
+		}
+		if seen == 0 {
+			return ""
+		}
+		if !fits {
+			continue
+		}
+		if match != "" {
+			return ""
+		}
+		match = id
+	}
+	return match
+}
+
 func unmaskGroupCells(rows [][]string, tm *planner.Template) [][]string {
 	if tm == nil || len(rows) == 0 {
 		return rows

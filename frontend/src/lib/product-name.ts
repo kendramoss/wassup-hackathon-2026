@@ -4,6 +4,8 @@
 export function nameFromFile(file: string): string {
   const n = file
     .replace(/\.[^.]+$/, "")
+    .replace(/[-_\s]+[a-z]\d{6}$/i, "")
+    .replace(/^\d+[-_\s]+/, "")
     .replace(/[_]+/g, " ")
     .replace(/\b(bill of materials|bom|rev(ision)?\.?\s*[a-z0-9]+|draft|final|copy|v\d+(\.\d+)*|\d{4}[-.]\d{2}([-.]\d{2})?)\b/gi, " ")
     .replace(/\([^)]*\)/g, " ")
