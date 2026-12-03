@@ -1,0 +1,11 @@
+Name,Country,Plant,Group,Type,Plant capabilities,Qty,Unit cost (USD),Annual units,Unit price (USD),HTS code
+Top Main Board (TMB) PCBA,Thailand,Thailand plant,main_boards,component,main_boards; rx_tx_boards; final_assembly,1,38.00,20000,520.00,9015.80.20
+Bottom Main Board (BMB) PCBA,Thailand,Thailand plant,main_boards,component,,1,31.00,,,
+receiver (RX) PCBA,Thailand,Thailand plant,rx_tx_boards,component,,1,46.00,,,
+transmitter (TX) PCBA,Thailand,Thailand plant,rx_tx_boards,component,,1,52.00,,,
+"lenses, laser emitters and detectors, flexible printed circuits, brackets, heat sink, motor, covers, base and all other components",China,China,,component,,1,118.00,,,
+"assemble the RX and TX modules, the lens housing, top main board and base at automated, bonding and fastening stations",Thailand,Thailand plant,final_assembly,operation,,,24.00,,,
+"cure, calibrate, test and inspect 100% of modules",Thailand,Thailand plant,final_assembly,operation,,,,,,
+Vietnam SMT plant,Vietnam,Vietnam SMT plant,,plant,main_boards; rx_tx_boards,,,,,
+China suppliers,China,China suppliers,,plant,main_boards; rx_tx_boards,,,,,
+Penang EMS plant,Malaysia,Penang EMS plant,,plant,main_boards; rx_tx_boards; final_assembly,,,,,
