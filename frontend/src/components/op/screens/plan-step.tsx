@@ -16,7 +16,7 @@ import { Elapsed, ErrorBox, Footer, Main, Next, NextSteps } from "../chrome";
 import { hasAnyMoney, moneySummary } from "../money-drawer";
 import { OPS_UNREADABLE, OperationalFields, opsErrorText, useOpsValidity } from "../operational-fields";
 import { BandNet, OpsDetail, OpsScope, StaleMoneyBanner } from "../ops-result";
-import { isCostRejection, netText } from "../ops-view";
+import { isCostRejection, leadLoses, netText } from "../ops-view";
 import { PrefillBar } from "../money-prefill";
 import { PlanRuleChip, PlanRuleNote, planRuleCaption } from "../plan-rule";
 import { EconomicsEditor, MoveIncludes, PlantDiagram, TierChip, agreementWords, andList, backtestView, moveKey, movePhrase, movedParts, partsMoved, rejectionLabels, smallestSupported, type ActualChangeExtras, type BacktestView } from "../plan-bits";
@@ -756,6 +756,7 @@ function PlanBand({
   const v = plan.verdict?.confidence;
   const small = smallestSupported(result?.plans ?? [], product);
   const support = plan.verdict?.supporting_ruling;
+  const loses = leadLoses(plan, stale);
   // Canvas "Every page, proposed" 04 (1 Dec): the best move is the headline
   // with the yearly money beside it; the check's ruler and the reaches-origin
   // chip are gone (the folds below hold them).
@@ -764,12 +765,19 @@ function PlanBand({
       <div className="grid items-end gap-10 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="flex min-w-0 flex-col gap-3.5">
           <p className={cx("eyebrow", below && "text-ask")}>
-            {stepNo} · {below ? copy.plan.none : "The best move"}
+            {stepNo} · {below ? copy.plan.none : loses ? "No move lowers the cost" : "The best move"}
           </p>
           <h1 className="text-[32px] font-medium leading-tight tracking-[-0.03em] sm:text-[40px]">
-            {below ? "Closest: move " : "Move "}
-            <Explained text={sentence(plan)} terms={["pcba"]} /> to <To country={target} />
+            {loses ? "Keep the current setup" : below ? "Closest: move " : "Move "}
+            {!loses && <Explained text={sentence(plan)} terms={["pcba"]} />}
+            {!loses && " to "}
+            {!loses && <To country={target} />}
           </h1>
+          {loses ? (
+            <p className="duo max-w-[80ch] text-sm text-dim">
+              Moving <Explained text={sentence(plan)} terms={["pcba"]} /> to <To country={target} /> costs more a year.
+            </p>
+          ) : null}
           <div className="flex flex-wrap gap-2.5">
             {below ? (
               <Chip tone="ask" className="biz-chip ask">△ Below the bar · {conf(v)}</Chip>
@@ -783,7 +791,7 @@ function PlanBand({
                 {backtestShort(backtest)}
               </a>
             ) : null}
-            {!below && small === plan ? <Chip className="biz-chip">Smallest move that works</Chip> : null}
+            {!below && !loses && small === plan ? <Chip className="biz-chip">Smallest move that works</Chip> : null}
             {!below ? <TierChip plan={plan} result={result} /> : null}
             <PlanRuleChip plan={plan} explain />
           </div>

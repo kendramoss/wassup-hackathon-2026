@@ -109,6 +109,13 @@ export function opsNet(p: { operations?: PlanOperations; net_priced?: boolean })
   return o.net_modelled_per_year;
 }
 
+// The lead plan costs more a year than keeping the current setup.
+export function leadLoses(p: { operations?: PlanOperations; net_priced?: boolean; net_per_year?: number }, stale?: boolean): boolean {
+  if (stale) return false;
+  const n = p.operations ? opsNet(p) : p.net_priced === false ? null : (p.net_per_year ?? null);
+  return n !== null && n < 0;
+}
+
 // One cell/figure of text for a plan row, target or scenario. With no
 // `operations` this is the legacy figure, formatted as before.
 export function netText(p: { operations?: PlanOperations; net_priced?: boolean; net_per_year?: number }): string {
