@@ -451,6 +451,14 @@ function CheckForm({ draft, initialStep, focusCodes = false }: { draft: Draft | 
     setTimeout(() => focusField(`${id}-name`), 0);
   };
 
+  const clearFile = () => {
+    setBom(null);
+    setParts([blank()]);
+    setAssembly("");
+    setProductHs("");
+    setDropAgain(false);
+  };
+
   const focusField = (fid: string) => {
     const el = document.getElementById(fid);
     el?.focus();
@@ -834,7 +842,7 @@ function CheckForm({ draft, initialStep, focusCodes = false }: { draft: Draft | 
           </div>
           <div className="biz-side">
             {bom && !dropAgain ? (
-              <FileSummary bom={bom} name={name} onParts={() => goTo(2)} onAnother={() => setDropAgain(true)} />
+              <FileSummary bom={bom} name={name} onParts={() => goTo(2)} onAnother={clearFile} />
             ) : (
               <BomDrop id={`${id}-bom`} name={name} onImported={imported} onBusy={setReading} />
             )}

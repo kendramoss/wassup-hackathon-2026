@@ -18,3 +18,9 @@ test("clone with no family returns undefined (caller keeps its default)", () => 
   assert.equal(clonedFamily({}), undefined);
   assert.equal(clonedFamily({ family: "", product: {} }), undefined);
 });
+
+test("a case with no family opens the full form with no family, not the default", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const src = await readFile(new URL("../src/components/op/screens/product-step.tsx", import.meta.url), "utf8");
+  assert.match(src, /const sourceFamily = clonedFamily\(c\);\s*if \(sourceFamily\) \{[\s\S]*?\} else \{\s*familyReq\.current\+\+;\s*setFamily\(""\);/);
+});
