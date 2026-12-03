@@ -3,10 +3,12 @@ package verifier
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"iter"
 	"strings"
 	"sync"
+	"time"
 
 	"google.golang.org/adk/model"
 	"google.golang.org/genai"
@@ -22,6 +24,10 @@ type adkModel struct {
 	m         llm.Model
 	id        string
 	maxTokens int
+	// firstLimit bounds only the first call. firstHedge resends that call
+	// once if it is still running. Both zero leaves every call as before.
+	firstLimit time.Duration
+	firstHedge time.Duration
 
 	mu    sync.Mutex
 	usage llm.Usage
@@ -42,8 +48,28 @@ func (a *adkModel) GenerateContent(ctx context.Context, req *model.LLMRequest, _
 			yield(nil, err)
 			return
 		}
-		resp, err := a.m.Generate(ctx, r)
+		gen := a.m
+		callCtx := ctx
+		a.mu.Lock()
+		first := a.calls == 0 && a.firstLimit > 0
+		limit, hedge := a.firstLimit, a.firstHedge
+		a.mu.Unlock()
+		if first {
+			var cancel context.CancelFunc
+			callCtx, cancel = context.WithTimeout(ctx, limit)
+			defer cancel()
+			if hedge > 0 {
+				gen = llm.WithHedge(a.m, hedge)
+			}
+		}
+		resp, err := gen.Generate(callCtx, r)
 		if err != nil {
+			// Our own deadline, with the check still wanted, is a slow first
+			// call. The caller drops this attempt and runs the ordinary loop.
+			if first && ctx.Err() == nil && errors.Is(callCtx.Err(), context.DeadlineExceeded) {
+				yield(&model.LLMResponse{}, errPrefetchSlow)
+				return
+			}
 			yield(nil, err)
 			return
 		}

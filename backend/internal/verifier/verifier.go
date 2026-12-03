@@ -2,6 +2,7 @@ package verifier
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -356,6 +357,38 @@ type Verifier struct {
 	model  llm.Model
 	search Searcher
 	opts   Options
+	// firstLimit and firstHedge override how long the first fetch-first
+	// call may run, and when it is sent a second time. Zero uses the
+	// prefetch defaults. Tests set the shorter values.
+	firstLimit time.Duration
+	firstHedge time.Duration
+}
+
+// loopPrompt is the instruction for a tool budget of calls.
+func (v *Verifier) loopPrompt(calls int) string {
+	switch v.opts.Prompt {
+	case "v2":
+		if _, ok := viewText[v.opts.View]; ok {
+			return SystemView(calls, v.opts.View)
+		}
+		return System2(calls)
+	case "v3":
+		return System3(calls)
+	}
+	return System(calls)
+}
+
+// prefetchCallBounds is how long the first fetch-first call may run, and
+// when a copy of it is sent. A non-positive override keeps the default.
+func (v *Verifier) prefetchCallBounds() (time.Duration, time.Duration) {
+	limit, hedge := v.firstLimit, v.firstHedge
+	if limit <= 0 {
+		limit = prefetchFirstLimit
+	}
+	if hedge <= 0 {
+		hedge = prefetchFirstHedge
+	}
+	return limit, hedge
 }
 
 // NewWithPanel returns the production checker: opts' verifier, with the
@@ -481,28 +514,16 @@ func (v *Verifier) Verify(ctx context.Context, t Task) (Result, error) {
 		return Result{}, fmt.Errorf("verifier: read tool: %w", err)
 	}
 
-	m := &adkModel{m: v.model, id: v.opts.Model, maxTokens: v.opts.MaxOutputTokens}
-	var toolCalls, modelCalls int
 	budget := v.opts.MaxToolCalls
-	system := System(v.opts.MaxToolCalls)
-	switch v.opts.Prompt {
-	case "v2":
-		system = System2(v.opts.MaxToolCalls)
-		if _, ok := viewText[v.opts.View]; ok {
-			system = SystemView(v.opts.MaxToolCalls, v.opts.View)
-		}
-	case "v3":
-		system = System3(v.opts.MaxToolCalls)
-	}
+	system := v.loopPrompt(budget)
 	message := t.UserMessage()
+	prefetched := false
 	if v.opts.Prefetch && v.opts.Prompt == "v2" {
 		if block, ok := v.attachPrefetch(ctx, t, exclude, allow, note); ok {
 			message += block
 			budget = prefetchFollowUps
-			system = System2(prefetchFollowUps) + prefetchNote
-			if _, ok := viewText[v.opts.View]; ok {
-				system = SystemView(prefetchFollowUps, v.opts.View) + prefetchNote
-			}
+			system = v.loopPrompt(prefetchFollowUps) + prefetchNote
+			prefetched = true
 		}
 	}
 	if v.opts.Prompt == "v3" {
@@ -517,76 +538,18 @@ func (v *Verifier) Verify(ctx context.Context, t Task) (Result, error) {
 			message += "\n\nFIRST SEARCH (run for you, for the change between A and B):\n" + out
 		}
 	}
-	a, err := llmagent.New(llmagent.Config{
-		Name:        "move_verifier",
-		Description: "Checks a proposed production move against earlier CBP rulings.",
-		Model:       m,
-		InstructionProvider: func(agent.ReadonlyContext) (string, error) {
-			return system, nil
-		},
-		GenerateContentConfig: &genai.GenerateContentConfig{Temperature: genai.Ptr[float32](0)},
-		Tools:                 []tool.Tool{searchTool, readTool},
-		BeforeToolCallbacks: []llmagent.BeforeToolCallback{
-			func(_ agent.ToolContext, _ tool.Tool, _ map[string]any) (map[string]any, error) {
-				mu.Lock()
-				defer mu.Unlock()
-				toolCalls++
-				if toolCalls > budget {
-					return map[string]any{"result": "Tool budget exhausted. Reply now with ONLY the final JSON."}, nil
-				}
-				return nil, nil
-			},
-		},
-		BeforeModelCallbacks: []llmagent.BeforeModelCallback{
-			func(_ agent.CallbackContext, req *model.LLMRequest) (*model.LLMResponse, error) {
-				mu.Lock()
-				defer mu.Unlock()
-				modelCalls++
-				// After the budget, withhold the tools so the model must answer
-				// (agent_search.py does the same on its last turn).
-				if toolCalls >= budget && req.Config != nil {
-					req.Config.Tools = nil
-				}
-				capCalls := v.opts.MaxToolCalls + 3
-				if budget == prefetchFollowUps {
-					capCalls = prefetchFollowUps + 2
-				}
-				if modelCalls > capCalls {
-					return nil, fmt.Errorf("verifier: no final answer after %d model calls", modelCalls-1)
-				}
-				return nil, nil
-			},
-		},
-	})
-	if err != nil {
-		return Result{}, fmt.Errorf("verifier: agent: %w", err)
+	limit, hedge := time.Duration(0), time.Duration(0)
+	if prefetched {
+		limit, hedge = v.prefetchCallBounds()
 	}
-	r, err := runner.New(runner.Config{AppName: "unde-verifier", Agent: a, SessionService: session.InMemoryService(), AutoCreateSession: true})
-	if err != nil {
-		return Result{}, fmt.Errorf("verifier: runner: %w", err)
+	final, m, err := v.runCheck(ctx, &mu, searchTool, readTool, message, system, budget, limit, hedge)
+	if prefetched && errors.Is(err, errPrefetchSlow) {
+		// The fetched rulings stay eligible. The model sees the ordinary
+		// task and the ordinary tool budget, the same check as prefetch off.
+		final, m, err = v.runCheck(ctx, &mu, searchTool, readTool, t.UserMessage(), v.loopPrompt(v.opts.MaxToolCalls), v.opts.MaxToolCalls, 0, 0)
 	}
-
-	var final string
-	for ev, err := range r.Run(ctx, "planner", uuid.NewString(), genai.NewContentFromText(message, genai.RoleUser), agent.RunConfig{}) {
-		if err != nil {
-			return Result{}, fmt.Errorf("verifier: run: %w", err)
-		}
-		if ev.Content == nil || ev.Partial {
-			continue
-		}
-		var text strings.Builder
-		hasCall := false
-		for _, p := range ev.Content.Parts {
-			if p.FunctionCall != nil {
-				hasCall = true
-			}
-			if p.Text != "" && !p.Thought {
-				text.WriteString(p.Text)
-			}
-		}
-		if !hasCall && text.Len() > 0 {
-			final = text.String()
-		}
+	if err != nil {
+		return Result{}, err
 	}
 
 	res := Result{Steps: steps, ModelCalls: m.calls, Usage: m.usage, ToolErrors: toolErrors, FallbackCalls: m.fallbackCalls}
@@ -638,6 +601,90 @@ func (v *Verifier) Verify(ctx context.Context, t Task) (Result, error) {
 	}
 	res.Verdict = vd
 	return res, nil
+}
+
+// runCheck is one agent loop. firstLimit and firstHedge apply only when the
+// prompt already contains the fetched rulings: the first model call is sent
+// again after firstHedge, and abandoned at firstLimit so the caller can run
+// the ordinary loop. Later calls in the same loop are not bounded that way.
+func (v *Verifier) runCheck(ctx context.Context, mu *sync.Mutex, searchTool, readTool tool.Tool, message, system string, budget int, firstLimit, firstHedge time.Duration) (string, *adkModel, error) {
+	m := &adkModel{
+		m: v.model, id: v.opts.Model, maxTokens: v.opts.MaxOutputTokens,
+		firstLimit: firstLimit, firstHedge: firstHedge,
+	}
+	var toolCalls, modelCalls int
+	a, err := llmagent.New(llmagent.Config{
+		Name:        "move_verifier",
+		Description: "Checks a proposed production move against earlier CBP rulings.",
+		Model:       m,
+		InstructionProvider: func(agent.ReadonlyContext) (string, error) {
+			return system, nil
+		},
+		GenerateContentConfig: &genai.GenerateContentConfig{Temperature: genai.Ptr[float32](0)},
+		Tools:                 []tool.Tool{searchTool, readTool},
+		BeforeToolCallbacks: []llmagent.BeforeToolCallback{
+			func(_ agent.ToolContext, _ tool.Tool, _ map[string]any) (map[string]any, error) {
+				mu.Lock()
+				defer mu.Unlock()
+				toolCalls++
+				if toolCalls > budget {
+					return map[string]any{"result": "Tool budget exhausted. Reply now with ONLY the final JSON."}, nil
+				}
+				return nil, nil
+			},
+		},
+		BeforeModelCallbacks: []llmagent.BeforeModelCallback{
+			func(_ agent.CallbackContext, req *model.LLMRequest) (*model.LLMResponse, error) {
+				mu.Lock()
+				defer mu.Unlock()
+				modelCalls++
+				// After the budget, withhold the tools so the model must answer
+				// (agent_search.py does the same on its last turn).
+				if toolCalls >= budget && req.Config != nil {
+					req.Config.Tools = nil
+				}
+				capCalls := v.opts.MaxToolCalls + 3
+				if budget == prefetchFollowUps {
+					capCalls = prefetchFollowUps + 2
+				}
+				if modelCalls > capCalls {
+					return nil, fmt.Errorf("verifier: no final answer after %d model calls", modelCalls-1)
+				}
+				return nil, nil
+			},
+		},
+	})
+	if err != nil {
+		return "", nil, fmt.Errorf("verifier: agent: %w", err)
+	}
+	r, err := runner.New(runner.Config{AppName: "unde-verifier", Agent: a, SessionService: session.InMemoryService(), AutoCreateSession: true})
+	if err != nil {
+		return "", nil, fmt.Errorf("verifier: runner: %w", err)
+	}
+
+	var final string
+	for ev, err := range r.Run(ctx, "planner", uuid.NewString(), genai.NewContentFromText(message, genai.RoleUser), agent.RunConfig{}) {
+		if err != nil {
+			return "", nil, fmt.Errorf("verifier: run: %w", err)
+		}
+		if ev.Content == nil || ev.Partial {
+			continue
+		}
+		var text strings.Builder
+		hasCall := false
+		for _, p := range ev.Content.Parts {
+			if p.FunctionCall != nil {
+				hasCall = true
+			}
+			if p.Text != "" && !p.Thought {
+				text.WriteString(p.Text)
+			}
+		}
+		if !hasCall && text.Len() > 0 {
+			final = text.String()
+		}
+	}
+	return final, m, nil
 }
 
 // eligibleHits lists the search hits a verdict may cite: well-formed ids dated

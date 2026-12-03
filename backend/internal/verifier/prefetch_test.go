@@ -3,6 +3,7 @@ package verifier
 import (
 	"context"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -108,5 +109,155 @@ func TestPanelViewsShareOnePrefetch(t *testing.T) {
 	}
 	if res.Verdict.Confidence != 0.96 || res.Verdict.Agreement != "" {
 		t.Fatalf("outside the band should keep the first verdict: %+v", res.Verdict)
+	}
+}
+
+// gateModel counts calls and lets a test block on the context.
+type gateModel struct {
+	mu    sync.Mutex
+	reqs  []llm.Request
+	n     int
+	reply func(ctx context.Context, n int, req llm.Request) (llm.Response, error)
+}
+
+func (g *gateModel) Provider() string { return "fake" }
+
+func (g *gateModel) Generate(ctx context.Context, req llm.Request) (llm.Response, error) {
+	g.mu.Lock()
+	g.n++
+	n := g.n
+	g.reqs = append(g.reqs, req)
+	g.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return llm.Response{}, err
+	}
+	resp, err := g.reply(ctx, n, req)
+	if resp.ModelID == "" {
+		resp.ModelID = req.Model
+	}
+	resp.Provider = "fake"
+	return resp, err
+}
+
+func (g *gateModel) calls() []llm.Request {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return append([]llm.Request(nil), g.reqs...)
+}
+
+func prefetchAnswer() llm.Response {
+	return llm.Response{Text: `{"origin_a":"China","origin_b":"Thailand","changes_origin":true,"supporting_ruling":"N350001","confidence":0.96,"reasoning":"Like N350001."}`}
+}
+
+func TestPrefetchSlowFirstCallFallsBackToTheToolLoop(t *testing.T) {
+	g := &gateModel{reply: func(ctx context.Context, _ int, req llm.Request) (llm.Response, error) {
+		if strings.Contains(req.Messages[0].Content, "SEARCH RESULTS") {
+			<-ctx.Done()
+			return llm.Response{}, ctx.Err()
+		}
+		return prefetchAnswer(), nil
+	}}
+	v := New(g, &fakeSearch{}, Options{Model: "m", MaxToolCalls: 6, Prompt: "v2", Prefetch: true})
+	v.firstLimit = 40 * time.Millisecond
+	v.firstHedge = time.Hour
+	start := time.Now()
+	res, err := v.Verify(context.Background(), task())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if time.Since(start) > 2*time.Second {
+		t.Fatalf("fallback took %s", time.Since(start))
+	}
+	if !res.Verdict.PrecedentSupported || res.ModelCalls != 1 {
+		t.Fatalf("verdict %+v calls %d", res.Verdict, res.ModelCalls)
+	}
+	reqs := g.calls()
+	if len(reqs) < 2 || !strings.Contains(reqs[0].Messages[0].Content, "SEARCH RESULTS") {
+		t.Fatalf("calls = %d", len(reqs))
+	}
+	last := reqs[len(reqs)-1]
+	if strings.Contains(last.Messages[0].Content, "SEARCH RESULTS") || strings.Contains(last.System, "2 more times") || len(last.Tools) == 0 {
+		t.Fatalf("ordinary loop was not the fallback: tools %d system %s", len(last.Tools), last.System)
+	}
+}
+
+func TestPrefetchHedgeTakesTheFirstAnswer(t *testing.T) {
+	g := &gateModel{reply: func(ctx context.Context, n int, req llm.Request) (llm.Response, error) {
+		if n == 1 {
+			<-ctx.Done()
+			return llm.Response{}, ctx.Err()
+		}
+		return prefetchAnswer(), nil
+	}}
+	v := New(g, &fakeSearch{}, Options{Model: "m", MaxToolCalls: 6, Prompt: "v2", Prefetch: true})
+	v.firstLimit = time.Second
+	v.firstHedge = 30 * time.Millisecond
+	start := time.Now()
+	res, err := v.Verify(context.Background(), task())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if time.Since(start) > 500*time.Millisecond {
+		t.Fatalf("hedge took %s", time.Since(start))
+	}
+	if !res.Verdict.PrecedentSupported || res.ModelCalls != 1 {
+		t.Fatalf("%+v calls %d", res.Verdict, res.ModelCalls)
+	}
+	for _, req := range g.calls() {
+		if !strings.Contains(req.Messages[0].Content, "SEARCH RESULTS") {
+			t.Fatal("the answer left the fetch-first prompt")
+		}
+	}
+	if len(g.calls()) < 2 {
+		t.Fatalf("second call was not sent: %d", len(g.calls()))
+	}
+}
+
+func TestPrefetchCancelDoesNotFallBack(t *testing.T) {
+	g := &gateModel{reply: func(ctx context.Context, _ int, _ llm.Request) (llm.Response, error) {
+		<-ctx.Done()
+		return llm.Response{}, ctx.Err()
+	}}
+	v := New(g, &fakeSearch{}, Options{Model: "m", MaxToolCalls: 6, Prompt: "v2", Prefetch: true})
+	v.firstLimit = time.Second
+	v.firstHedge = time.Hour
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		time.Sleep(20 * time.Millisecond)
+		cancel()
+	}()
+	if _, err := v.Verify(ctx, task()); err == nil {
+		t.Fatal("cancelled check returned a verdict")
+	}
+	if reqs := g.calls(); len(reqs) == 0 {
+		t.Fatal("no call")
+	}
+	for _, req := range g.calls() {
+		if !strings.Contains(req.Messages[0].Content, "SEARCH RESULTS") {
+			t.Fatal("a cancelled check ran the ordinary loop")
+		}
+	}
+}
+
+func TestPrefetchTimeBoxDoesNotCutAFollowUp(t *testing.T) {
+	g := &gateModel{reply: func(ctx context.Context, n int, _ llm.Request) (llm.Response, error) {
+		if n == 1 {
+			return llm.Response{ToolCalls: []llm.ToolCall{call("c", "search_rulings", `{"query":"again"}`)}}, nil
+		}
+		time.Sleep(80 * time.Millisecond)
+		if err := ctx.Err(); err != nil {
+			return llm.Response{}, err
+		}
+		return llm.Response{Text: `{"origin_a":"China","origin_b":"China","changes_origin":false,"confidence":0.7,"reasoning":"followed up"}`}, nil
+	}}
+	v := New(g, &fakeSearch{}, Options{Model: "m", MaxToolCalls: 6, Prompt: "v2", Prefetch: true})
+	v.firstLimit = 30 * time.Millisecond
+	v.firstHedge = time.Hour
+	res, err := v.Verify(context.Background(), task())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Verdict.PrecedentSupported || res.ModelCalls != 2 {
+		t.Fatalf("%+v calls %d", res.Verdict, res.ModelCalls)
 	}
 }
