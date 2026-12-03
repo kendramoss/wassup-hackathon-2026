@@ -82,11 +82,11 @@ func engineEnvP(t *testing.T, fallbackModel string, base llm.Model, meter *spend
 	if engineEnvLogger != nil {
 		logger = engineEnvLogger(cfg)
 	}
-	model, engineModel, err := buildModels(context.Background(), cfg, base, meter, tp.rt, logger, false)
+	model, engineModel, verifierModel, err := buildModels(context.Background(), cfg, base, meter, tp.rt, logger, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	deps, err := newDeps(cfg, model, engineModel, store.NewMemory(), meter, tp.rt, logger)
+	deps, err := newDeps(cfg, model, engineModel, verifierModel, store.NewMemory(), meter, tp.rt, logger)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +199,7 @@ func TestAttemptChargesKeepOutageDebt(t *testing.T) {
 	one := evalkit.Cost(evalkit.PromoPrices, "gemini-3.8-flash", 10000, 1000)
 	meter := spend.New(fs, 1.5*one) // reached after two charges
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	model, _, err := buildModels(context.Background(), config.Config{LLMProvider: config.ProviderFake}, base, meter, newTestRuntime(t), logger, false)
+	model, _, _, err := buildModels(context.Background(), config.Config{LLMProvider: config.ProviderFake}, base, meter, newTestRuntime(t), logger, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -230,7 +230,7 @@ func TestAttemptWithoutUsageChargesNothing(t *testing.T) {
 	meter := spend.New(spend.NewMemory(), 100)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	cfg := config.Config{FallbackEngineModel: "gemini-3.8-flash", EngineAttempts: 2, LLMProvider: config.ProviderFake}
-	_, engineModel, err := buildModels(context.Background(), cfg, base, meter, newTestRuntime(t), logger, false)
+	_, engineModel, _, err := buildModels(context.Background(), cfg, base, meter, newTestRuntime(t), logger, false)
 	if err != nil {
 		t.Fatal(err)
 	}

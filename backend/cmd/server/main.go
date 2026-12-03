@@ -172,7 +172,7 @@ func run(logger *slog.Logger, errorLog *log.Logger, cfg config.Config, smoke boo
 	if !smoke {
 		meter = newMeter(cfg, cases, logger)
 	}
-	model, engineModel, err := buildModels(ctx, cfg, base, meter, rt, logger, smoke)
+	model, engineModel, verifierModel, err := buildModels(ctx, cfg, base, meter, rt, logger, smoke)
 	if err != nil {
 		return err
 	}
@@ -180,7 +180,7 @@ func run(logger *slog.Logger, errorLog *log.Logger, cfg config.Config, smoke boo
 		return runSmoke(ctx, rt.ProbeModel(model, smokeRequest(cfg)), cfg)
 	}
 
-	deps, err := newDeps(cfg, model, engineModel, cases, meter, rt, logger)
+	deps, err := newDeps(cfg, model, engineModel, verifierModel, cases, meter, rt, logger)
 	if err != nil {
 		return err
 	}
@@ -282,7 +282,7 @@ func pruneRateCounters(fc *store.FirestoreCounters, logger *slog.Logger) {
 // attempt is charged once at its own model's price, including attempts that
 // fail or return an unusable answer after reporting usage. Nothing above this
 // layer meters again. A nil meter leaves the clients unmetered.
-func buildModels(ctx context.Context, cfg config.Config, base llm.Model, meter *spend.Meter, rt *enforce.Runtime, logger *slog.Logger, smoke bool) (model, engineModel llm.Model, err error) {
+func buildModels(ctx context.Context, cfg config.Config, base llm.Model, meter *spend.Meter, rt *enforce.Runtime, logger *slog.Logger, smoke bool) (model, engineModel, verifierModel llm.Model, err error) {
 	// One gate for every client, including the engine's fallback Vertex
 	// client, so a plan search's moves do not call the model together (D78).
 	gate := llm.NewGate(cfg.LLMMaxInFlight, cfg.LLMCoolDown)
@@ -292,10 +292,43 @@ func buildModels(ctx context.Context, cfg config.Config, base llm.Model, meter *
 	}
 	model = llm.WithLogging(llm.WithRetry(paced, cfg.LLMMaxRetries, time.Second), logger)
 	if smoke {
-		return model, nil, nil
+		return model, nil, nil, nil
 	}
-	engineModel, err = newEngineModel(ctx, cfg, paced, model, gate, meter, rt, logger)
-	return model, engineModel, err
+	if engineModel, err = newEngineModel(ctx, cfg, paced, model, gate, meter, rt, logger); err != nil {
+		return nil, nil, nil, err
+	}
+	verifierModel, err = newVerifierModel(ctx, cfg, base, gate, meter, rt, logger)
+	return model, engineModel, verifierModel, err
+}
+
+// newVerifierModel is the precedent check's client (#1344): each attempt is
+// bounded by VerifierTimeout, retried VerifierMaxRetries times, then
+// FallbackVerifierModel is called once, all under the shared gate.
+func newVerifierModel(ctx context.Context, cfg config.Config, base llm.Model, gate *llm.Gate, meter *spend.Meter, rt *enforce.Runtime, logger *slog.Logger) (llm.Model, error) {
+	attempt := func(raw llm.Model) llm.Model {
+		return llm.WithLogging(llm.WithPace(llm.WithAttemptTimeout(meter.Attempts(raw), cfg.VerifierTimeout), cfg.LLMCallGap, gate), logger)
+	}
+	if cfg.LLMProvider == config.ProviderVertex && cfg.VerifierTimeout > cfg.LLMTimeout {
+		v, err := llm.NewVertex(ctx, llm.VertexOptions{Project: cfg.GCPProject, Location: cfg.GCPLocation, Timeout: cfg.VerifierTimeout})
+		if err != nil {
+			return nil, err
+		}
+		base = rt.GuardModel(v, "primary")
+	}
+	primary := llm.WithRetry(llm.WithHedge(attempt(base), cfg.VerifierHedgeAfter), cfg.VerifierMaxRetries, time.Second)
+	if cfg.FallbackVerifierModel == "" {
+		return primary, nil
+	}
+	fbRaw := base
+	if cfg.LLMProvider == config.ProviderVertex {
+		v, err := llm.NewVertex(ctx, llm.VertexOptions{Project: cfg.GCPProject, Location: cfg.FallbackEngineLocation, Timeout: cfg.VerifierTimeout})
+		if err != nil {
+			return nil, err
+		}
+		fbRaw = rt.GuardModel(v, "fallback")
+	}
+	logger.Info("verifier fallback on", "model", cfg.FallbackVerifierModel, "timeout", cfg.VerifierTimeout, "retries", cfg.VerifierMaxRetries, "hedge_after", cfg.VerifierHedgeAfter)
+	return llm.WithFallbackOnUnavailable(primary, attempt(fbRaw), cfg.FallbackVerifierModel), nil
 }
 
 // newMeter builds the daily spend meter, on Firestore when cases are there so
@@ -443,7 +476,7 @@ func newEngineModel(ctx context.Context, cfg config.Config, base, shared llm.Mod
 // model is the shared client, already metered at the raw client (see
 // buildModels). engineModel is the engine's client, which may
 // fall back to another model.
-func newDeps(cfg config.Config, model, engineModel llm.Model, cases store.Cases, meter *spend.Meter, rt *enforce.Runtime, logger *slog.Logger) (httpapi.Deps, error) {
+func newDeps(cfg config.Config, model, engineModel, verifierModel llm.Model, cases store.Cases, meter *spend.Meter, rt *enforce.Runtime, logger *slog.Logger) (httpapi.Deps, error) {
 	labels, err := corpus.LoadLabels(cfg.LabelsPath)
 	if err != nil {
 		return httpapi.Deps{}, err
@@ -470,7 +503,10 @@ func newDeps(cfg config.Config, model, engineModel llm.Model, cases store.Cases,
 	if cfg.VerifierSearch == "local" {
 		searcher = local
 	}
-	ver := verifier.NewWithPanel(model, searcher, verifier.Options{Model: cfg.VerifierModel, MaxToolCalls: cfg.VerifierMaxToolCalls, MaxOutputTokens: 6000, Prompt: cfg.VerifierPrompt},
+	if verifierModel == nil {
+		verifierModel = model
+	}
+	ver := verifier.NewWithPanel(verifierModel, searcher, verifier.Options{Model: cfg.VerifierModel, MaxToolCalls: cfg.VerifierMaxToolCalls, MaxOutputTokens: 6000, Prompt: cfg.VerifierPrompt},
 		cfg.VerifierPanel == "on", cfg.VerifierPanelLow, cfg.VerifierPanelHigh)
 	if cfg.VerifierPanel == "on" {
 		logger.Info("precedent-check panel on", "views", []string{verifier.ViewSkeptic, verifier.ViewProduct}, "low", cfg.VerifierPanelLow, "high", cfg.VerifierPanelHigh)
@@ -728,14 +764,14 @@ func newDeps(cfg config.Config, model, engineModel llm.Model, cases store.Cases,
 	if cfg.NearMissAdvice {
 		// Advice on the closest moves just under the plan bar (D81), cached
 		// beside the verdicts (keys are prefixed, so no clash).
-		var adv nearmiss.Adviser = nearmiss.New(model, cfg.VerifierModel, searcher, 1500)
+		var adv nearmiss.Adviser = nearmiss.New(verifierModel, cfg.VerifierModel, searcher, 1500)
 		if scopedVerdicts != nil {
 			adv = nearmiss.NewCache(adv, scopedVerdicts, cfg.VerifierModel)
 		}
 		planOpts.NearMiss = adv
 		logger.Info("near-miss advice on", "prompt", nearmiss.PromptVersion, "floor", planner.DefaultNearMissFloor, "max_per_search", planner.DefaultNearMissMax)
 		if cfg.FollowAdvice {
-			planOpts.FollowAdvice, planOpts.Mapper = true, nearmiss.NewMapper(model, cfg.VerifierModel)
+			planOpts.FollowAdvice, planOpts.Mapper = true, nearmiss.NewMapper(verifierModel, cfg.VerifierModel)
 			logger.Info("following near-miss advice", "moves_per_search", 1, "map_prompt", nearmiss.MapPromptVersion)
 		}
 	}

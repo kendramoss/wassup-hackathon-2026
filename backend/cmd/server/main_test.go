@@ -59,7 +59,7 @@ func TestBuildModelsMetersEachRawAttemptOnce(t *testing.T) {
 		var calls []string
 		meter := spend.New(spend.NewMemory(), 100)
 		cfg := config.Config{FallbackEngineModel: "gemini-3.8-flash", EngineAttempts: 2, LLMProvider: config.ProviderFake}
-		_, engine, err := buildModels(context.Background(), cfg, newBaseFake(&calls), meter, newTestRuntime(t), logger, false)
+		_, engine, _, err := buildModels(context.Background(), cfg, newBaseFake(&calls), meter, newTestRuntime(t), logger, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -75,7 +75,7 @@ func TestBuildModelsMetersEachRawAttemptOnce(t *testing.T) {
 		var calls []string
 		meter := spend.New(spend.NewMemory(), 100)
 		cfg := config.Config{LLMProvider: config.ProviderFake}
-		model, engine, err := buildModels(context.Background(), cfg, newBaseFake(&calls), meter, newTestRuntime(t), logger, false)
+		model, engine, _, err := buildModels(context.Background(), cfg, newBaseFake(&calls), meter, newTestRuntime(t), logger, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -91,7 +91,7 @@ func TestBuildModelsMetersEachRawAttemptOnce(t *testing.T) {
 	})
 	t.Run("smoke is unmetered", func(t *testing.T) {
 		var calls []string
-		model, _, err := buildModels(context.Background(), config.Config{}, newBaseFake(&calls), nil, newTestRuntime(t), logger, true)
+		model, _, _, err := buildModels(context.Background(), config.Config{}, newBaseFake(&calls), nil, newTestRuntime(t), logger, true)
 		if err != nil {
 			t.Fatal(err)
 		}
