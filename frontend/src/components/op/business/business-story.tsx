@@ -15,6 +15,19 @@ import "./business.css";
 
 // Plain, literal words (DESIGN.md principle 5): one fast read, headlines of
 // 8 words or fewer, customs never the subject, Trust and Brokers kept.
+// Safari (every iPad browser, and Safari on a Mac) lays out and measures a
+// CSS zoom differently from Chrome: the fit below shrank chapters 4 to 7 into
+// narrow columns with lines drawn over each other on an iPad (4 Dec). There
+// the fit scales with a transform instead, which every browser measures the
+// same way. ?fit=transform forces it, to check this path in Chrome.
+function zoomFits(): boolean {
+  if (new URLSearchParams(window.location.search).get("fit") === "transform") return false;
+  const ua = navigator.userAgent;
+  const ios = /iP(ad|hone|od)/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  const safari = /AppleWebKit/.test(ua) && !/Chrome|Chromium|Edg|OPR/.test(ua);
+  return !(ios || safari);
+}
+
 const chapters = ["The problem", "The main parts", "The change", "The savings", "Why trust it", "For brokers", "Try it"];
 
 export function BusinessStory() {
@@ -27,6 +40,20 @@ export function BusinessStory() {
   useEffect(() => {
     const el = story.current;
     if (!el) return;
+    const zoom = zoomFits();
+    // Scale a part of a chapter: CSS zoom where it fits, else a transform.
+    // A transform keeps the box's size, so the text scales from its left edge
+    // and a picture from its centre, then moves by data-dx (set below) into
+    // the middle of the room right of the text.
+    const scale = (c: HTMLElement, k: number) => {
+      if (zoom) { c.style.zoom = String(k); return; }
+      c.dataset.k = String(k);
+      const dx = parseFloat(c.dataset.dx || "0");
+      c.style.transform = k === 1 && !dx ? "" : `translateX(${dx}px) scale(${k})`;
+      c.style.transformOrigin = c.matches(".biz-text") ? "left center" : "center";
+    };
+    const scaleOf = (c: HTMLElement) =>
+      zoom ? parseFloat(c.style.zoom || getComputedStyle(c).zoom) || 1 : parseFloat(c.dataset.k || "1");
     const fit = () => {
       const wide = window.matchMedia("(min-width: 1024px)").matches;
       // The chapter 1 heat gun sets the size of every chapter's right side:
@@ -36,7 +63,7 @@ export function BusinessStory() {
       const box = el.querySelector<HTMLElement>("#ch1 .biz-visual")?.getBoundingClientRect();
       for (const ch of el.querySelectorAll<HTMLElement>(":scope > .biz-ch")) {
         const kids = [...ch.children].filter((c): c is HTMLElement => c instanceof HTMLElement && !c.matches(".biz-ch1-acts, .biz-actions"));
-        kids.forEach((c) => { c.style.zoom = ""; c.style.width = ""; c.style.justifySelf = ""; });
+        kids.forEach((c) => { c.style.zoom = ""; c.style.transform = ""; c.style.transformOrigin = ""; c.style.width = ""; c.style.justifySelf = ""; delete c.dataset.k; delete c.dataset.dx; });
         if (!wide) continue;
         const pic = ch.id !== "ch1" ? ch.querySelector<HTMLElement>(":scope > .biz-visual:not(figure)") : null;
         if (pic && box && box.width > 0) {
@@ -55,20 +82,29 @@ export function BusinessStory() {
             // Shrink the box to the drawing first, so the scaled box still
             // fits the column, then centre it there.
             if (w < own - 1) { pic.style.width = `${Math.ceil(w)}px`; pic.style.justifySelf = "center"; }
-            pic.style.zoom = String(k);
+            scale(pic, k);
+            if (!zoom) {
+              // The scaled picture's centre goes to the middle of the room
+              // between the text and the chapter's right padding.
+              const text = ch.querySelector<HTMLElement>(":scope > .biz-text")?.getBoundingClientRect();
+              const cr = ch.getBoundingClientRect(), q = pic.getBoundingClientRect();
+              const from = text ? text.right + 24 : cr.left, to = cr.right - parseFloat(getComputedStyle(ch).paddingRight);
+              pic.dataset.dx = String(Math.round((from + to) / 2 - (q.left + q.right) / 2));
+              scale(pic, k);
+            }
           }
         }
         const cs = getComputedStyle(ch);
         const room = ch.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
         // Some parts already have a CSS zoom for narrow windows; scale on top of it.
-        const base = kids.map((c) => parseFloat(c.style.zoom || getComputedStyle(c).zoom) || 1);
+        const base = kids.map(scaleOf);
         let k = 1;
         for (let n = 0; n < 3; n++) {
           const bb = kids.map((c) => c.getBoundingClientRect());
           const need = Math.max(...bb.map((b) => b.bottom)) - Math.min(...bb.map((b) => b.top));
           if (need <= room + 1) break;
           k *= room / need;
-          kids.forEach((c, j) => { c.style.zoom = String(base[j] * k); });
+          kids.forEach((c, j) => scale(c, base[j] * k));
         }
       }
     };
