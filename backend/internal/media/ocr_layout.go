@@ -445,7 +445,7 @@ func (o *OCR) confirmUnclear(ctx context.Context, dir, path string, ws []word, s
 	out := make([]word, len(ws))
 	copy(out, ws)
 	for i, w := range out {
-		if !w.unclear || hasDigit(w.text) {
+		if !w.unclear || !plainWord(w.text) {
 			continue
 		}
 		for _, s := range second {
@@ -458,6 +458,19 @@ func (o *OCR) confirmUnclear(ctx context.Context, dir, path string, ws []word, s
 		}
 	}
 	return out, st
+}
+
+// plainWord is at least three letters and nothing else, so a part number or a
+// misread digit ("Pl" for "P1") is never confirmed.
+func plainWord(s string) bool {
+	n := 0
+	for _, r := range s {
+		if !unicode.IsLetter(r) {
+			return false
+		}
+		n++
+	}
+	return n >= 3
 }
 
 // boxOverlap is the intersection of two word boxes over their union.
