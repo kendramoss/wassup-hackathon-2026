@@ -416,6 +416,7 @@ function CheckForm({ draft, initialStep, focusCodes = false }: { draft: Draft | 
   // assembly country, then shows them on step 2 to check.
   // A file over parts typed by hand asks first (#1268): typed rows are
   // never replaced unseen. Parts from an earlier, unchanged file are replaced.
+  const [dropAgain, setDropAgain] = useState(false);
   const [pending, setPending] = useState<{ r: ImportResponse; file: string; count: number } | null>(null);
   const typedRows = parts.filter((p) => p.name.trim()).length;
   const imported = (r: ImportResponse, file: string) => {
@@ -436,9 +437,9 @@ function CheckForm({ draft, initialStep, focusCodes = false }: { draft: Draft | 
     setAssembly(t.assembly);
     setBom({ source_id: r.source_id, expires_at: r.expires_at, file, product: r.product, family: r.family, familyGuessed: r.family_source === "ai" && !!r.family, economics: r.economics, ...t });
     setProblem(null);
+    setDropAgain(false);
     if (n.trim()) {
       setErrors({});
-      goTo(2);
       return;
     }
     // The file gave no product name (#1179): say the list was read and ask
@@ -467,6 +468,7 @@ function CheckForm({ draft, initialStep, focusCodes = false }: { draft: Draft | 
       return;
     }
     goTo(2);
+    if (bom && Object.keys(validate()).length === 0) void check(e);
   };
 
   // Every problem on step 2, keyed by field id, in page order.
@@ -808,7 +810,7 @@ function CheckForm({ draft, initialStep, focusCodes = false }: { draft: Draft | 
                 </details>
               </fieldset>
               <div className="biz-form-actions">
-                <button type="submit" className="biz-btn accent">Next: your parts</button>
+                <button type="submit" className="biz-btn accent">{bom ? "Check my product" : "Next: your parts"}</button>
                 <span className="biz-help" aria-live="polite">
                   {markets.length > 1 ? `${markets.length} countries: ${markets.length} answers, run together` : ""}
                 </span>
@@ -817,7 +819,11 @@ function CheckForm({ draft, initialStep, focusCodes = false }: { draft: Draft | 
             </form>
           </div>
           <div className="biz-side">
-            <BomDrop id={`${id}-bom`} name={name} onImported={imported} onBusy={setReading} />
+            {bom && !dropAgain ? (
+              <FileSummary bom={bom} name={name} onParts={() => goTo(2)} onAnother={() => setDropAgain(true)} />
+            ) : (
+              <BomDrop id={`${id}-bom`} name={name} onImported={imported} onBusy={setReading} />
+            )}
           </div>
           </div>
         ) : (
@@ -1122,5 +1128,36 @@ function CheckProgress({ stages, parts, runs }: { stages: PredictStage[]; parts:
         </div>
       )}
     </>
+  );
+}
+
+function FileSummary({ bom, name, onParts, onAnother }: { bom: Bom; name: string; onParts: () => void; onAnother: () => void }) {
+  const from = [...new Set(bom.parts.map((p) => p.country.trim()).filter(Boolean))];
+  const e = bom.economics;
+  const groups = Object.keys(e?.group_costs ?? {}).length;
+  const hts = bom.product.hts;
+  const rows: [string, string][] = [["Product", name.trim() || bom.product.name]];
+  if (bom.family) rows.push(["Type", familyName(bom.family) + (bom.familyGuessed ? " (guessed)" : "")]);
+  rows.push(["Parts", `${bom.parts.length}${from.length ? ` from ${from.join(", ")}` : ""}`]);
+  if (bom.assembly) rows.push(["Put together in", bom.assembly]);
+  if (e?.annual_import_value_usd) rows.push(["Imports a year", `$${Math.round(e.annual_import_value_usd).toLocaleString("en-US")}`]);
+  if (groups) rows.push(["Group costs", String(groups)]);
+  if (hts) rows.push(["Tariff code", hts]);
+  return (
+    <section className="biz-card biz-file" aria-label="Your parts list">
+      <p className="biz-eyebrow">{bom.file}</p>
+      <dl>
+        {rows.map(([k, v]) => (
+          <div key={k}>
+            <dt>{k}</dt>
+            <dd>{v}</dd>
+          </div>
+        ))}
+      </dl>
+      <div className="biz-form-actions">
+        <button type="button" className="biz-btn soft" onClick={onParts}>Check the parts</button>
+        <button type="button" className="biz-link plain" onClick={onAnother}>Use another file</button>
+      </div>
+    </section>
   );
 }
