@@ -19,7 +19,8 @@ const MAX_ROWS = 4.5;
 // task links to its result; a failed one says why and offers a retry.
 export function TaskQueue() {
   const tasks = useTasks();
-  const [open, setOpen] = useState(true);
+  // Always shown: with nothing in it, closed, as a bar that says so.
+  const [open, setOpen] = useState(false);
   const listId = useId();
   // A task just sent to the background opens the list, so it is seen.
   const seen = useRef(0);
@@ -27,10 +28,9 @@ export function TaskQueue() {
     if (tasks.length > seen.current) setOpen(true);
     seen.current = tasks.length;
   }, [tasks.length]);
-  if (tasks.length === 0) return null;
   const running = tasks.filter((t) => t.state === "running").length;
   const failed = tasks.some((t) => t.state === "failed");
-  const summary = running ? copy.queue.show(running) : failed ? copy.queue.someFailed : copy.queue.allDone;
+  const summary = tasks.length === 0 ? copy.queue.none : running ? copy.queue.show(running) : failed ? copy.queue.someFailed : copy.queue.allDone;
   return (
     <div className="biz-skin">
       <aside aria-label={copy.queue.title} className="no-print fixed bottom-4 left-4 right-12 z-40 sm:bottom-6 sm:left-auto sm:right-14 sm:w-[352px]">
@@ -51,6 +51,7 @@ export function TaskQueue() {
                   <Row key={t.id} task={t} />
                 ))}
               </ul>
+              {tasks.length === 0 && <p className="px-4 pb-3 pt-2 text-[12.5px] leading-5 text-dim">{copy.queue.empty}</p>}
               {running > 0 && <p className="px-4 pb-1 pt-1.5 text-[11.5px] text-dim">{copy.queue.keepOpen}</p>}
             </div>
           </div>
@@ -61,7 +62,7 @@ export function TaskQueue() {
             aria-controls={listId}
             className={cx("flex min-h-12 w-full items-center gap-2.5 px-4 text-left text-[13.5px] hover:bg-wash/60", open && "border-t border-[var(--hair)]")}
           >
-            <Dot state={running ? "running" : failed ? "failed" : "done"} />
+            <Dot state={tasks.length === 0 ? "idle" : running ? "running" : failed ? "failed" : "done"} />
             <span className="font-medium text-ink">{copy.queue.title}</span>
             <span className="ml-auto whitespace-nowrap rounded-full bg-wash px-2 py-0.5 text-[12px] text-dim">{summary}</span>
             <svg aria-hidden="true" viewBox="0 0 16 16" className={cx("size-4 shrink-0 text-dim transition-transform duration-200 motion-reduce:transition-none", open && "rotate-180")}>
@@ -75,7 +76,7 @@ export function TaskQueue() {
   );
 }
 
-function Dot({ state }: { state: Task["state"] }) {
+function Dot({ state }: { state: Task["state"] | "idle" }) {
   return (
     <span
       aria-hidden="true"
@@ -84,6 +85,7 @@ function Dot({ state }: { state: Task["state"] }) {
         state === "running" && "bg-ok motion-safe:animate-pulse",
         state === "done" && "bg-ok",
         state === "failed" && "bg-fail",
+        state === "idle" && "border border-faint",
       )}
     />
   );
