@@ -428,11 +428,21 @@ function CheckForm({ draft, initialStep, focusCodes = false }: { draft: Draft | 
     }
     fill(r, file);
   };
+  // The name a file gives: its product name, else one from the file name.
+  const fileGivenName = (productName: string, file: string) => {
+    const importedName = productName.trim();
+    return (importedName && !/^your product$/i.test(importedName) ? importedName : nameFromFile(file)).slice(0, NAME_MAX);
+  };
+  // A name the last file filled in is not a typed one (#1352): the next file,
+  // or "Use another file", replaces it. Only a name the user typed stays.
+  const typedName = () => {
+    const n = name.trim();
+    return n && !(bom && n === fileGivenName(bom.product.name, bom.file).trim()) ? n : "";
+  };
   const fill = (r: ImportResponse, file: string) => {
     setPending(null);
     const t = fromImport(r);
-    const importedName = r.product.name.trim();
-    const n = name.trim() || (importedName && !/^your product$/i.test(importedName) ? importedName : nameFromFile(file)).slice(0, NAME_MAX);
+    const n = typedName() || fileGivenName(r.product.name, file);
     setName(n);
     setParts(t.parts.length ? t.parts : [blank()]);
     setAssembly(t.assembly);
@@ -452,6 +462,7 @@ function CheckForm({ draft, initialStep, focusCodes = false }: { draft: Draft | 
   };
 
   const clearFile = () => {
+    setName(typedName());
     setBom(null);
     setParts([blank()]);
     setAssembly("");
