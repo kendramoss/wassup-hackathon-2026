@@ -1,0 +1,35 @@
+{
+  "candidate_revision": "e7f70ddc76b43c4f08f8d210f31c5c949a45769c",
+  "cost_usd": 3.74657865,
+  "dataset_sha256": "a08297baa59ada7f7ef57b4173e213f535671b135fccfcc17585a72583f0b42e",
+  "evidence_kind": "source_grounded_synthetic",
+  "feature": "move_verifier",
+  "latency_p50_ms": 70087,
+  "latency_p95_ms": 156162,
+  "limitations": [
+    "Labels are assistant-authored variations of already-known source pairs, not independent real rulings.",
+    "Multiple variants share each source parent; case counts do not mean independent legal sources.",
+    "Known starting origin is supplied. This measures given-move verification, not full plan search or ranking.",
+    "Authority/rule label quality and date-limited retrieval affect the result. No i.i.d. population interval."
+  ],
+  "metrics": {
+    "cases": 28,
+    "matched": 19,
+    "mismatched": 1,
+    "errors": 8,
+    "source_families": 6,
+    "positive_cases": 12,
+    "negative_cases": 12,
+    "uncertain_cases": 4,
+    "true_positive": 3,
+    "false_positive": 0,
+    "false_negative": 9,
+    "true_negative": 12,
+    "uncertain_shown": 0
+  },
+  "model_id": "gemini-4-neon",
+  "panel": true,
+  "plan_bar": 0.92,
+  "prompt_version": "v2",
+  "schema_version": 1
+}
