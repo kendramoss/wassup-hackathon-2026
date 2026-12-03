@@ -271,6 +271,9 @@ func TestPublicHeatGunSampleReadsEveryCellExactly(t *testing.T) {
 	if status != "" {
 		t.Fatalf("status %q", status)
 	}
+	if hts := extract.OCRNoteHTS(ts); hts != "8419.89.95" {
+		t.Errorf("HTS code printed above the table read as %q (#1321)", hts)
+	}
 	got, want := extract.ReadOCRRecords(ts).Records, sampleRows(t)
 	if len(got) != len(want) {
 		t.Fatalf("PDF has %d records (header included), sample has %d", len(got), len(want))

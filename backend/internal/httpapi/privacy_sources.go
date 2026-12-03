@@ -126,6 +126,11 @@ func (a *api) uploadSource(w http.ResponseWriter, r *http.Request) {
 				sf = &extract.SheetFacts{Sheets: []extract.SheetRead{}}
 			}
 			sf.Tables = tables
+			if sf.HTS == "" {
+				// A scanned or PDF parts list prints the code above its
+				// table, not in a column (#1321).
+				sf.HTS = extract.OCRNoteHTS(tables)
+			}
 		}
 		if sf != nil {
 			value["sheet_facts"] = sf
