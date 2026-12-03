@@ -542,7 +542,7 @@ function PlanSearch({ id, c, setCase }: CaseCtx) {
             comes after. Money inputs open in a drawer. */}
         {/* Top to bottom: the decision (band), every move searched, then why
             (left) beside what to do next (right); the rest folds (17 Oct). */}
-        {result && <AllMoves result={result} onDraft={draft} onRecheck={!readOnly && req ? run : undefined} stale={stale} hasImportValue={(c.economics?.annual_import_value_usd ?? 0) > 0} product={c.product} asOf={c.date} />}
+        {result && <AllMoves result={result} onDraft={draft} stale={stale} hasImportValue={(c.economics?.annual_import_value_usd ?? 0) > 0} product={c.product} asOf={c.date} />}
         {result && (
           <div>
             {lead && (
@@ -1009,7 +1009,7 @@ function Reasoning({ text }: { text: string }) {
   );
 }
 
-function AllMoves({ result, onDraft, onRecheck, stale, hasImportValue, product, asOf }: { result: PlanResult; onDraft: (key: string) => void; onRecheck?: () => void; stale?: boolean; hasImportValue: boolean; product?: Product | null; asOf?: string | null }) {
+function AllMoves({ result, onDraft, stale, hasImportValue, product, asOf }: { result: PlanResult; onDraft: (key: string) => void; stale?: boolean; hasImportValue: boolean; product?: Product | null; asOf?: string | null }) {
   const rejected = result.rejected ?? [];
   // Shown plans first, then the rest closest first (precedent check, then
   // net), matching the band (DESIGN.md: "every row greyed, closest first");
@@ -1038,7 +1038,6 @@ function AllMoves({ result, onDraft, onRecheck, stale, hasImportValue, product, 
   // the stored backtest read); say so when that could differ.
   const storedOrder = !result.ranking && (result.plans?.length ?? 0) > 1;
   const plans = result.plans?.length ?? 0;
-  const unchecked = rejected.filter((p) => p.rejection_kind === "check_failed").length;
   return (
     <section className="biz-card min-w-0 p-6 sm:p-8" aria-labelledby="moves-h">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
@@ -1049,16 +1048,6 @@ function AllMoves({ result, onDraft, onRecheck, stale, hasImportValue, product, 
           {plans} of {moves} moves are backed by a past decision
         </span>
       </div>
-      {unchecked ? (
-        <p className="duo mt-2 max-w-[80ch] text-[13px] text-dim" role="status">
-          {copy.plan.notChecked(unchecked)}{" "}
-          {onRecheck ? (
-            <button type="button" className="inline-flex min-h-11 items-center text-ok underline underline-offset-2 sm:min-h-0" onClick={onRecheck}>
-              {copy.plan.checkAgain(unchecked)}
-            </button>
-          ) : null}
-        </p>
-      ) : null}
       {storedOrder ? <p className="duo mt-2 text-xs text-dim">{copy.plan.tier.stored}</p> : null}
       {planRuleCaption(result) ? <p className="duo mt-2 max-w-[80ch] text-xs text-dim">{planRuleCaption(result)}</p> : null}
       <div className="relative mt-3 overflow-x-auto">
