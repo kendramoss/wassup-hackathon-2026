@@ -86,6 +86,20 @@ for (const [label, components, message] of [
   }));
 }
 
+for (const [label, file] of [
+  ["named money", new File(["x"], "hair-dryer-money.csv", { type: "text/csv" })],
+  ["money layout", new File(["Imports a year,1110000\nDuty rate,China,0.25\n"], "plant-costs.csv", { type: "text/csv" })],
+]) {
+  test(`${label} file with no parts says it is a money file (#1316)`, () => mount(async (app) => {
+    await app.pick(file);
+    app.held.get(extractKey(app, 0)).resolve(reply(200, { product: { name: "Parts", components: [], operations: [] } }));
+    await app.refresh();
+    assert.equal(app.imported.length, 0);
+    assert.match(app.problemText(), /money file, not a parts list/);
+    assert.doesNotMatch(app.problemText(), /No parts were found/);
+  }));
+}
+
 test("the business drop forwards the draft's money, code and sources to the form", () =>
   mount(async (app) => {
     await app.pick(csv("a.csv"));
