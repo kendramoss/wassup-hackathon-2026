@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"regexp"
 	"strings"
 	"sync"
@@ -11,6 +12,19 @@ import (
 
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/corpus"
 )
+
+// prefetchFirstLimit is how long the first fetch-first model call may run.
+// Past that, the call is cancelled and the ordinary tool loop runs. The
+// prompt is unchanged, so a call that answers in time is the same check.
+const prefetchFirstLimit = 45 * time.Second
+
+// prefetchFirstHedge is when a still-running first call is sent a second
+// time. The first answer back is kept and the other is cancelled.
+const prefetchFirstHedge = 30 * time.Second
+
+// errPrefetchSlow is the first fetch-first call exceeding prefetchFirstLimit
+// while the check itself is still wanted. Verify then runs the ordinary loop.
+var errPrefetchSlow = errors.New("verifier: prefetch call exceeded its time")
 
 // prefetchFollowUps is how many tool calls the model may make after the
 // rulings have already been fetched. Two is one search and one read, or two
