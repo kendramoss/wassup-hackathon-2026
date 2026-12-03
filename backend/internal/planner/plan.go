@@ -262,6 +262,9 @@ func (p *Planner) Plan(ctx context.Context, req Request) (Result, error) {
 // Calls are serialised; progress must not block for long.
 func (p *Planner) PlanWithProgress(ctx context.Context, req Request, progress func(Event)) (Result, error) {
 	ctx = blob.WithOwner(ctx, req.CaseID) // cached entries made for this case are linked to it (#875)
+	// One memo for this search only. Moves and panel views reuse a ruling
+	// they already read; the next case gets a new context and a new memo.
+	ctx = verifier.WithRetrievalMemo(ctx)
 	start := time.Now()
 	if err := req.Validate(); err != nil {
 		return Result{}, err
