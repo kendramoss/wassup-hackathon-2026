@@ -5427,7 +5427,7 @@ export interface operations {
                         source_facts?: string;
                         /** @description Only when the file states an annual import value (annual units times unit price) */
                         economics?: components["schemas"]["Economics"];
-                        /** @description Which fields came from the file: hts, annual_import_value_usd, group_costs (file_default_grouping when the groups are the default family's, which nobody chose) */
+                        /** @description Which fields came from the file: hts, annual_import_value_usd, group_costs, duty_rates (file_default_grouping when the groups are the default family's, which nobody chose) */
                         economics_sources?: {
                             [key: string]: "file" | "file_default_grouping";
                         };
@@ -5459,6 +5459,11 @@ export interface operations {
                                 cost_group?: string;
                                 /** @description The country of the plant its cost went to */
                                 cost_country?: string;
+                                /** @description The part's unit cost at other plants, from Unit cost at <plant> (USD) columns (#1328) */
+                                cost_at?: {
+                                    plant?: string;
+                                    unit_cost?: string;
+                                }[];
                             }[];
                             /** @description Parts with a unit cost that is not in a group cost, with the reason */
                             cost_unclear?: {
@@ -5471,6 +5476,10 @@ export interface operations {
                                 [key: string]: string;
                             };
                             hts?: string;
+                            /** @description Duty rate <country> (%) columns, as fractions by country (#1328) */
+                            duty_rates?: {
+                                [key: string]: number;
+                            };
                             truncated?: boolean;
                         };
                     };
@@ -6964,7 +6973,7 @@ export interface operations {
                         warnings: string[];
                         /** @description Only when the sheet has money columns: the prefilled money inputs (illustrative) */
                         economics?: components["schemas"]["Economics"];
-                        /** @description Which fields came from the file: hts, annual_import_value_usd, group_costs */
+                        /** @description Which fields came from the file: hts, annual_import_value_usd, group_costs, duty_rates */
                         economics_sources?: {
                             [key: string]: "file";
                         };
