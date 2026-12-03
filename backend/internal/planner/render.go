@@ -23,6 +23,7 @@ import (
 // (issue #392, D264).
 func Render(p domain.Product, t Template, detail ...string) string {
 	var b strings.Builder
+	p = groupFinalAssembly(p, t)
 	final := finalAssemblyCountry(p, t)
 	fmt.Fprintf(&b, "The merchandise under consideration is a %s.", p.Name)
 	if p.Description != "" {
@@ -91,6 +92,32 @@ func Render(p domain.Product, t Template, detail ...string) string {
 		fmt.Fprintf(&b, "\n\nFinal assembly in %s%s.", final, opsClause(ops, note))
 	}
 	return strings.TrimSpace(b.String()) + "\n"
+}
+
+// groupFinalAssembly puts an ungrouped assembly operation in the template's
+// final_assembly group when that group has nothing else, so a typed product
+// whose only step is "Final assembly" still states where it is assembled.
+func groupFinalAssembly(p domain.Product, t Template) domain.Product {
+	if _, ok := t.Group("final_assembly"); !ok {
+		return p
+	}
+	if _, ok := groupPlant(p, "final_assembly"); ok {
+		return p
+	}
+	ops := append([]domain.Operation(nil), p.Operations...)
+	changed := false
+	for i, o := range ops {
+		if o.Group == "" && o.Plant != "" && strings.Contains(strings.ToLower(o.Name), "assembl") {
+			if _, ok := p.PlantByID(o.Plant); ok {
+				ops[i].Group, changed = "final_assembly", true
+			}
+		}
+	}
+	if !changed {
+		return p
+	}
+	p.Operations = ops
+	return p
 }
 
 // templateAssumption labels operations that come from the product-family
