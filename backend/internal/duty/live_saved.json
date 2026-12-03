@@ -1,0 +1,12 @@
+{
+  "fetched": "2026-12-03",
+  "why": "Copies of hts.usitc.gov/reststop/search rows for the demo parts lists' subheadings. Used only when the live search fails (its CDN refuses some cloud egress), with the same MFN-only caveat.",
+  "rows": [
+    {"htsno": "7321.11.10", "description": "Portable", "general": "5.7%"},
+    {"htsno": "8516.31.00.00", "description": "Hair dryers", "general": "3.9%"},
+    {"htsno": "8504.40.95", "description": "Other", "general": "Free"},
+    {"htsno": "8421.21.00.00", "description": "For filtering or purifying water", "general": "Free"},
+    {"htsno": "9401.39.00", "description": "Other", "general": "Free"},
+    {"htsno": "9405.21.60", "description": "Other", "general": "6%"}
+  ]
+}
