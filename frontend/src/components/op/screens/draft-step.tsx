@@ -17,7 +17,7 @@ import { ReviewNote } from "../review-note";
 import { BrokerReviews } from "../broker-reviews";
 import { BrokerPreview } from "../broker-preview";
 import { Button, Fold, Spinner, cx } from "../ui";
-import { forgetDrafts, previewDraft } from "../case-prefetch";
+import { draftPick, forgetDrafts, previewDraft } from "../case-prefetch";
 
 export function DraftStep() {
   return <CaseShell tab="draft">{(ctx) => <Draft {...ctx} />}</CaseShell>;
@@ -68,7 +68,7 @@ function Draft({ id, c, setCase }: CaseCtx) {
   const [moreFields, setMoreFields] = useState(false);
   const formId = useId();
 
-  const pick = move ? { move_key: move, target } : {};
+  const pick = draftPick(c, move, target);
   // A visit only previews; Download and Print record the export (#86).
   const fetchDraft = () => {
     // The same preview the other steps may have loaded already (4 Dec).
@@ -309,6 +309,7 @@ export { ReviewNotes };
 // on, not a bare "Invalid input".
 const DRAFT_REFUSALS: Record<string, string> = {
   "move_key:not_found": "This plan is not in your latest plan search.",
+  "plan_index:invalid": "This plan is not in your latest plan search.",
   "plan:missing": "This case has no plan search yet.",
   "move_key:rejected": "This plan did not pass the check, so it can't be drafted.",
   "target:not_compared": "This country is not in your latest country comparison.",
