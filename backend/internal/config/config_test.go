@@ -1007,7 +1007,7 @@ func TestVerifierModelConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.VerifierTimeout != 20*time.Second || c.VerifierMaxRetries != 1 || c.FallbackVerifierModel != "gemini-3.8-flash" || c.VerifierHedgeAfter != 0 {
+	if c.VerifierTimeout != 60*time.Second || c.VerifierMaxRetries != 1 || c.FallbackVerifierModel != "gemini-3.8-flash" || c.VerifierHedgeAfter != 0 {
 		t.Errorf("defaults = %s %d %q %s", c.VerifierTimeout, c.VerifierMaxRetries, c.FallbackVerifierModel, c.VerifierHedgeAfter)
 	}
 	set := merge(vertexEnv(), map[string]string{"VERIFIER_TIMEOUT": "15s", "VERIFIER_MAX_RETRIES": "0", "FALLBACK_VERIFIER_MODEL": "gemini-4-neon", "VERIFIER_HEDGE_AFTER": "12s"})
