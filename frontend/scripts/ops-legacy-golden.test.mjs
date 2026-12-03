@@ -53,6 +53,9 @@ import { html } from "./render-support.mjs";
 // 1 Dec re-captured plan, planBelow, planNone, compare and scenarios once, on
 // purpose: the case steps row sticks below the always-visible top bar
 // (sm:top-[67px]). No other markup changed.
+// 4 Dec re-captured plan (and any screen with a priced plan) once, on purpose
+// (#1361): the money card adds "Import tax a year: today → after this move"
+// and the moves table says what is paid today. Existing figures unchanged.
 globalThis.window = new EventTarget();
 globalThis.document = Object.assign(new EventTarget(), { body: { style: {} }, activeElement: null });
 stubNavigation({ id: "c1", search: "target=Thailand" });
