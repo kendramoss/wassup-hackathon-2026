@@ -53,13 +53,20 @@ jobs:
   # Deploy flags mirror the README, minus --allow-unauthenticated /
   # --no-allow-unauthenticated: the deployer can't change IAM, and leaving the
   # flag out keeps each service's existing access.
-  backend:
-    needs: [ci, changes]
+  #
+  # Build and smoke the candidate while CI runs (#1271): a --no-traffic
+  # revision serves nobody, so only the traffic shift (job "backend") waits
+  # for CI. A candidate from a run whose CI fails keeps 0% traffic; the next
+  # deploy moves the candidate tag.
+  backend-build:
+    needs: changes
     if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
       id-token: write
+    outputs:
+      revision: ${{ steps.candidate.outputs.revision }}
     steps:
       - uses: actions/checkout@v7
       - uses: google-github-actions/auth@v3
@@ -109,23 +116,41 @@ jobs:
           CANDIDATE_URL: ${{ steps.candidate.outputs.url }}
           ID_TOKEN: ${{ steps.idtoken.outputs.id_token }}
         run: bash scripts/backend-candidate-smoke.sh "$CANDIDATE_URL" "$ID_TOKEN"
-      - name: Shift traffic to the candidate
-        run: |
-          gcloud run services update-traffic backend --project "$PROJECT" --region "$REGION" --to-latest --quiet
-          gcloud run services update-traffic backend --project "$PROJECT" --region "$REGION" --remove-tags candidate --quiet
-          echo "Promoted ${{ steps.candidate.outputs.revision }} to 100%." >> "$GITHUB_STEP_SUMMARY"
 
-  frontend:
-    needs: [ci, changes, backend]
-    # Run even when the backend deploy was skipped, but not when it failed.
-    if: >-
-      always() && needs.ci.result == 'success'
-      && needs.changes.outputs.frontend == 'true'
-      && (needs.backend.result == 'success' || needs.backend.result == 'skipped')
+  # Only this job waits for CI. Production keeps the previous revision until
+  # CI and the candidate smoke have both passed.
+  backend:
+    needs: [ci, changes, backend-build]
+    if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
       id-token: write
+    steps:
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.DEPLOYER }}
+      - uses: google-github-actions/setup-gcloud@v3
+      # The named revision, not --to-latest: the build ran before CI finished.
+      - name: Shift traffic to the candidate
+        env:
+          REVISION: ${{ needs.backend-build.outputs.revision }}
+        run: |
+          gcloud run services update-traffic backend --project "$PROJECT" --region "$REGION" --to-revisions "$REVISION=100" --quiet
+          gcloud run services update-traffic backend --project "$PROJECT" --region "$REGION" --remove-tags candidate --quiet
+          echo "Promoted $REVISION to 100%." >> "$GITHUB_STEP_SUMMARY"
+
+  # Builds alongside CI and the backend; nothing waits for it but the shift.
+  frontend-build:
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      revision: ${{ steps.candidate.outputs.revision }}
     steps:
       - uses: actions/checkout@v7
       - uses: google-github-actions/auth@v3
@@ -143,9 +168,42 @@ jobs:
           --set-env-vars "BACKEND_URL=$BACKEND_URL,GOOGLE_CLIENT_ID=88903435351-i8mugbokimlne3ns8rlsql93qrc7mths.apps.googleusercontent.com"
           --max-instances 3
           --timeout=900
-      # A --no-traffic preview deploy pins traffic to one revision; make sure
-      # this deploy goes live anyway.
-      - run: gcloud run services update-traffic frontend --project "$PROJECT" --region "$REGION" --to-latest --quiet
+          --no-traffic --tag candidate
+      - id: candidate
+        run: |
+          rev=$(gcloud run services describe frontend --project "$PROJECT" --region "$REGION" \
+            --format=json | jq -r '.status.traffic[] | select(.tag == "candidate") | .revisionName')
+          [ -n "$rev" ] || { echo "::error::no candidate tag after deploy"; exit 1; }
+          echo "revision=$rev" >> "$GITHUB_OUTPUT"
+
+  # The traffic shift waits for CI and for the backend shift, so the live
+  # frontend never points at an API that is not live yet. Runs when the
+  # backend did not change, but not when its build, smoke or shift failed.
+  frontend:
+    needs: [ci, changes, backend-build, backend, frontend-build]
+    if: >-
+      always() && needs.ci.result == 'success'
+      && needs.changes.outputs.frontend == 'true'
+      && needs.frontend-build.result == 'success'
+      && (needs.backend-build.result == 'success' || needs.backend-build.result == 'skipped')
+      && (needs.backend.result == 'success' || needs.backend.result == 'skipped')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.DEPLOYER }}
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Shift traffic to the candidate
+        env:
+          REVISION: ${{ needs.frontend-build.outputs.revision }}
+        run: |
+          gcloud run services update-traffic frontend --project "$PROJECT" --region "$REGION" --to-revisions "$REVISION=100" --quiet
+          gcloud run services update-traffic frontend --project "$PROJECT" --region "$REGION" --remove-tags candidate --quiet
+          echo "Promoted $REVISION to 100%." >> "$GITHUB_STEP_SUMMARY"
 
   # The backend is private (only frontend@ may call it), so check that its new
   # revision started and is serving: config validation runs at startup and a
@@ -224,8 +282,30 @@ jobs:
           gcloud run services update backend-eu --project "$PROJECT" --region europe-west1 --quiet --image "$image" \
             --set-env-vars "$(envset '{"DAILY_SPEND_CAP_USD":"5","FIRESTORE_DATABASE":"op-eu","DATA_REGION":"eu","GOOGLE_CLOUD_LOCATION":"eu","FALLBACK_ENGINE_LOCATION":"eu","GOOGLE_VERTEX_BASE_URL":"https://aiplatform.eu.rep.googleapis.com/","BLOB_ENCRYPTION_KMS_KEY":"projects/wassup-hackathon-2026/locations/europe-west1/keyRings/op-keys-eu/cryptoKeys/op-cache"}')" \
             --update-secrets "ADMIN_TOKEN=op-eu-admin-token:latest,AUDIT_ACTOR_KEY=op-eu-audit-actor-key:latest,WEBHOOKS_SECRET_KEY=op-eu-webhooks-secret-key:latest"
+      - name: Dedicated tenant and EU frontends
+        if: needs.frontend.result == 'success'
+        run: |
+          image=$(gcloud run services describe frontend --project "$PROJECT" --region "$REGION" --format='value(spec.template.spec.containers[0].image)')
+          gcloud run services update frontend-demo --project "$PROJECT" --region "$REGION" --quiet --image "$image"
+          gcloud run services update frontend-eu --project "$PROJECT" --region europe-west1 --quiet --image "$image"
+
+  # The retention purge job (#875), in its own job so its 3 min image build
+  # runs alongside the tenant and EU updates above instead of after them (#1271).
+  retention:
+    needs: backend
+    if: needs.backend.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.DEPLOYER }}
+      - uses: google-github-actions/setup-gcloud@v3
       - name: Retention job image and settings
-        if: needs.backend.result == 'success'
         run: |
           gcloud builds submit backend --project "$PROJECT" --config backend/cloudbuild.retention.yaml --suppress-logs
           live=$(gcloud run services describe backend --project "$PROJECT" --region "$REGION" --format=json)
@@ -233,9 +313,3 @@ jobs:
           gcloud run jobs update op-retention --project "$PROJECT" --region "$REGION" --quiet \
             --image "$REGION-docker.pkg.dev/$PROJECT/cloud-run-source-deploy/retention:latest" --set-env-vars "$vars" \
             --update-secrets "ADMIN_TOKEN=origin-proof-admin-token:latest,AUDIT_ACTOR_KEY=audit-actor-key:latest,WEBHOOKS_SECRET_KEY=webhooks-secret-key:latest"
-      - name: Dedicated tenant and EU frontends
-        if: needs.frontend.result == 'success'
-        run: |
-          image=$(gcloud run services describe frontend --project "$PROJECT" --region "$REGION" --format='value(spec.template.spec.containers[0].image)')
-          gcloud run services update frontend-demo --project "$PROJECT" --region "$REGION" --quiet --image "$image"
-          gcloud run services update frontend-eu --project "$PROJECT" --region europe-west1 --quiet --image "$image"
