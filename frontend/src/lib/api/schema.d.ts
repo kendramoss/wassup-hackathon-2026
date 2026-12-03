@@ -5427,7 +5427,7 @@ export interface operations {
                         source_facts?: string;
                         /** @description Only when the file states an annual import value (annual units times unit price) */
                         economics?: components["schemas"]["Economics"];
-                        /** @description Which fields came from the file: hts, annual_import_value_usd, group_costs (file_default_grouping when the groups are the default family's, which nobody chose) */
+                        /** @description Which fields came from the file: hts, annual_import_value_usd, group_costs (file_default_grouping when the groups are the default family's, which nobody chose), duty_rates. Group costs include each "Unit cost at <plant> (USD)" column; duty rates come from "Duty rate <country> (%)" columns (#1328) */
                         economics_sources?: {
                             [key: string]: "file" | "file_default_grouping";
                         };
@@ -6964,7 +6964,7 @@ export interface operations {
                         warnings: string[];
                         /** @description Only when the sheet has money columns: the prefilled money inputs (illustrative) */
                         economics?: components["schemas"]["Economics"];
-                        /** @description Which fields came from the file: hts, annual_import_value_usd, group_costs */
+                        /** @description Which fields came from the file: hts, annual_import_value_usd, group_costs, duty_rates. Group costs include each "Unit cost at <plant> (USD)" column; duty rates come from "Duty rate <country> (%)" columns (#1328) */
                         economics_sources?: {
                             [key: string]: "file";
                         };

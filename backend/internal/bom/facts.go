@@ -105,7 +105,7 @@ func ReadFacts(rows [][]string, nums []int) Facts {
 	// unit cost column: its label is kept so the currency can be checked.
 	if _, ok := col["unit_cost"]; !ok {
 		for i, h := range rows[0] {
-			if strings.HasPrefix(strings.ToLower(strings.TrimSpace(h)), "unit cost") {
+			if strings.HasPrefix(strings.ToLower(strings.TrimSpace(h)), "unit cost") && !IsPlantCostHeader(h) {
 				col["unit_cost"] = i
 				break
 			}

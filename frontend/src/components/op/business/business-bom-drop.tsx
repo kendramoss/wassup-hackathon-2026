@@ -24,11 +24,11 @@ const SAMPLES = [
   { file: "heatgun-bom.pdf", type: "application/pdf", label: "PDF" },
 ];
 
-// #1316: the demo *-money.csv files hold imports a year, duty rates and group
-// costs per plant, not parts. No upload box reads that layout, so say what the
-// file is and where its numbers go instead of "No parts were found".
+// #1316, #1328: a money file (imports a year, duty rates and group costs per
+// plant, no parts) is not read. Its numbers belong in the parts list itself,
+// which then carries every plant's money in one file.
 export const MONEY_FILE =
-  "This is a money file, not a parts list. Upload the matching parts list instead (for example hair-dryer.csv for hair-dryer-money.csv): it already carries the first plant's money. Duty rates come from the HTS code; type the second plant's group costs in Money inputs.";
+  "This is a money file, not a parts list. Put its numbers in the parts list and upload that alone: add a column “Unit cost at <plant> (USD)” for each other plant, and “Duty rate <country> (%)” columns if you know the rates. Without them, duty rates come from the HTS code.";
 const MONEY_WORDS = /duty|tariff|imports?\s*(a|per)\s*year|annual\s*import|cost\s*(per|of each)\s*group/i;
 export async function looksLikeMoneyFile(f: File): Promise<boolean> {
   if (/money/i.test(f.name)) return true;

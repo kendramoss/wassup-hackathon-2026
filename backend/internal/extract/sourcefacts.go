@@ -143,6 +143,7 @@ func (sf *SheetFacts) Join(d *Draft) {
 			costs[c.Group][c.Plant] += v
 		}
 	}
+	sf.joinOtherPlants(d, byName, comps, costs)
 	if len(costs) > 0 {
 		if d.Economics == nil {
 			d.Economics = &planner.Economics{Illustrative: true}
@@ -152,6 +153,39 @@ func (sf *SheetFacts) Join(d *Draft) {
 			d.EconomicsSources = map[string]string{}
 		}
 		d.EconomicsSources["group_costs"] = "file"
+	}
+}
+
+// joinOtherPlants adds the parts' costs at other plants (#1328), read from
+// the "Unit cost at <plant> (USD)" columns of the same rows the draft was
+// parsed from (Draft.OtherPlantCosts), so each plant ID is the draft's own.
+// A cost is joined by exact part name under the rules of the row's own
+// cost: one row and one draft component of that name, a group and annual
+// units. A part whose own plant is that plant keeps its own Unit cost.
+func (sf *SheetFacts) joinOtherPlants(d *Draft, byName, comps map[string][]int, costs map[string]map[string]float64) {
+	if len(d.OtherPlantCosts) == 0 || sf.AnnualUnits <= 0 {
+		return
+	}
+	plants := map[string]bool{}
+	for _, pl := range d.Product.Plants {
+		plants[pl.ID] = true
+	}
+	for _, o := range d.OtherPlantCosts {
+		if tokenName.MatchString(o.Name) || len(byName[o.Name]) != 1 || len(comps[o.Name]) != 1 || !plants[o.Plant] {
+			continue
+		}
+		c := d.Product.Components[comps[o.Name][0]]
+		if c.Group == "" || c.Plant == o.Plant && sf.Parts[byName[o.Name][0]].Costed {
+			continue
+		}
+		v := o.PerUnit * sf.AnnualUnits
+		if v == 0 || math.IsInf(v, 0) || math.IsNaN(v) {
+			continue
+		}
+		if costs[c.Group] == nil {
+			costs[c.Group] = map[string]float64{}
+		}
+		costs[c.Group][o.Plant] += v
 	}
 }
 

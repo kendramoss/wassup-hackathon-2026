@@ -48,10 +48,12 @@ type SheetFacts struct {
 	AnnualUnits float64           `json:"annual_units,omitempty"`
 	UnitPrice   float64           `json:"unit_price_usd,omitempty"`
 	Annual      float64           `json:"annual_import_value_usd,omitempty"`
-	Product     string            `json:"product,omitempty"`
-	Family      string            `json:"family,omitempty"`
-	Warnings    []string          `json:"warnings,omitempty"`
-	Truncated   bool              `json:"truncated,omitempty"`
+	// DutyRates are the file's own duty rates by origin (0.164 = 16.4%, #1328).
+	DutyRates map[string]float64 `json:"duty_rates,omitempty"`
+	Product   string             `json:"product,omitempty"`
+	Family    string             `json:"family,omitempty"`
+	Warnings  []string           `json:"warnings,omitempty"`
+	Truncated bool               `json:"truncated,omitempty"`
 	// CostUnclear lists the parts whose unit cost is not in a group cost.
 	CostUnclear []CostUnclear `json:"cost_unclear,omitempty"`
 	// Tables are the typed rows of the sheets and pages, built by the server
@@ -122,6 +124,14 @@ func ReadSheetFacts(ctx context.Context, files []File) *SheetFacts {
 			if out.Annual == 0 {
 				out.Annual = facts.Money.AnnualImportValueUSD
 			}
+			for c, r := range facts.Money.DutyRates {
+				if _, ok := out.DutyRates[c]; !ok {
+					if out.DutyRates == nil {
+						out.DutyRates = map[string]float64{}
+					}
+					out.DutyRates[c] = r
+				}
+			}
 			if out.Product == "" {
 				out.Product = facts.Product
 			}
@@ -164,6 +174,20 @@ func (sf *SheetFacts) Apply(d *Draft) {
 		sources["annual_import_value_usd"] = "file"
 	}
 	sf.Join(d)
+	if len(sf.DutyRates) > 0 {
+		if d.Economics == nil {
+			d.Economics = &planner.Economics{Illustrative: true}
+		}
+		if d.Economics.DutyRates == nil {
+			d.Economics.DutyRates = map[string]float64{}
+		}
+		for c, r := range sf.DutyRates {
+			if _, given := d.Economics.DutyRates[c]; !given {
+				d.Economics.DutyRates[c] = r
+			}
+		}
+		sources["duty_rates"] = "file"
+	}
 	if d.EconomicsSources["group_costs"] == "file" && (d.FamilySource == "default" || d.FamilySource == "ai") {
 		// A guessed family (#1159) groups the costs as a default one does:
 		// not the user's choice, so the grouping is flagged the same way.

@@ -582,7 +582,10 @@ func sheetDraftWhy(sf *extract.SheetFacts, name, family string, tm *planner.Temp
 		if name == "" {
 			p.Name = ""
 		}
-		return extract.Draft{Source: "sheet", Product: p, Plants: []extract.Plant{}, Components: []extract.Row{}, Operations: []extract.Row{}, Warnings: warnings, Questions: []extract.Question{}}, true, ""
+		// Costs at other plants (#1328), keyed by this product's plant IDs.
+		// ParseMoney's warnings are already in the sheet facts.
+		m, _ := bom.ParseMoney(rows, bom.Options{Name: n, Family: family, Template: tm})
+		return extract.Draft{Source: "sheet", Product: p, Plants: []extract.Plant{}, Components: []extract.Row{}, Operations: []extract.Row{}, Warnings: warnings, Questions: []extract.Question{}, OtherPlantCosts: m.OtherPlant}, true, ""
 	}
 	return extract.Draft{}, false, strings.TrimPrefix(why, "+")
 }

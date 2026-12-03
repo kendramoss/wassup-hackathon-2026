@@ -1210,7 +1210,11 @@ function FileSummary({ bom, name, onParts, onAnother }: { bom: Bom; name: string
   rows.push(["Parts", `${bom.parts.length}${from.length ? ` from ${from.join(", ")}` : ""}`]);
   if (bom.assembly) rows.push(["Put together in", bom.assembly]);
   if (e?.annual_import_value_usd) rows.push(["Imports a year", `$${Math.round(e.annual_import_value_usd).toLocaleString("en-US")}`]);
-  if (groups) rows.push(["Group costs", String(groups)]);
+  // One file can carry every plant's costs (#1328): say how many plants.
+  const plants = new Set(Object.values(e?.group_costs ?? {}).flatMap((m) => Object.keys(m ?? {}))).size;
+  if (groups) rows.push(["Group costs", `${groups}${plants > 1 ? ` at ${plants} plants` : ""}`]);
+  const rates = Object.entries(e?.duty_rates ?? {});
+  if (rates.length) rows.push(["Duty rates", rates.map(([c, r]) => `${c} ${(r * 100).toLocaleString("en-US", { maximumFractionDigits: 2 })}%`).join(", ")]);
   if (hts) rows.push(["Tariff code", hts]);
   return (
     <section className="biz-card biz-file" aria-label="Your parts list">

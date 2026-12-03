@@ -23,7 +23,7 @@ export type Filled = {
   failed?: boolean;
 };
 
-const fileLabels: Record<string, string> = { annual_import_value_usd: "imports a year", group_costs: "yearly cost of each group" };
+const fileLabels: Record<string, string> = { annual_import_value_usd: "imports a year", group_costs: "yearly cost of each group", duty_rates: "duty rates" };
 
 // invalidHtsNote returns the API's hts_note only when it reports a malformed
 // HTS (a note with no hts_source). With a suggested HTS the note is the broker

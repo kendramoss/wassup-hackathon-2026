@@ -1,4 +1,4 @@
-name,country,plant,group,type,plant_capabilities
-Main housing,Thailand,Rayong plant,housing_moulding,component,motor_fan_assembly; pcba
-Motor-fan assembly,China,Shenzhen supplier,motor_fan_assembly,component,
-Final assembly,Thailand,Rayong plant,final_assembly,operation,
+name,country,plant,group,type,plant_capabilities,qty,unit cost (USD),unit cost at Rayong plant (USD),annual units,unit price (USD),duty rate China (%),duty rate Thailand (%)
+Main housing,Thailand,Rayong plant,housing_moulding,component,motor_fan_assembly; pcba,1,1.80,,20000,25.00,25,0
+Motor-fan assembly,China,Shenzhen supplier,motor_fan_assembly,component,,1,4.20,3.60,,,,
+Final assembly,Thailand,Rayong plant,final_assembly,operation,,,2.00,,,,,

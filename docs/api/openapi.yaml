@@ -169,7 +169,7 @@ paths:
                   source_facts_cut: { type: array, items: { type: string }, description: "What did not fit in source_facts; absent when complete" }
                   source_facts: { type: string, description: "The document's own facts (quantity, unit, unit cost, tariff code and edition as written, what is empty or unclear, and a PDF or photo's local reading). A prediction carries them only when the server finds the product unchanged from this draft; a client cannot supply them." }
                   economics: { description: "Only when the file states an annual import value (annual units times unit price)", allOf: [{ $ref: "#/components/schemas/Economics" }] }
-                  economics_sources: { type: object, additionalProperties: { type: string, enum: [file, file_default_grouping] }, description: "Which fields came from the file: hts, annual_import_value_usd, group_costs (file_default_grouping when the groups are the default family's, which nobody chose)" }
+                  economics_sources: { type: object, additionalProperties: { type: string, enum: [file, file_default_grouping] }, description: "Which fields came from the file: hts, annual_import_value_usd, group_costs (file_default_grouping when the groups are the default family's, which nobody chose), duty_rates. Group costs include each \"Unit cost at <plant> (USD)\" column; duty rates come from \"Duty rate <country> (%)\" columns (#1328)" }
                   sheet_facts:
                     type: object
                     description: "Labelled spreadsheet columns as written: never inferred from unlabelled numbers. Reference only; the prediction reads parts, countries, operations, HTS and economics."
@@ -1534,7 +1534,7 @@ paths:
                   family: { type: string }
                   warnings: { type: array, items: { type: string } }
                   economics: { description: "Only when the sheet has money columns: the prefilled money inputs (illustrative)", allOf: [{ $ref: "#/components/schemas/Economics" }] }
-                  economics_sources: { type: object, additionalProperties: { type: string, enum: [file] }, description: "Which fields came from the file: hts, annual_import_value_usd, group_costs" }
+                  economics_sources: { type: object, additionalProperties: { type: string, enum: [file] }, description: "Which fields came from the file: hts, annual_import_value_usd, group_costs, duty_rates. Group costs include each \"Unit cost at <plant> (USD)\" column; duty rates come from \"Duty rate <country> (%)\" columns (#1328)" }
                   name_source: { type: string, enum: [file, file_name, ai], description: "Where the product name came from when the request gave none" }
                   family_source: { type: string, enum: [given, file, ai] }
                   family_reason: { type: string, description: "The family check's reason, when family_source is ai" }

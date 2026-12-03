@@ -16,6 +16,8 @@ import (
 //	annual_units     finished units imported a year (the first non-empty cell)
 //	unit_price_usd   import price of one finished unit (the first non-empty cell)
 //	hts              the product's HTS subheading (the first non-empty cell)
+//	Unit cost at <plant> (USD)  the row's unit cost if made at that plant (#1328)
+//	Duty rate <country> (%)     the duty rate on imports from that country (#1328)
 //
 // A group's yearly cost at a plant is the sum of its rows' unit cost × qty ×
 // annual units; the yearly import value is annual units × unit price.
@@ -25,6 +27,20 @@ type Money struct {
 	UnitPriceUSD         float64                       `json:"unit_price_usd,omitempty"`
 	AnnualImportValueUSD float64                       `json:"annual_import_value_usd,omitempty"`
 	GroupCosts           map[string]map[string]float64 `json:"group_costs,omitempty"`
+	// DutyRates are the file's own duty rates by origin (0.164 = 16.4%, #1328).
+	DutyRates map[string]float64 `json:"duty_rates,omitempty"`
+	// OtherPlant are the part rows' costs at other plants, from the "Unit
+	// cost at <plant> (USD)" columns, for the source import's join (#1328).
+	// They are also in GroupCosts.
+	OtherPlant []OtherPlantCost `json:"-"`
+}
+
+// OtherPlantCost is one part row's cost per finished unit (unit cost x qty)
+// at a plant other than its own.
+type OtherPlantCost struct {
+	Name    string
+	Plant   string
+	PerUnit float64
 }
 
 var moneyAliases = map[string][]string{
@@ -72,7 +88,13 @@ func ParseMoney(rows [][]string, opts Options) (Money, []string) {
 	// The plant IDs are Parse's: built once from the same rows, so a cost is
 	// keyed by the ID of the component's plant in the parsed product.
 	ids := NewPlantIDs(rows)
-	var warnings []string
+	atPlants, duties, warnings := ExtraColumns(rows[0], ids)
+	at := func(row []string, i int) string {
+		if i < len(row) {
+			return strings.TrimSpace(row[i])
+		}
+		return ""
+	}
 	type cost struct {
 		group, plant string
 		perUnit      float64
@@ -93,6 +115,22 @@ func ParseMoney(rows [][]string, opts Options) (Money, []string) {
 				warnings = append(warnings, fmt.Sprintf("row %d: annual units %q is not a number; ignored", line, v))
 			}
 		}
+		for _, d := range duties {
+			if v := at(row, d.Index); v != "" && m.DutyRates[d.Country] == 0 {
+				if _, done := m.DutyRates[d.Country]; done {
+					continue
+				}
+				f, ok := dutyRate(v)
+				if !ok {
+					warnings = append(warnings, fmt.Sprintf("row %d: duty rate for %s %q is not a percent from 0 to 100; ignored", line, d.Country, v))
+					continue
+				}
+				if m.DutyRates == nil {
+					m.DutyRates = map[string]float64{}
+				}
+				m.DutyRates[d.Country] = f
+			}
+		}
 		if v := cell(row, "unit_price"); v != "" && m.UnitPriceUSD == 0 {
 			if f, ok := amount(v); ok {
 				m.UnitPriceUSD = f
@@ -105,13 +143,17 @@ func ParseMoney(rows [][]string, opts Options) (Money, []string) {
 		if cell(row, "name") == "" || domain.NormalizeCountry(cell(row, "country")) == "" {
 			continue
 		}
-		v := cell(row, "unit_cost")
-		if v == "" || strings.ToLower(cell(row, "type")) == "plant" {
+		if strings.ToLower(cell(row, "type")) == "plant" {
 			continue
 		}
-		f, ok := amount(v)
-		if !ok {
-			warnings = append(warnings, fmt.Sprintf("row %d: unit cost %q is not a number; ignored", line, v))
+		v := cell(row, "unit_cost")
+		var others []PlantCostColumn
+		for _, pc := range atPlants {
+			if at(row, pc.Index) != "" {
+				others = append(others, pc)
+			}
+		}
+		if v == "" && len(others) == 0 {
 			continue
 		}
 		g, ok := matchGroup(cell(row, "group"), opts.Template)
@@ -124,17 +166,38 @@ func ParseMoney(rows [][]string, opts Options) (Money, []string) {
 				qty = qf
 			}
 		}
-		perUnit := f * qty
-		if !finite(perUnit) {
-			warnings = append(warnings, fmt.Sprintf("row %d: unit cost times qty is too large; ignored", line))
-			continue
+		plant, known := ids.lookup(cell(row, "plant"), cell(row, "country"))
+		if v != "" {
+			f, ok := amount(v)
+			switch {
+			case !ok:
+				warnings = append(warnings, fmt.Sprintf("row %d: unit cost %q is not a number; ignored", line, v))
+			case !finite(f * qty):
+				warnings = append(warnings, fmt.Sprintf("row %d: unit cost times qty is too large; ignored", line))
+			case !known:
+				warnings = append(warnings, fmt.Sprintf("row %d: plant is not in the product; cost ignored", line))
+			default:
+				costs = append(costs, cost{group: g, plant: plant, perUnit: f * qty})
+			}
 		}
-		plant, ok := ids.lookup(cell(row, "plant"), cell(row, "country"))
-		if !ok {
-			warnings = append(warnings, fmt.Sprintf("row %d: plant is not in the product; cost ignored", line))
-			continue
+		for _, pc := range others {
+			if known && pc.ID == plant && v != "" {
+				continue // the row's own plant: its Unit cost is that cost
+			}
+			w := at(row, pc.Index)
+			f, ok := amount(w)
+			switch {
+			case !ok:
+				warnings = append(warnings, fmt.Sprintf("row %d: unit cost at %s %q is not a number; ignored", line, pc.Plant, w))
+			case !finite(f * qty):
+				warnings = append(warnings, fmt.Sprintf("row %d: unit cost at %s times qty is too large; ignored", line, pc.Plant))
+			default:
+				costs = append(costs, cost{group: g, plant: pc.ID, perUnit: f * qty})
+				if k := strings.ToLower(cell(row, "type")); k == "" || k == "component" {
+					m.OtherPlant = append(m.OtherPlant, OtherPlantCost{Name: cell(row, "name"), Plant: pc.ID, PerUnit: f * qty})
+				}
+			}
 		}
-		costs = append(costs, cost{group: g, plant: plant, perUnit: perUnit})
 	}
 	if m.AnnualUnits > 0 && m.UnitPriceUSD > 0 {
 		v := m.AnnualUnits * m.UnitPriceUSD

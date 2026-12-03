@@ -14,6 +14,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/bom"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/corpus"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/domain"
 	"github.com/kendramoss/wassup-hackathon-2026/backend/internal/llm"
@@ -71,14 +72,17 @@ type Question struct {
 
 // Draft is the editable result.
 type Draft struct {
-	Product    domain.Product `json:"product"`
-	Plants     []Plant        `json:"plants"`
-	Components []Row          `json:"components"`
-	Operations []Row          `json:"operations"`
-	Warnings   []string       `json:"warnings"`
-	Questions  []Question     `json:"questions"`
-	Paragraphs int            `json:"paragraphs"`
-	Trace      domain.Trace   `json:"trace"`
+	// OtherPlantCosts are a parsed sheet's per-part costs at other plants
+	// (#1328), joined into the group costs by SheetFacts.Apply. Never sent.
+	OtherPlantCosts []bom.OtherPlantCost `json:"-"`
+	Product         domain.Product       `json:"product"`
+	Plants          []Plant              `json:"plants"`
+	Components      []Row                `json:"components"`
+	Operations      []Row                `json:"operations"`
+	Warnings        []string             `json:"warnings"`
+	Questions       []Question           `json:"questions"`
+	Paragraphs      int                  `json:"paragraphs"`
+	Trace           domain.Trace         `json:"trace"`
 	// Set only by ExtractMedia.
 	Source     string       `json:"source,omitempty"` // "media", or "sheet" for a spreadsheet parsed by code
 	Files      []media.Info `json:"files,omitempty"`
