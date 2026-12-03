@@ -12,6 +12,7 @@ const { predictBody } = await import("../src/lib/product-facts-reconcile.ts");
 const { families } = await import("../src/lib/families.ts");
 const { partGroup, partSteps } = await import("../src/lib/part-groups.ts");
 const { nameFromFile } = await import("../src/components/op/screens/product-step.tsx");
+const { acceptAll } = await import("../src/components/op/parts-hts.tsx");
 
 const source = await readFile(new URL("../src/components/op/business/business-check.tsx", import.meta.url), "utf8");
 const js = ts.transpileModule(source.replace(/^import .*$/gm, "").replace(/^export .* from .*$/gm, "").replace(/\bexport /g, ""), { compilerOptions: { target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React } }).outputText;
@@ -48,7 +49,7 @@ function setup({ url = "/business/check", retained = null, running = null, linke
     useRouter: () => ({ push: (url) => routes.push(url) }), canCreate: () => true, useWorkspaceRole: () => "owner", useSignedIn: () => true,
     ApiError, unavailableMessage, streamPredict, isSigninRequired, matchCountry, suggestCountry, severalCountries, matchedAs, predictBody,
     allCountries: [], families, partGroup, partSteps, nameFromFile, familyName: (s) => s, pasteIntoParts: () => null, put: (...args) => cached.push(args),
-    BusinessBar: () => null, BomDrop: () => null, Link: ({ children }) => children,
+    BusinessBar: () => null, BomDrop: () => null, Link: ({ children }) => children, acceptAll,
   };
   const { BusinessCheck } = new Function(...Object.keys(context), js + ";return {BusinessCheck};")(...Object.values(context));
   const app = deepMount(React.createElement(BusinessCheck));
@@ -167,9 +168,11 @@ test("uploaded family keeps priority over a retained typed type and hides its pi
     // A loaded file checks straight from step 1 (#1306).
     await h.form().props.onSubmit(event);
     await h.app.flush();
-    assert.ok(sent.length > 0);
-    assert.ok(sent.every((body) => body.family === d.bom.family));
-    assert.ok(sent.every((body) => body.family !== d.family));
+    // Predict bodies only: blank codes for Canada first ask for suggestions (#1335).
+    const predicts = sent.filter((body) => body.jurisdiction);
+    assert.ok(predicts.length > 0);
+    assert.ok(predicts.every((body) => body.family === d.bom.family));
+    assert.ok(predicts.every((body) => body.family !== d.family));
   } finally { h.app.unmount(); globalThis.fetch = original; }
 });
 
@@ -564,5 +567,39 @@ test("typed parts are put in the product type's steps and can be changed", async
     await h.form().props.onSubmit(event);
     await h.app.flush();
     assert.deepEqual(sent[0].product.components.map((p) => p.group ?? ""), ["motor_fan_assembly", "", "switch_cord_minor_parts"]);
+  } finally { h.app.unmount(); globalThis.fetch = original; }
+});
+
+// #1335: rules-check countries need a code for the product and every part.
+// Blank codes are filled with the top suggestion before the check; typed
+// codes are kept, and the answers page is told codes were suggested.
+test("blank tariff codes are filled from suggestions before a rules check", async () => {
+  const h = setup({ url: "/business/check?step=2", retained: { ...draft(), markets: ["ca", "eu"], parts: [{ name: "Motor", country: "China" }, { name: "Housing", country: "China", hs: "3926.90" }], productHs: "" } });
+  const original = globalThis.fetch;
+  const predicts = [];
+  const asked = [];
+  globalThis.fetch = async (url, init) => {
+    const body = JSON.parse(init.body);
+    if (String(url).includes("parts-hts-suggest")) {
+      asked.push(body);
+      return new Response(JSON.stringify({ parts: [{ index: 0, candidates: [{ hts: "8501.10" }, { hts: "8501.20" }] }], good: { candidates: [{ hts: "8414.51" }] } }), { headers: { "content-type": "application/json" } });
+    }
+    predicts.push(body);
+    return new Response(JSON.stringify({ id: `c${predicts.length}` }), { headers: { "content-type": "application/json" } });
+  };
+  try {
+    await h.app.flush();
+    await h.form().props.onSubmit(event);
+    await h.app.flush();
+    assert.equal(asked.length, 1, "one suggestion call for all countries");
+    assert.deepEqual(asked[0].product.components.map((c) => c.name), ["Motor"], "only the part without a code is asked");
+    assert.equal(predicts.length, 2);
+    for (const b of predicts) {
+      assert.equal(b.product.components[0].hts, "8501.10");
+      assert.deepEqual(b.product.components[0].hts_alternatives, ["8501.20"]);
+      assert.equal(b.product.components[1].hts, "3926.90", "a typed code is kept");
+      assert.equal(b.product.hts, "8414.51");
+    }
+    assert.match(h.routes.at(-1) ?? "", /codes=suggested/);
   } finally { h.app.unmount(); globalThis.fetch = original; }
 });
