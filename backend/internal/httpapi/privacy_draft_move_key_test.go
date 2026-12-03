@@ -45,6 +45,14 @@ func TestDraftByTheKeyAReadShowsWithPrivacy(t *testing.T) {
 	if len(keys) == 0 {
 		t.Fatalf("no plans to draft: %v", plan)
 	}
+	// The Draft step asks for a plan of the latest search by its place (#1342).
+	shown, _ := plan["plans"].([]any)
+	for i := range shown {
+		body, _ := json.Marshal(map[string]any{"plan_index": i, "preview": true})
+		if code, out := hs.doAs(t, "POST", "/v1/cases/"+id+"/export", string(body), user("zoe")); code != http.StatusOK {
+			t.Errorf("draft plan %d = %d %v", i, code, out["message"])
+		}
+	}
 	for _, k := range keys {
 		body, _ := json.Marshal(map[string]any{"move_key": k, "preview": true})
 		if code, out := hs.doAs(t, "POST", "/v1/cases/"+id+"/export", string(body), user("zoe")); code != http.StatusOK {
