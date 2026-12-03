@@ -192,7 +192,45 @@ func bucketState(b *rate.Limiter, now time.Time, d rateDecision) rateDecision {
 // when the connection came from a CIDR listed in
 // TRUSTED_PROXY_CIDRS, so a direct caller cannot choose its own bucket (#421).
 func (a *api) clientKey(r *http.Request) string {
+	a.noteProxyTrust(r)
 	return clientKeyWithProxy(r, a.d.TrustedProxyCIDRs)
+}
+
+// The first request in a process that carries X-Client-IP logs whether the
+// header was honoured, and the /16 (IPv6: /32) range the connection came
+// from (#1325): the range TRUSTED_PROXY_CIDRS has to cover, which cannot be
+// seen from outside. A range, never an address, is logged.
+var proxyHonouredLogged, proxyIgnoredLogged atomic.Bool
+
+func (a *api) noteProxyTrust(r *http.Request) {
+	if r.Header.Get("X-Client-IP") == "" || a.d.Logger == nil {
+		return
+	}
+	remote := r.RemoteAddr
+	if host, _, err := net.SplitHostPort(remote); err == nil {
+		remote = host
+	}
+	if trustedProxy(remote, a.d.TrustedProxyCIDRs) {
+		if proxyHonouredLogged.CompareAndSwap(false, true) {
+			a.d.Logger.InfoContext(r.Context(), "client address: X-Client-IP honoured from a trusted proxy", "proxy_range", proxyRange(remote))
+		}
+		return
+	}
+	if proxyIgnoredLogged.CompareAndSwap(false, true) {
+		a.d.Logger.WarnContext(r.Context(), "client address: X-Client-IP ignored, the connection is not in TRUSTED_PROXY_CIDRS; visitors share this range's limits", "proxy_range", proxyRange(remote))
+	}
+}
+
+// proxyRange is the /16 (IPv4) or /32 (IPv6) network holding addr.
+func proxyRange(addr string) string {
+	ip := net.ParseIP(addr)
+	if ip == nil {
+		return "unparsed"
+	}
+	if v4 := ip.To4(); v4 != nil {
+		return (&net.IPNet{IP: v4.Mask(net.CIDRMask(16, 32)), Mask: net.CIDRMask(16, 32)}).String()
+	}
+	return (&net.IPNet{IP: ip.Mask(net.CIDRMask(32, 128)), Mask: net.CIDRMask(32, 128)}).String()
 }
 
 // clientKeyWithProxy is clientKey with an explicit trust list, so tests can
