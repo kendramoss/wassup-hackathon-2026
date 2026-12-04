@@ -2,9 +2,8 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { Instrument_Sans } from "next/font/google";
 import { AppBar, PageLoading } from "@/components/op/chrome";
-import { ProductStep } from "@/components/op/screens/product-step";
 import { NewCaseBar } from "@/components/op/business/new-case-bar";
-import { FreshKey } from "@/components/op/fresh-key";
+import { NewCheck } from "@/components/op/new-check";
 import "@/components/op/biz-skin.css";
 
 export const metadata: Metadata = { title: "New check" };
@@ -23,9 +22,7 @@ export default function NewCasePage() {
       {/* #685: phone tap targets and type (globals.css) */}
       <div className="touch44 contents">
         <Suspense fallback={<PageLoading label="Loading…" />}>
-          <FreshKey>
-            <ProductStep />
-          </FreshKey>
+          <NewCheck />
         </Suspense>
       </div>
     </div>
