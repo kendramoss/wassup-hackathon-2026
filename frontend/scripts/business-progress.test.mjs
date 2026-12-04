@@ -18,7 +18,7 @@ test("only the current marker spins under normal motion and working text keeps a
 
 test("each check mounts its own timer, keeps elapsed seconds through stage updates, and cleans up", () => {
   assert.doesNotMatch(source, /setSince\(Date\.now\(\)\)/, "the parent must not capture the clock through its render closure");
-  assert.match(source, /busy \?\s*\(\s*<CheckProgress/, "the timer is mounted only while checking");
+  assert.match(source, /busy \?\s*\(\s*(<>\s*)?<CheckProgress/, "the timer is mounted only while checking");
   let now = 100000;
   let callback;
   let cleaned = 0;
