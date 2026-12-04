@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import { Instrument_Sans } from "next/font/google";
 import { BusinessCheck } from "@/components/op/business/business-check";
 
@@ -15,7 +16,9 @@ export const metadata: Metadata = {
 export default function Page() {
   return (
     <div className={instrument.variable}>
-      <BusinessCheck />
+      <Suspense>
+        <BusinessCheck />
+      </Suspense>
     </div>
   );
 }
