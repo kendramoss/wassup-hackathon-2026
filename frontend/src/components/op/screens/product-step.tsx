@@ -1199,7 +1199,9 @@ export function CheckWatch({ id }: { id: string }) {
       <Main className="pb-32">
         <div className="min-w-0 max-w-[1020px]">
           <p className="eyebrow">Check a product</p>
-          <h1 className="mt-1 text-[34px] font-medium leading-tight tracking-[-0.03em] sm:text-[40px]">Checking &ldquo;{t.label}&rdquo;</h1>
+          <h1 className="mt-1 text-[34px] font-medium leading-tight tracking-[-0.03em] sm:text-[40px]">
+            {t.state === "failed" ? <>The check of &ldquo;{t.label}&rdquo; did not finish</> : <>Checking &ldquo;{t.label}&rdquo;</>}
+          </h1>
           {t.state === "failed" ? (
             <div className="mt-6">
               <ErrorBox error={new Error(t.error)} onRetry={t.retry ? () => retryTask(id) : undefined} />
