@@ -3,7 +3,7 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { Explained } from "../term";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { adopt, deferred } from "@/lib/task-queue";
+import { deferred, pushPlanEvent, runningPlan, startTask, updateTask, watchPlan, type PlanFeed } from "@/lib/task-queue";
 import { api, ApiError, opLock, opsActive, saveEconomics, streamPlan, withStaleFlags, type CaseResponse, type Economics, type MoveRef, type Plan, type PlanEstimate, type PlanRequest, type PlanResult, type Product } from "@/lib/api/client";
 import { VIEWER_REASON, caseReadOnly, writeGate } from "@/lib/roles";
 import { copy } from "@/lib/copy";
@@ -184,13 +184,14 @@ function PlanSearch({ id, c, setCase }: CaseCtx) {
     }, fallback);
   }, [id, target, c.economics]);
 
-  // A search sent to the background keeps running when the screen is left;
-  // any other is stopped (lib/task-queue).
-  const backgrounded = useRef(false);
+  // Every search is a task in the queue (lib/task-queue): it keeps running
+  // when the screen is left, and the screen shows it again on return.
   const chain = useRef<ReturnType<typeof deferred<string>> | null>(null);
-  useEffect(() => () => {
-    if (!backgrounded.current) abort.current?.abort();
-  }, []);
+  const taskId = useRef<string | null>(null);
+  // Before the search starts there is no task: leaving the screen while the
+  // money is saved stops it there.
+  const saving = useRef<AbortController | null>(null);
+  useEffect(() => () => saving.current?.abort(), []);
 
   // The demo's record of the real change (which parts were already in the
   // target, and which CBP's change kept in place). A case loaded in this
@@ -262,24 +263,102 @@ function PlanSearch({ id, c, setCase }: CaseCtx) {
   const mustClearStored = (e: Economics) =>
     !c.pinned && !demoFor(id) && !caseReadOnly(c) && opsActive(c.economics?.operations) && !opsActive(e.operations) && !((e.annual_import_value_usd ?? 0) > 0);
 
-  // Ends the search's task, if it was sent to the background: done links to
-  // this plan, failed says why.
+  // Ends the search's task: done links to this plan, failed says why.
   const planHref = `/cases/${encodeURIComponent(id)}/plan${target ? `?target=${encodeURIComponent(target)}` : ""}`;
   const settle = (ok: boolean, why?: string) => {
     const d = chain.current;
     chain.current = null;
-    backgrounded.current = false;
+    taskId.current = null;
     if (!d) return;
     if (ok) d.resolve(planHref);
     else d.reject(new Error(why ?? copy.queue.failed.plan));
   };
-  const toBackground = () => {
-    const d = chain.current;
-    if (!d || backgrounded.current) return;
-    backgrounded.current = true;
-    adopt({ kind: "plan", label: c.display_name || c.product?.name || "Your product", target, since: progress?.since, fallback: planHref }, d.promise);
-    router.push(`/cases/new?fresh=${Date.now()}`);
+  // The search keeps running in the queue; a new Step 1 opens.
+  const toBackground = () => router.push(`/cases/new?fresh=${Date.now()}`);
+  const cancel = () => {
+    const t = runningPlan(id, target);
+    if (t?.cancel) t.cancel();
+    else abort.current?.abort();
   };
+
+  // What the search's events do to this screen, whether this screen started
+  // it or came back to it (watchPlan). sent is the money the search ran with,
+  // known only to the screen that started it.
+  const apply = (e: PlanFeed, sent?: Economics) => {
+    switch (e.event) {
+      case "reset":
+        setError(null);
+        setResult(null);
+        setRows([]);
+        setBaseline(null);
+        setProgress({ done: 0, total: 0, since: e.data.since });
+        setAnnounce("");
+        break;
+      case "start":
+        setRows(e.data.moves.map((m: MoveRef) => ({ key: m.key, description: m.description })));
+        setProgress((p) => p && { ...p, total: e.data.total });
+        setAnnounce(`Checking ${e.data.total} moves to ${target}.`);
+        break;
+      case "baseline":
+        setBaseline(e.data.plan);
+        break;
+      // With FOLLOW_ADVICE on (D85) one more move can start after the
+      // listed ones; it isn't in "start", so it gets a row here and the
+      // total grows by one.
+      case "move_started":
+        setRows((rs) =>
+          rs.some((r) => r.key === e.data.key)
+            ? rs.map((r) => (r.key === e.data.key ? { ...r, started: true } : r))
+            : [...rs, { key: e.data.key, description: copy.plan.advice.pending, started: true, advice: true }],
+        );
+        setProgress((p) => p && { ...p, done: e.data.done, total: Math.max(p.total, e.data.total) });
+        break;
+      case "move_done":
+        setRows((rs) =>
+          rs.some((r) => r.key === e.data.key)
+            ? rs.map((r) => (r.key === e.data.key ? { ...r, plan: e.data.plan, description: r.advice ? (e.data.plan.description ?? r.description) : r.description } : r))
+            : [...rs, { key: e.data.key, description: e.data.plan.description ?? copy.plan.advice.pending, plan: e.data.plan, advice: true }],
+        );
+        setProgress((p) => p && { ...p, done: e.data.done, total: e.data.total });
+        setAnnounce(`Move ${e.data.done} of ${e.data.total} checked: ${e.data.plan.description ?? copy.plan.advice.pending}.`);
+        setLit(e.data.key);
+        break;
+      case "done":
+        if (e.data.plan) {
+          setResult(e.data.plan);
+          const plan = e.data.plan;
+          // A plan just run is fresh by construction: its stale flag goes. The
+          // stored comparisons may or may not still match the money saved with
+          // this run, which only the server knows, so its flags are re-read.
+          setCase((d) => (d ? { ...withStaleFlags(d, { targets_economics_stale: d.targets_economics_stale }), plan, step: d.step === "export" ? "export" : "plan", economics: sent ?? d.economics } : d));
+          if (!c.pinned)
+            api.getCase(id).then(
+              (fresh) => setCase((d) => (d && d.id === fresh.id ? withStaleFlags(d, fresh) : d)),
+              () => {},
+            );
+        }
+        setProgress(null);
+        break;
+      case "error":
+        setError(Object.assign(new Error(e.data.message), { retryable: e.data.retryable, code: e.data.code }));
+        setProgress(null);
+        break;
+      case "cancelled":
+        setProgress(null);
+        break;
+    }
+  };
+  // Back on this screen while its search runs (started by an earlier visit):
+  // show it from the queue, as it goes.
+  const applyRef = useRef(apply);
+  useEffect(() => {
+    applyRef.current = apply;
+  });
+  useEffect(() => {
+    const t = runningPlan(id, target);
+    if (!t || t.id === taskId.current) return;
+    return watchPlan(t.id, (e) => applyRef.current(e));
+  }, [id, target]);
   const run = (): Promise<void> => go(false);
 
   const go = async (fromDrawer: boolean) => {
@@ -297,6 +376,7 @@ function PlanSearch({ id, c, setCase }: CaseCtx) {
       const ctl = new AbortController();
       abort.current?.abort();
       abort.current = ctl;
+      saving.current = ctl;
       setError(null);
       setMoneyError(null);
       try {
@@ -317,6 +397,7 @@ function PlanSearch({ id, c, setCase }: CaseCtx) {
         return;
       } finally {
         release();
+        saving.current = null;
       }
       // The screen moved to another case, or was left, while the save ran.
       if (latest.current.id !== id || ctl.signal.aborted) return;
@@ -324,15 +405,23 @@ function PlanSearch({ id, c, setCase }: CaseCtx) {
     if (fromDrawer) setShowMoney(false);
     // A new search (not the automatic retry below) replaces one still running.
     if (chain.current && !retriedStale.current) settle(false, copy.queue.failed.plan);
-    if (!chain.current) chain.current = deferred<string>();
+    const other = runningPlan(id, target);
+    if (other && other.id !== taskId.current) other.cancel?.();
+    if (!chain.current) {
+      chain.current = deferred<string>();
+      taskId.current = startTask(
+        { kind: "plan", label: c.display_name || c.product?.name || "Your product", caseId: id, target, live: () => planHref },
+        chain.current.promise,
+      );
+    }
+    const task = taskId.current!;
     abort.current?.abort();
-    abort.current = new AbortController();
-    setError(null);
-    setResult(null);
-    setRows([]);
-    setBaseline(null);
-    setProgress({ done: 0, total: 0, since: Date.now() });
-    setAnnounce("");
+    const ctl = new AbortController();
+    abort.current = ctl;
+    updateTask(task, { cancel: () => ctl.abort() });
+    const reset: PlanFeed = { event: "reset", data: { since: Date.now() } };
+    apply(reset);
+    pushPlanEvent(task, reset);
     // A stream that closes without "done" or "error" was cut (a timeout or a
     // dropped connection): say so, with a retry, rather than spin forever.
     let finished = false;
@@ -342,71 +431,26 @@ function PlanSearch({ id, c, setCase }: CaseCtx) {
         id,
         { ...req, target, economics: sent },
         (e) => {
-          switch (e.event) {
-            case "start":
-              setRows(e.data.moves.map((m: MoveRef) => ({ key: m.key, description: m.description })));
-              setProgress((p) => p && { ...p, total: e.data.total });
-              setAnnounce(`Checking ${e.data.total} moves to ${target}.`);
-              break;
-            case "baseline":
-              setBaseline(e.data.plan);
-              break;
-            // With FOLLOW_ADVICE on (D85) one more move can start after the
-            // listed ones; it isn't in "start", so it gets a row here and the
-            // total grows by one.
-            case "move_started":
-              setRows((rs) =>
-                rs.some((r) => r.key === e.data.key)
-                  ? rs.map((r) => (r.key === e.data.key ? { ...r, started: true } : r))
-                  : [...rs, { key: e.data.key, description: copy.plan.advice.pending, started: true, advice: true }],
-              );
-              setProgress((p) => p && { ...p, done: e.data.done, total: Math.max(p.total, e.data.total) });
-              break;
-            case "move_done":
-              setRows((rs) =>
-                rs.some((r) => r.key === e.data.key)
-                  ? rs.map((r) => (r.key === e.data.key ? { ...r, plan: e.data.plan, description: r.advice ? (e.data.plan.description ?? r.description) : r.description } : r))
-                  : [...rs, { key: e.data.key, description: e.data.plan.description ?? copy.plan.advice.pending, plan: e.data.plan, advice: true }],
-              );
-              setProgress((p) => p && { ...p, done: e.data.done, total: e.data.total });
-              setAnnounce(`Move ${e.data.done} of ${e.data.total} checked: ${e.data.plan.description ?? copy.plan.advice.pending}.`);
-              setLit(e.data.key);
-              break;
-            case "done":
-              finished = true;
-              settle(true);
-              if (e.data.plan) {
-                setResult(e.data.plan);
-                const plan = e.data.plan;
-                // A plan just run is fresh by construction: its stale flag goes. The
-                // stored comparisons may or may not still match the money saved with
-                // this run, which only the server knows, so its flags are re-read.
-                setCase((d) => (d ? { ...withStaleFlags(d, { targets_economics_stale: d.targets_economics_stale }), plan, step: d.step === "export" ? "export" : "plan", economics: sent } : d));
-                if (!c.pinned)
-                  api.getCase(id).then(
-                    (fresh) => setCase((d) => (d && d.id === fresh.id ? withStaleFlags(d, fresh) : d)),
-                    () => {},
-                  );
-              }
-              setProgress(null);
-              break;
-            case "error":
-              finished = true;
-              if (e.data.code === "privacy_blocked" && !retriedStale.current) {
-                retriedStale.current = true;
-                staleRetry = true;
-                break;
-              }
-              setError(Object.assign(new Error(e.data.message), { retryable: e.data.retryable, code: e.data.code }));
-              settle(false, e.data.message);
-              setProgress(null);
-              break;
+          if (e.event === "done") {
+            finished = true;
+            settle(true);
+          } else if (e.event === "error") {
+            finished = true;
+            if (e.data.code === "privacy_blocked" && !retriedStale.current) {
+              retriedStale.current = true;
+              staleRetry = true;
+              return;
+            }
+            settle(false, e.data.message);
           }
+          apply(e, sent);
+          pushPlanEvent(task, e);
         },
-        abort.current.signal,
+        ctl.signal,
       );
       if (!finished) {
         setError(new ApiError(copy.plan.cut, 0, "network", true));
+        pushPlanEvent(task, { event: "error", data: { code: "network", message: copy.plan.cut, retryable: true } });
         settle(false, copy.plan.cut);
         setProgress(null);
       }
@@ -415,8 +459,10 @@ function PlanSearch({ id, c, setCase }: CaseCtx) {
         retriedStale.current = true;
         staleRetry = true;
       } else {
-        if (!(e instanceof DOMException && e.name === "AbortError")) setError(e);
-        settle(false, e instanceof Error && e.name !== "AbortError" ? e.message : copy.queue.failed.plan);
+        const cancelled = e instanceof DOMException && e.name === "AbortError";
+        if (!cancelled) setError(e);
+        pushPlanEvent(task, cancelled ? { event: "cancelled" } : { event: "error", data: { code: "network", message: e instanceof Error ? e.message : copy.queue.failed.plan, retryable: true } });
+        settle(false, cancelled ? copy.queue.cancelled : e instanceof Error ? e.message : copy.queue.failed.plan);
         setProgress(null);
       }
     }
@@ -687,7 +733,7 @@ function PlanSearch({ id, c, setCase }: CaseCtx) {
         <div className="ml-auto flex flex-wrap items-center gap-2.5">
           {searching && (
             <>
-              <Button variant="ghost" onClick={() => abort.current?.abort()}>
+              <Button variant="ghost" onClick={cancel}>
                 Cancel
               </Button>
               <Button variant="ghost" onClick={toBackground} title={copy.queue.toBackgroundHint}>

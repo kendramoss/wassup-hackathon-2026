@@ -22,7 +22,7 @@ import { copy } from "@/lib/copy";
 import { sourceReference, withSourceReference, freshSourceDraft } from "@/lib/privacy-source";
 import { japanAgreements, japanTariffEditions, supportedJapanAgreements, validJapanHS } from "@/lib/japan-preference";
 import { rememberDemo } from "@/lib/demo-store";
-import { adopt } from "@/lib/task-queue";
+import { getTask, retryTask, startTask, updateTask, useTask } from "@/lib/task-queue";
 import { predictBody, productSignature, type Carried } from "@/lib/product-facts-reconcile";
 import { ActionSlotProvider } from "../action-bar";
 import { CaseTabs, Elapsed, ErrorBox, Footer, Main, Next } from "../chrome";
@@ -532,24 +532,19 @@ export function ProductStep() {
       setError(new Error("Couldn't refresh the reference. Your edits are kept. Sign in or re-upload the original."));
     } finally { setRefreshingSource(false); }
   };
-  // The check running now, so "Run in background" can hand it to the task
-  // queue and open a new Step 1 (lib/task-queue).
-  const running = useRef<{ work: Promise<CaseResponse>; body: PredictRequest } | null>(null);
+  // Every check is a task in the queue from the moment it starts
+  // (lib/task-queue). "Run in background" opens a new Step 1 and leaves it
+  // there; this screen goes to the result only while it is still shown.
   const backgrounded = useRef(false);
-  const originHref = (c: CaseResponse) => `/cases/${encodeURIComponent(c.id!)}/origin`;
-  const toBackground = () => {
-    const r = running.current;
-    if (!r || backgrounded.current) return;
-    backgrounded.current = true;
-    const demo = demoId;
-    const remember = (c: CaseResponse) => {
-      if (demo && c.id) rememberDemo(c.id, demo);
-      return originHref(c);
+  const shown = useRef(true);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
     };
-    adopt(
-      { kind: "check", label: name.trim() || product.name.trim() || "New check", since: busySince, retry: () => streamPredict(r.body, () => {}).then(remember) },
-      r.work.then(remember),
-    );
+  }, []);
+  const toBackground = () => {
+    backgrounded.current = true;
     router.push(`/cases/new?fresh=${Date.now()}`);
   };
   const submit = async () => {
@@ -557,28 +552,44 @@ export function ProductStep() {
     setBusy(true);
     setBusySince(Date.now());
     setError(null);
+    backgrounded.current = false;
     // display_name names the case on Cases home, so a pasted description
     // never shows there as truncated facts.
     // Facts and the demo's current origin ride along only while the parts
     // still match what they were taken from (#292).
     const body = currentPrediction();
     setStages([]);
+    const demo = demoId;
+    const toResult = (c: CaseResponse) => {
+      if (demo && c.id) rememberDemo(c.id, demo);
+      return originHref(c);
+    };
+    let task = "";
+    // A step as the backend streams it: on this screen and on the task.
+    const stage = (s: PredictStage) => {
+      const merge = (xs: PredictStage[]) => (xs.some((x) => x.name === s.name) ? xs.map((x) => (x.name === s.name ? s : x)) : [...xs, s]);
+      setStages(merge);
+      if (task) updateTask(task, { stages: merge(getTask(task)?.stages ?? []) });
+    };
+    // Streams the steps when the backend has STREAM_PREDICT on; otherwise
+    // answers plain JSON and the spinner alone shows progress.
+    const work = streamPredict(body, stage);
+    task = startTask(
+      {
+        kind: "check",
+        label: name.trim() || product.name.trim() || "New check",
+        live: (id) => `/cases/new?task=${id}`,
+        retry: () => streamPredict(body, stage).then(toResult),
+      },
+      work.then(toResult),
+    );
     try {
-      // Streams the steps when the backend has STREAM_PREDICT on; otherwise
-      // answers plain JSON and the spinner alone shows progress.
-      const work = streamPredict(body, (s) =>
-        setStages((xs) => (xs.some((x) => x.name === s.name) ? xs.map((x) => (x.name === s.name ? s : x)) : [...xs, s])),
-      );
-      running.current = { work, body };
       const c = await work;
-      running.current = null;
-      // Sent to the background: the task queue links to the result.
-      if (backgrounded.current) return;
-      if (demoId && c.id) rememberDemo(c.id, demoId);
-      router.push(originHref(c));
+      // Left, or sent to the background: the task queue links to the result.
+      if (backgrounded.current || !shown.current) return;
+      router.push(toResult(c));
     } catch (e) {
-      running.current = null;
-      if (backgrounded.current) return;
+      if (backgrounded.current || !shown.current) return;
       setError(e);
       setBusy(false);
       setStages([]);
@@ -1169,6 +1180,38 @@ const input =
 // Table cells edit in place: quiet until hovered or focused.
 const cell =
   "h-9 w-full rounded-[2px] border border-transparent bg-transparent px-2 text-[13px] text-ink placeholder:text-faint hover:border-line focus:border-ok focus:bg-white";
+
+const originHref = (c: CaseResponse) => `/cases/${encodeURIComponent(c.id!)}/origin`;
+
+// A check from the task queue, shown as it runs (/cases/new?task=…): the
+// same progress as Step 1, then the result when it is ready.
+export function CheckWatch({ id }: { id: string }) {
+  const t = useTask(id);
+  const router = useRouter();
+  const done = t?.state === "done" ? t.href : undefined;
+  useEffect(() => {
+    if (done) router.replace(done);
+  }, [done, router]);
+  if (!t) return null;
+  return (
+    <ActionSlotProvider>
+      <CaseTabs current="product" reached={1} title={t.label} />
+      <Main className="pb-32">
+        <div className="min-w-0 max-w-[1020px]">
+          <p className="eyebrow">Check a product</p>
+          <h1 className="mt-1 text-[34px] font-medium leading-tight tracking-[-0.03em] sm:text-[40px]">Checking &ldquo;{t.label}&rdquo;</h1>
+          {t.state === "failed" ? (
+            <div className="mt-6">
+              <ErrorBox error={new Error(t.error)} onRetry={t.retry ? () => retryTask(id) : undefined} />
+            </div>
+          ) : (
+            <PredictStatus since={t.since} date="" stages={t.stages ?? []} japan={false} onBackground={() => router.push(`/cases/new?fresh=${Date.now()}`)} />
+          )}
+        </div>
+      </Main>
+    </ActionSlotProvider>
+  );
+}
 
 // While the prediction runs: what the engine is doing, how long it usually
 // takes, and a plain note if it runs long, so a quiet screen never reads as

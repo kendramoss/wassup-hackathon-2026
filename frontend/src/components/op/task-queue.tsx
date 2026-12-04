@@ -91,21 +91,25 @@ function Dot({ state }: { state: Task["state"] | "idle" }) {
   );
 }
 
-const action = "inline-flex min-h-8 shrink-0 items-center rounded-full bg-ok-wash px-3 text-[12.5px] font-medium text-ok hover:bg-ok hover:text-white";
+const action = "inline-flex min-h-8 shrink-0 items-center rounded-full px-3 text-[12.5px] font-medium";
+const actionOn = "bg-ok-wash text-ok hover:bg-ok hover:text-white";
 
 function Row({ task: t }: { task: Task }) {
   const what = t.target ? `${t.label} · ${copy.queue.to(t.target)}` : t.label;
   const status = t.state === "running" ? copy.queue.running[t.kind] : t.state === "done" ? copy.queue.done[t.kind] : copy.queue.failed[t.kind];
   // A failed task's second line says why; the whole reason is in its title.
   const detail = t.state === "failed" && t.error ? t.error : what;
+  // The row goes to the task's own screen: as it runs, or its result.
+  const to = t.state === "done" && t.href ? t.href : t.live;
   return (
     <li className="flex items-center gap-3 rounded-xl px-2.5 hover:bg-wash/50" style={{ height: ROW }}>
       <Dot state={t.state} />
-      <div className="min-w-0 flex-1">
+      <Link href={to} className="min-w-0 flex-1 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2" aria-label={`${status} ${what}. ${t.state === "running" ? copy.queue.watch : copy.queue.open[t.kind]}`}>
         <p className={cx("flex items-baseline gap-2 truncate text-[13.5px] font-medium", t.state === "failed" ? "text-fail" : "text-ink")}>
           {status}
           {t.state === "running" && (
             <span className="text-[12px] font-normal text-dim">
+              {t.kind === "plan" && t.total ? `${copy.queue.moves(t.done ?? 0, t.total)} · ` : ""}
               <Elapsed since={t.since} />
             </span>
           )}
@@ -113,22 +117,27 @@ function Row({ task: t }: { task: Task }) {
         <p className="truncate text-[12.5px] text-dim" title={t.state === "failed" ? `${what}: ${detail}` : what}>
           {detail}
         </p>
-      </div>
-      {t.state === "done" && t.href && (
-        <Link href={t.href} onClick={() => dismissTask(t.id)} className={action} aria-label={`${copy.queue.open[t.kind]}: ${t.label}`}>
+      </Link>
+      {t.state === "failed" && t.retry ? (
+        <button type="button" onClick={() => retryTask(t.id)} className={cx(action, actionOn)} aria-label={`${copy.queue.retry}: ${t.label}`}>
+          {copy.queue.retry}
+        </button>
+      ) : t.state === "done" && t.href ? (
+        <Link href={t.href} onClick={() => dismissTask(t.id)} className={cx(action, actionOn)} aria-label={`${copy.queue.open[t.kind]}: ${t.label}`}>
           {copy.queue.reopen}
         </Link>
+      ) : (
+        // Ready once the task is done.
+        <button
+          type="button"
+          disabled
+          className={cx(action, "cursor-not-allowed bg-wash text-faint")}
+          aria-label={`${copy.queue.open[t.kind]}: ${copy.queue.notYet}`}
+          title={copy.queue.notYet}
+        >
+          {copy.queue.reopen}
+        </button>
       )}
-      {t.state === "failed" &&
-        (t.retry ? (
-          <button type="button" onClick={() => retryTask(t.id)} className={action} aria-label={`${copy.queue.retry}: ${t.label}`}>
-            {copy.queue.retry}
-          </button>
-        ) : t.href ? (
-          <Link href={t.href} onClick={() => dismissTask(t.id)} className={action} aria-label={`${copy.queue.reopen}: ${t.label}`}>
-            {copy.queue.reopen}
-          </Link>
-        ) : null)}
       {t.state !== "running" && (
         <button
           type="button"
