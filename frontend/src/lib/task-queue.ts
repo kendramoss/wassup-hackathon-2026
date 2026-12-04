@@ -33,6 +33,9 @@ export type Task = {
   retry?: () => Promise<string>;
   // A check's analysis steps; a plan search's events and moves checked.
   stages?: PredictStage[];
+  // A business check's countries and the parts it sent.
+  runs?: { code: string; state: "checking" | "done" | "failed" }[];
+  sent?: { name: string; country: string }[];
   feed?: PlanFeed[];
   done?: number;
   total?: number;

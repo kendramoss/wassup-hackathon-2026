@@ -46,7 +46,9 @@ function setup({ url = "/business/check", retained = null, running = null, linke
   const context = {
     React, useState: React.useState, useRef: React.useRef, useEffect: React.useEffect,
     useLayoutEffect: (fn, deps) => React.useLayoutEffect(() => { committed = true; return fn(); }, deps), api, useId: React.useId, useSyncExternalStore: () => true,
-    useRouter: () => ({ push: (url) => routes.push(url) }), canCreate: () => true, useWorkspaceRole: () => "owner", useSignedIn: () => true,
+    useRouter: () => ({ push: (url) => routes.push(url) }), useSearchParams: () => new URLSearchParams(window.location.search),
+    copy: { queue: { toBackground: "Run in background", toBackgroundHint: "", retry: "Try again" } },
+    getTask: () => undefined, retryTask() {}, startTask: () => "task-1", updateTask() {}, useTask: () => undefined, canCreate: () => true, useWorkspaceRole: () => "owner", useSignedIn: () => true,
     ApiError, unavailableMessage, streamPredict, isSigninRequired, matchCountry, suggestCountry, severalCountries, matchedAs, predictBody,
     allCountries: [], families, partGroup, partSteps, nameFromFile, familyName: (s) => s, pasteIntoParts: () => null, put: (...args) => cached.push(args),
     BusinessBar: () => null, BomDrop: () => null, Link: ({ children }) => children, acceptAll,

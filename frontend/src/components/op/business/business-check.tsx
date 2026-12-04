@@ -15,7 +15,9 @@
 // moves to each step's heading (#928). Countries are matched to the list,
 // and each problem is shown beside its field (#933).
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
+import { copy } from "@/lib/copy";
+import { getTask, retryTask, startTask, updateTask, useTask } from "@/lib/task-queue";
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ClipboardEvent, type FormEvent, type KeyboardEvent } from "react";
 import { api, ApiError, unavailableMessage, streamPredict, type Component, type ImportResponse, type PredictRequest, type PredictStage } from "@/lib/api/client";
 import { predictBody } from "@/lib/product-facts-reconcile";
@@ -216,6 +218,9 @@ const stepUrl = (step: 1 | 2) => {
 // there, starting from them; the server sends the bar and an empty page.
 const noSubscribe = () => () => {};
 export function BusinessCheck() {
+  const params = useSearchParams();
+  const task = params.get("task");
+  const fresh = params.get("new");
   const inBrowser = useSyncExternalStore(noSubscribe, () => true, () => false);
   // Next keeps this page mounted but hidden after a link away (Activity), so
   // coming back would show the old state: a finished "Checking" screen or
@@ -250,7 +255,10 @@ export function BusinessCheck() {
         <main id="main" className="biz-check" aria-busy="true" />
       </div>
     );
-  const draft = readDraft();
+  // A check from the task queue, as it runs (?task=…).
+  if (task && getTask(task)) return <CheckWatch key={task} id={task} />;
+  // "Run in background" opens a new, empty form (?new=…).
+  const draft = fresh ? null : readDraft();
   // From the answers page (#1185): "Check again" (?only=ca) re-checks only
   // the country that did not finish, on step 2 with the same parts; "another
   // country" (?fresh=1) keeps the parts but unticks the countries checked.
@@ -266,7 +274,7 @@ export function BusinessCheck() {
   }
   // "Add the codes" on the answers page (#1255): step 2 with the tariff code
   // fields of that country, the first empty one focused.
-  return <CheckForm key={visit.n} draft={draft} initialStep={step} focusCodes={step === 2 && q.get("codes") === "1"} />;
+  return <CheckForm key={`${visit.n}-${fresh ?? ""}`} draft={draft} initialStep={step} focusCodes={step === 2 && q.get("codes") === "1"} />;
 }
 
 function CheckForm({ draft, initialStep, focusCodes = false }: { draft: Draft | null; initialStep: 1 | 2; focusCodes?: boolean }) {
@@ -304,6 +312,19 @@ function CheckForm({ draft, initialStep, focusCodes = false }: { draft: Draft | 
   const [pasteNote, setPasteNote] = useState<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const moved = useRef(false);
+  // Sent to the background, or left: the task queue opens the answer.
+  const backgrounded = useRef(false);
+  const shown = useRef(false);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
+  const toBackground = () => {
+    backgrounded.current = true;
+    router.push(`/business/check?new=${Date.now()}`);
+  };
 
   // Step 2 in the URL without a draft (a shared link, a cleared tab): drop
   // it, so Back doesn't lead to an empty step. Back and Forward then move
@@ -535,121 +556,148 @@ function CheckForm({ draft, initialStep, focusCodes = false }: { draft: Draft | 
     setStages([]);
     startRunning(name.trim(), ordered(markets).length);
     moved.current = true;
+    backgrounded.current = false;
     setBusy(true);
-    // The assembly country becomes one plant with one final assembly step,
-    // so the engine reads it as a structured fact, as from the full form.
-    // An unchanged parts list goes as the file gave it, with its money, as
-    // from the full form. An edited one goes as the table, still with the
-    // file's family and tariff code (as the full form keeps them after edits).
-    const components: Component[] = parts
-      .filter((p) => p.name.trim())
-      .map((p) => {
-        const group = stepOf(p);
-        return { name: p.name.trim(), made_in: matchCountry(p.country)!, ...(group ? { group } : {}), ...(needsCodes && p.hs?.trim() ? { hts: hsClean(p.hs) } : {}) };
-      });
-    // Codes typed here go on the file's own parts too, matched by name.
-    const typedHs = new Map(needsCodes ? parts.filter((p) => p.hs?.trim()).map((p) => [p.name.trim().toLowerCase(), hsClean(p.hs)]) : []);
-    let product = fromFile
-      ? { ...bom.product, name: name.trim(), ...(!bom.family && family ? { family } : {}), components: bom.product.components.map((c) => {
-          const group = c.group || partGroup(c.name, planFamily);
-          return { ...c, ...(group ? { group } : {}), ...(typedHs.has(c.name.trim().toLowerCase()) ? { hts: typedHs.get(c.name.trim().toLowerCase()) } : {}) };
-        }) }
-      : {
-          name: name.trim(),
-          family: bom?.family || family || undefined,
-          plants: [{ id: "p1", name: "", country: matchCountry(assembly)! }],
-          components,
-          operations: [{ name: "Final assembly", plant: "p1" }],
-        };
-    // Countries other than the U.S. check the written rules, which need a
-    // tariff code for the product and every part. Codes left blank are filled
-    // with the top suggestion before the check, so these countries get an
-    // answer instead of "Needs the tariff codes" (#1335). Typed codes win.
-    let goodHts = (needsCodes && hsClean(productHs)) || bom?.product.hts || "";
-    let suggested = 0;
-    if (needsCodes) {
-      const filled = await fillMissingCodes(product, goodHts);
-      product = filled.product;
-      goodHts = filled.goodHts;
-      suggested = filled.count;
-    }
-    const base = predictBody({ date: today(), tab: "parts", name, hts: goodHts, family: bom?.family || family, facts: "", product, extra: {} });
-    // Keep one slot free under the four-request per-user limit.
-    // The steps shown are the first country's.
-    const order = ordered(markets);
-    setRuns(order.map((code) => ({ code, state: "checking" })));
-    const mark = (code: MarketCode, state: Run["state"]) => setRuns((xs) => xs.map((r) => (r.code === code ? { ...r, state } : r)));
-    const results: PromiseSettledResult<Awaited<ReturnType<typeof streamPredict>>>[] = [];
-    let next = 0;
-    const runCountry = (code: MarketCode, i: number) => {
-        const body: PredictRequest = { ...base, source_id: fromFile ? bom.source_id : undefined, source_expires_at: fromFile ? bom.expires_at : undefined, economics: fromFile && code === "us" ? bom.economics : undefined, jurisdiction: code };
-        const onStage = (st: PredictStage) =>
-          setStages((xs) => (xs.some((x) => x.name === st.name) ? xs.map((x) => (x.name === st.name ? st : x)) : [...xs, st]));
-        return streamPredict(body, i === 0 ? onStage : () => {}).then(
-          (c) => {
-            mark(code, "done");
-            return c;
-          },
-          (e) => {
-            mark(code, "failed");
-            throw e;
-          },
-        );
+    let task = "";
+    const sent = parts.filter((p) => p.name.trim()).map((p) => ({ name: p.name.trim(), country: matchCountry(p.country) ?? p.country }));
+    // The steps and countries as they come in: on this screen and on the task.
+    const onStage = (st: PredictStage) => {
+      const merge = (xs: PredictStage[]) => (xs.some((x) => x.name === st.name) ? xs.map((x) => (x.name === st.name ? st : x)) : [...xs, st]);
+      setStages(merge);
+      if (task) updateTask(task, { stages: merge(getTask(task)?.stages ?? []) });
     };
-    await Promise.all(Array.from({ length: Math.min(3, order.length) }, async () => {
-      while (next < order.length) {
-        const i = next++;
-        try {
-          results[i] = { status: "fulfilled", value: await runCountry(order[i], i) };
-        } catch (reason) {
-          results[i] = { status: "rejected", reason };
-        }
+    const showRuns = (rs: Run[]) => {
+      setRuns(rs);
+      if (task) updateTask(task, { runs: rs });
+    };
+    const run = async (): Promise<string> => {
+      // Lets startTask name the task before the first step comes in.
+      await Promise.resolve();
+      // The assembly country becomes one plant with one final assembly step,
+      // so the engine reads it as a structured fact, as from the full form.
+      // An unchanged parts list goes as the file gave it, with its money, as
+      // from the full form. An edited one goes as the table, still with the
+      // file's family and tariff code (as the full form keeps them after edits).
+      const components: Component[] = parts
+        .filter((p) => p.name.trim())
+        .map((p) => {
+          const group = stepOf(p);
+          return { name: p.name.trim(), made_in: matchCountry(p.country)!, ...(group ? { group } : {}), ...(needsCodes && p.hs?.trim() ? { hts: hsClean(p.hs) } : {}) };
+        });
+      // Codes typed here go on the file's own parts too, matched by name.
+      const typedHs = new Map(needsCodes ? parts.filter((p) => p.hs?.trim()).map((p) => [p.name.trim().toLowerCase(), hsClean(p.hs)]) : []);
+      let product = fromFile
+        ? { ...bom.product, name: name.trim(), ...(!bom.family && family ? { family } : {}), components: bom.product.components.map((c) => {
+            const group = c.group || partGroup(c.name, planFamily);
+            return { ...c, ...(group ? { group } : {}), ...(typedHs.has(c.name.trim().toLowerCase()) ? { hts: typedHs.get(c.name.trim().toLowerCase()) } : {}) };
+          }) }
+        : {
+            name: name.trim(),
+            family: bom?.family || family || undefined,
+            plants: [{ id: "p1", name: "", country: matchCountry(assembly)! }],
+            components,
+            operations: [{ name: "Final assembly", plant: "p1" }],
+          };
+      // Countries other than the U.S. check the written rules, which need a
+      // tariff code for the product and every part. Codes left blank are filled
+      // with the top suggestion before the check, so these countries get an
+      // answer instead of "Needs the tariff codes" (#1335). Typed codes win.
+      let goodHts = (needsCodes && hsClean(productHs)) || bom?.product.hts || "";
+      let suggested = 0;
+      if (needsCodes) {
+        const filled = await fillMissingCodes(product, goodHts);
+        product = filled.product;
+        goodHts = filled.goodHts;
+        suggested = filled.count;
       }
-    }));
-    setRunning(null);
-    const ok = results.flatMap((r, i) => (r.status === "fulfilled" && r.value.id ? [{ code: order[i], id: r.value.id }] : []));
-    // The answers page shows these at once, then reads the saved cases (#1182).
-    for (const r of results) if (r.status === "fulfilled" && r.value.id) put(`case:${r.value.id}`, r.value);
-    if (ok.length === 0) {
-      const err = results.find((r) => r.status === "rejected")?.reason;
+      const base = predictBody({ date: today(), tab: "parts", name, hts: goodHts, family: bom?.family || family, facts: "", product, extra: {} });
+      // Keep one slot free under the four-request per-user limit.
+      // The steps shown are the first country's.
+      const order = ordered(markets);
+      let current: Run[] = order.map((code) => ({ code, state: "checking" }));
+      showRuns(current);
+      const mark = (code: MarketCode, state: Run["state"]) => {
+        current = current.map((r) => (r.code === code ? { ...r, state } : r));
+        showRuns(current);
+      };
+      const results: PromiseSettledResult<Awaited<ReturnType<typeof streamPredict>>>[] = [];
+      let next = 0;
+      const runCountry = (code: MarketCode, i: number) => {
+          const body: PredictRequest = { ...base, source_id: fromFile ? bom.source_id : undefined, source_expires_at: fromFile ? bom.expires_at : undefined, economics: fromFile && code === "us" ? bom.economics : undefined, jurisdiction: code };
+          return streamPredict(body, i === 0 ? onStage : () => {}).then(
+            (c) => {
+              mark(code, "done");
+              return c;
+            },
+            (e) => {
+              mark(code, "failed");
+              throw e;
+            },
+          );
+      };
+      await Promise.all(Array.from({ length: Math.min(3, order.length) }, async () => {
+        while (next < order.length) {
+          const i = next++;
+          try {
+            results[i] = { status: "fulfilled", value: await runCountry(order[i], i) };
+          } catch (reason) {
+            results[i] = { status: "rejected", reason };
+          }
+        }
+      }));
+      setRunning(null);
+      const ok = results.flatMap((r, i) => (r.status === "fulfilled" && r.value.id ? [{ code: order[i], id: r.value.id }] : []));
+      // The answers page shows these at once, then reads the saved cases (#1182).
+      for (const r of results) if (r.status === "fulfilled" && r.value.id) put(`case:${r.value.id}`, r.value);
+      if (ok.length === 0) {
+        const err = results.find((r) => r.status === "rejected")?.reason;
+        throw new Error(
+          isSigninRequired(err)
+            ? "Sign in with Google to check a product. The button is at the top right."
+            : err instanceof ApiError && (err.code === "privacy_blocked" || err.code === "source_expired" || (err.status === 400 && err.code === "invalid_input"))
+              ? err.message
+              : unavailableMessage(err) ?? "The check did not finish. Nothing is lost. Try again in a moment.",
+        );
+      }
+      // One country or several: the plain answers page, one row per country,
+      // so a business visitor stays in the business view (#932). The draft
+      // stays, so "Check the same parts for another country" starts from it.
+      const failed = order.filter((c) => !ok.some((x) => x.code === c));
+      const q = new URLSearchParams({ ids: ok.map((x) => x.id).join(",") });
+      if (failed.length) q.set("failed", failed.join(","));
+      // Why each one did not finish, so the answers page can say so (#1268):
+      // too many checks at once (429), or the connection dropped.
+      const why = (code: MarketCode) => {
+        const e = results[order.indexOf(code)];
+        const err = e?.status === "rejected" ? e.reason : null;
+        return err instanceof ApiError ? (err.status === 429 ? "busy" : err.code === "network" ? "network" : "") : "";
+      };
+      const busyCodes = failed.filter((c) => why(c) === "busy");
+      const droppedCodes = failed.filter((c) => why(c) === "network");
+      if (busyCodes.length) q.set("busy", busyCodes.join(","));
+      if (droppedCodes.length) q.set("dropped", droppedCodes.join(","));
+      if (suggested) q.set("codes", "suggested");
+      // One country, all done: straight to its answer, where the changes
+      // that could lower the tax sit under the likely origin (4 Dec). Several
+      // countries keep the answers page, one row each.
+      if (order.length === 1 && ok.length === 1) return `/cases/${encodeURIComponent(ok[0].id)}/origin`;
+      return `/business/answers?${q}`;
+    };
+    const work = run();
+    task = startTask({ kind: "check", label: name.trim() || "New check", live: (tid) => `/business/check?task=${tid}`, retry: run }, work);
+    updateTask(task, { sent });
+    try {
+      const href = await work;
+      // Sent to the background, or left: the task queue opens the answer.
+      if (backgrounded.current || !shown.current) return;
+      router.push(href);
+    } catch (err) {
+      if (backgrounded.current || !shown.current) return;
       sending.current = false;
       moved.current = true;
       setBusy(false);
-      setProblem(
-        isSigninRequired(err)
-          ? "Sign in with Google to check a product. The button is at the top right."
-          : err instanceof ApiError && (err.code === "privacy_blocked" || err.code === "source_expired" || (err.status === 400 && err.code === "invalid_input"))
-            ? err.message
-            : unavailableMessage(err) ?? "The check did not finish. Nothing is lost. Try again in a moment.",
-      );
-      return;
+      setProblem(err instanceof Error ? err.message : String(err));
     }
-    // One country or several: the plain answers page, one row per country,
-    // so a business visitor stays in the business view (#932). The draft
-    // stays, so "Check the same parts for another country" starts from it.
-    const failed = order.filter((c) => !ok.some((x) => x.code === c));
-    const q = new URLSearchParams({ ids: ok.map((x) => x.id).join(",") });
-    if (failed.length) q.set("failed", failed.join(","));
-    // Why each one did not finish, so the answers page can say so (#1268):
-    // too many checks at once (429), or the connection dropped.
-    const why = (code: MarketCode) => {
-      const e = results[order.indexOf(code)];
-      const err = e?.status === "rejected" ? e.reason : null;
-      return err instanceof ApiError ? (err.status === 429 ? "busy" : err.code === "network" ? "network" : "") : "";
-    };
-    const busyCodes = failed.filter((c) => why(c) === "busy");
-    const droppedCodes = failed.filter((c) => why(c) === "network");
-    if (busyCodes.length) q.set("busy", busyCodes.join(","));
-    if (droppedCodes.length) q.set("dropped", droppedCodes.join(","));
-    if (suggested) q.set("codes", "suggested");
-    // One country, all done: straight to its answer, where the changes
-    // that could lower the tax sit under the likely origin (4 Dec). Several
-    // countries keep the answers page, one row each.
-    if (order.length === 1 && ok.length === 1) {
-      router.push(`/cases/${encodeURIComponent(ok[0].id)}/origin`);
-      return;
-    }
-    router.push(`/business/answers?${q}`);
   };
 
   // Any edit clears that field's message and the summary, so neither names a
@@ -878,7 +926,10 @@ function CheckForm({ draft, initialStep, focusCodes = false }: { draft: Draft | 
               {waiting ? (
                 <StillRunning since={waiting.startedAt} onStop={stopWaiting} />
               ) : busy ? (
-                <CheckProgress stages={stages} parts={parts.filter((p) => p.name.trim())} runs={runs} />
+                <>
+                  <CheckProgress stages={stages} parts={parts.filter((p) => p.name.trim())} runs={runs} />
+                  <ToBackground onClick={toBackground} />
+                </>
               ) : (
                 <form className="biz-form" onSubmit={check} noValidate aria-busy={busy || reading} inert={reading}>
                   {pending && (
@@ -1087,8 +1138,8 @@ function StillRunning({ since, onStop }: { since: number; onStop: () => void }) 
 
 // The check in progress (#930): the backend's steps as they stream, with
 // the seconds so far, and the parts that were sent.
-function CheckProgress({ stages, parts, runs }: { stages: PredictStage[]; parts: Part[]; runs: Run[] }) {
-  const [since] = useState(() => Date.now());
+function CheckProgress({ stages, parts, runs, from }: { stages: PredictStage[]; parts: Part[]; runs: Run[]; from?: number }) {
+  const [since] = useState(() => from ?? Date.now());
   const [now, setNow] = useState(since);
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
@@ -1161,6 +1212,63 @@ function CheckProgress({ stages, parts, runs }: { stages: PredictStage[]; parts:
         </div>
       )}
     </>
+  );
+}
+
+// Lets the check go on in the task queue while a new one is started.
+function ToBackground({ onClick }: { onClick: () => void }) {
+  return (
+    <div className="biz-form-actions ruled">
+      <button type="button" className="biz-btn soft" onClick={onClick}>
+        {copy.queue.toBackground}
+      </button>
+      <span className="biz-help">{copy.queue.toBackgroundHint}</span>
+    </div>
+  );
+}
+
+// A check from the task queue (/business/check?task=…): the same progress
+// as step 2, then the answer when it is ready.
+function CheckWatch({ id }: { id: string }) {
+  const t = useTask(id);
+  const router = useRouter();
+  const done = t?.state === "done" ? t.href : undefined;
+  useEffect(() => {
+    if (done) router.replace(done);
+  }, [done, router]);
+  if (!t) return null;
+  const failed = t.state === "failed";
+  return (
+    <div className="biz">
+      <BusinessBar />
+      <main id="main" className="biz-check">
+        <div className="biz-check-row">
+          <div className="biz-check-col">
+            <div className="biz-check-head">
+              <p className="biz-eyebrow biz-eyebrow-name">
+                <span className="mono">2 of 2</span>Your parts · {t.label}
+              </p>
+              <h1>{failed ? <>The check of &ldquo;{t.label}&rdquo; did not finish</> : "Checking your product"}</h1>
+              <p className="biz-sub">{failed ? "Nothing is lost. Try again, or change the parts." : "This usually takes about a minute."}</p>
+            </div>
+            {failed ? (
+              <>
+                {t.error && <p role="alert" className="biz-problem">{t.error}</p>}
+                <div className="biz-form-actions ruled">
+                  <Link href="/business/check" className="biz-link plain">Change the parts</Link>
+                  {t.retry && <button type="button" className="biz-btn accent biz-push" onClick={() => retryTask(id)}>{copy.queue.retry}</button>}
+                </div>
+              </>
+            ) : (
+              <>
+                <CheckProgress key={t.since} from={t.since} stages={t.stages ?? []} parts={(t.sent ?? []).map((p) => ({ name: p.name, country: p.country }))} runs={(t.runs ?? []) as Run[]} />
+                <ToBackground onClick={() => router.push(`/business/check?new=${Date.now()}`)} />
+              </>
+            )}
+          </div>
+        </div>
+      </main>
+    </div>
   );
 }
 
