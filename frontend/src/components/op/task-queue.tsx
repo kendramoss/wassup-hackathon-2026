@@ -14,12 +14,14 @@ const MAX_ROWS = 4.5;
 
 // The background task queue, bottom right on every page (lib/task-queue):
 // "Checking…" for a check sent to the background from Step 1, "Planning
-// moves…" for a plan search sent from the plan step. An accordion: its
-// toggle stays at the bottom and the list opens upwards from it. A finished
-// task links to its result; a failed one says why and offers a retry.
+// moves…" for a plan search sent from the plan step. Closed, it is a round
+// button with a stack icon and a status dot; on hover or keyboard focus, and
+// while the list is open, it widens to say "Background tasks" and how they
+// stand. The list opens upwards from it. A finished task links to its result;
+// a failed one says why and offers a retry.
 export function TaskQueue() {
   const tasks = useTasks();
-  // Always shown: with nothing in it, closed, as a bar that says so.
+  // Always shown: with nothing in it, closed, as a button that says so.
   const [open, setOpen] = useState(false);
   const listId = useId();
   // A task just sent to the background opens the list, so it is seen.
@@ -30,49 +32,78 @@ export function TaskQueue() {
   }, [tasks.length]);
   const running = tasks.filter((t) => t.state === "running").length;
   const failed = tasks.some((t) => t.state === "failed");
+  const state = tasks.length === 0 ? "idle" : running ? "running" : failed ? "failed" : "done";
   const summary = tasks.length === 0 ? copy.queue.none : running ? copy.queue.show(running) : failed ? copy.queue.someFailed : copy.queue.allDone;
   return (
     <div className="biz-skin">
-      <aside aria-label={copy.queue.title} className="no-print fixed bottom-4 left-4 right-12 z-40 sm:bottom-6 sm:left-auto sm:right-14 sm:w-[352px]">
-        <div className="biz-card overflow-hidden">
-          {/* The list sits above the toggle and grows upwards: the box is
-              anchored to the bottom of the window. */}
-          <div
-            id={listId}
-            className={cx(
-              "grid transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none",
-              open ? "grid-rows-[1fr]" : "grid-rows-[0fr]",
-            )}
-            inert={!open}
-          >
-            <div className="min-h-0 overflow-hidden">
-              <ul aria-live="polite" className="overflow-y-auto overscroll-contain px-1.5 pt-1.5" style={{ maxHeight: ROW * MAX_ROWS + 6 }}>
-                {tasks.map((t) => (
-                  <Row key={t.id} task={t} />
-                ))}
-              </ul>
-              {tasks.length === 0 && <p className="px-4 pb-3 pt-2 text-[12.5px] leading-5 text-dim">{copy.queue.empty}</p>}
-              {running > 0 && <p className="px-4 pb-1 pt-1.5 text-[11.5px] text-dim">{copy.queue.keepOpen}</p>}
-            </div>
+      <aside aria-label={copy.queue.title} className="no-print fixed bottom-4 right-12 z-40 sm:bottom-6 sm:right-14">
+        {/* The list sits above the button, anchored to its right edge. */}
+        <div
+          id={listId}
+          inert={!open}
+          className={cx(
+            "biz-card absolute bottom-full right-0 mb-2 w-[min(352px,calc(100vw-4rem))] origin-bottom-right overflow-hidden",
+            "transition-[opacity,transform,visibility] duration-200 ease-out motion-reduce:transition-none",
+            open ? "visible translate-y-0 opacity-100" : "invisible translate-y-2 opacity-0",
+          )}
+        >
+          <div className="flex min-h-11 items-center gap-2.5 border-b border-[var(--hair)] px-4">
+            <span className="text-[13.5px] font-medium text-ink">{copy.queue.title}</span>
+            <span className="ml-auto whitespace-nowrap rounded-full bg-wash px-2 py-0.5 text-[12px] text-dim">{summary}</span>
           </div>
+          <ul aria-live="polite" className="overflow-y-auto overscroll-contain px-1.5 pt-1.5 empty:hidden" style={{ maxHeight: ROW * MAX_ROWS + 6 }}>
+            {tasks.map((t) => (
+              <Row key={t.id} task={t} />
+            ))}
+          </ul>
+          {tasks.length === 0 && <p className="px-4 pb-3 pt-2.5 text-[12.5px] leading-5 text-dim">{copy.queue.empty}</p>}
+          {running > 0 && <p className="px-4 pb-2.5 pt-1.5 text-[11.5px] text-dim">{copy.queue.keepOpen}</p>}
+        </div>
+        <div className="flex justify-end">
           <button
             type="button"
             onClick={() => setOpen((o) => !o)}
             aria-expanded={open}
             aria-controls={listId}
-            className={cx("flex min-h-12 w-full items-center gap-2.5 px-4 text-left text-[13.5px] hover:bg-wash/60", open && "border-t border-[var(--hair)]")}
+            className="group flex h-12 items-center rounded-full bg-[var(--sheet)] px-3.5 text-[13.5px] shadow-[var(--soft),inset_0_0_0_1px_var(--hair)] hover:bg-wash focus-visible:outline-2 focus-visible:outline-offset-2"
           >
-            <Dot state={tasks.length === 0 ? "idle" : running ? "running" : failed ? "failed" : "done"} />
-            <span className="font-medium text-ink">{copy.queue.title}</span>
-            <span className="ml-auto whitespace-nowrap rounded-full bg-wash px-2 py-0.5 text-[12px] text-dim">{summary}</span>
-            <svg aria-hidden="true" viewBox="0 0 16 16" className={cx("size-4 shrink-0 text-dim transition-transform duration-200 motion-reduce:transition-none", open && "rotate-180")}>
-              <path d="M4 10l4-4 4 4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
+            <span className="relative shrink-0">
+              <StackIcon />
+              <span className="absolute -right-1 -top-1 rounded-full bg-[var(--sheet)] p-[2px]">
+                <Dot state={state} />
+              </span>
+            </span>
+            {/* The words: folded away until hover, focus or open. They stay in
+                the accessibility tree either way, so the button keeps its name. */}
+            <span
+              className={cx(
+                "grid transition-[grid-template-columns] duration-200 ease-out motion-reduce:transition-none",
+                open ? "grid-cols-[1fr]" : "grid-cols-[0fr] group-hover:grid-cols-[1fr] group-focus-visible:grid-cols-[1fr]",
+              )}
+            >
+              <span className="flex min-w-0 items-center gap-2.5 overflow-hidden whitespace-nowrap">
+                <span className="pl-2.5 font-medium text-ink">{copy.queue.title}</span>
+                <span className="rounded-full bg-wash px-2 py-0.5 text-[12px] text-dim">{summary}</span>
+                <svg aria-hidden="true" viewBox="0 0 16 16" className={cx("size-4 shrink-0 text-dim transition-transform duration-200 motion-reduce:transition-none", !open && "rotate-180")}>
+                  <path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </span>
+            </span>
             <span className="sr-only">{open ? copy.queue.hide : copy.queue.showList}</span>
           </button>
         </div>
       </aside>
     </div>
+  );
+}
+
+// Stacked layers: work queued behind the page you are on.
+function StackIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 20 20" className="block size-5 text-ink">
+      <path d="M10 3l7 3.5-7 3.5-7-3.5L10 3z" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+      <path d="M3 10l7 3.5 7-3.5M3 13.5L10 17l7-3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
   );
 }
 
