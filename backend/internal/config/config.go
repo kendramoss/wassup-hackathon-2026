@@ -157,8 +157,9 @@ type Config struct {
 	// confidence scale tied to the rulings read.
 	VerifierPrompt string
 	// VerifierPrefetch "on" fetches the closest rulings before the model
-	// speaks and leaves it at most two follow-up tool calls (D994). Off
-	// until that check passes the agreement bar.
+	// speaks and leaves it at most two follow-up tool calls (D994). The code
+	// default stays off. Production sets it in deploy.yml (#1386) so a deploy
+	// does not drop a value set on the service.
 	VerifierPrefetch   string
 	PlannerConcurrency int
 
